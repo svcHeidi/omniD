@@ -12,7 +12,9 @@ from typing import Mapping
 
 from .dictionary_reader import _mask_comments
 
-_EXECUTABLE_DIRECTIVE = re.compile(r"#(?:calc|codeStream|eval)\b")
+# #calc and #eval compute a value from entries of the closure already inspected; #codeStream runs code that may read
+# anything, so its closure cannot be known without running it.
+_EXECUTABLE_DIRECTIVE = re.compile(r"#codeStream\b")
 _QUOTED_INCLUDE = re.compile(r'^\s*#include(?P<optional>IfPresent)?\s+"(?P<path>[^"]+)"', re.MULTILINE)
 _ETC_INCLUDE = re.compile(r'^\s*#includeEtc\s+"(?P<path>[^"]+)"', re.MULTILINE)
 _OTHER_INCLUDE = re.compile(r"^\s*#includeFunc\b|^\s*#include(?!Etc\s+\")(?!IfPresent\s+\")(?!\s+\")", re.MULTILINE)

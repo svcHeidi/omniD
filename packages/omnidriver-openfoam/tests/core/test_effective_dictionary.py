@@ -49,6 +49,15 @@ def test_an_executable_directive_is_unresolved_and_never_run(tmp_path: Path) -> 
     assert not sentinel.exists()
 
 
+def test_an_expression_over_the_dictionarys_own_entries_is_inspected(tmp_path: Path) -> None:
+    """cardiacFOAM #62's leadFieldECG/sphericalShell/system/blockMeshDict: the cell counts are ``#calc`` of N."""
+    path = tmp_path / "d"
+    path.write_text(HEADER + 'N   12;\nk   #calc "label(std::round($N/4.0))";\nnt  #calc "3*$k";\n')
+    evidence = _inspect(path, {})
+    assert evidence["status"] == "inspected"
+    assert evidence["inspected_files"] == [str(path.resolve())]
+
+
 def test_runtime_dependent_include_is_explicitly_unresolved(tmp_path: Path) -> None:
     path = tmp_path / "d"
     path.write_text(HEADER + "#includeFunc residuals\n")
