@@ -157,7 +157,7 @@ nowhere. Where the solvers differ, the row says so.
 
 | fact | cardiacFOAM, cardiacSubstrateFOAM | openCARP | TorchCor |
 |---|---|---|---|
-| keys | data: `describe --entry` (`record_surface.keys`, `reachable`, `ruled_out`), `catalog` (`--group`); drift: `catalog --uncatalogued`, `--unread` | data: `catalog`, generated from `+Help` | data with `--repo` (the runner's `--describe`); with `--plugin` alone keys are written unvalidated |
+| keys | data: `describe --entry` (`record_surface.keys`, `reachable`, `ruled_out`), `catalog`, `catalog --group`; drift: `catalog --uncatalogued`, `--unread` | data: `catalog`, generated from `+Help` | data with `--repo` (the runner's `--describe`); with `--plugin` alone keys are written unvalidated |
 | menus | data: `menu`, `cxx_values` from the scan | data: `menu`, with `menu_labels` for integer codes | data: `device` |
 | defaults | mostly unknown: `default` is stated for a few selectors; a catalogued default the C++ contradicts is a `disagreement` warning, but the C++'s default reaches the agent only for an uncatalogued read | data: `default`, or `default_expression` | unknown: every key is required |
 | relations, bounds | data: the relation fields, `minimum`/`exclusive_minimum`/`maximum`; some positivity rules are still only `constraints` prose | data: bounds; a bound that is an expression is a refusal's `maximum_expression` | data: the runner's `--check` verdict |

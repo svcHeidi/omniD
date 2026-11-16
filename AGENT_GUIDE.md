@@ -879,7 +879,8 @@ the ones the record-key validator refuses by. `--document` and `--key` filter
 it, and both are optional. `--group <group>` prints one group in full: a
 `record_surface.reachable` entry's `catalog` field is exactly that call (for
 example `catalog --entry singleCell --group block:ecgDomains`), and
-`record_surface.ruled_out`'s is the call that lists the ruled-out keys. A concrete key
+`record_surface.ruled_out`'s is `catalog --entry <record>`, which lists every key,
+ruled-out ones included (`--group` cannot select them). A concrete key
 such as `stim[0].start` finds its `stim[Int].start` template. Each entry
 names its `document`, `key`, `value_kind` and `description`. cardiacFOAM and
 cardiacSubstrateFOAM entries add `driver_path`, `unit`, `menu`, `typical_value`,

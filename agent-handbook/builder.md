@@ -128,7 +128,7 @@ and sweep need the four write members (`resolve_case_mutation`,
 | `my_solver_plugin.py` | the provider class |
 | `plugin.yaml` | optional profile: identity, `requires`, case-file rules, C++ mapping, environment connection |
 | `pyproject.toml` entry-point | `[project.entry-points."omnidriver.plugins"]` |
-| `omnidriver.toml` | In a solver's own repository, if it has one: `plugin`, `tutorials`, `source`, `scripts` (see "Selecting the stack") |
+| `omnidriver.toml` | In a solver's own repository, if it has one: `plugin`, `tutorials`, `source`, `scripts` (see `AGENT_GUIDE.md`, "Selecting the stack") |
 
 ### Entry-point registration
 
