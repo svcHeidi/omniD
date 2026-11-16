@@ -280,27 +280,29 @@ These are pytest guards, each failing on the break it names:
 
 Method: bytes are `wc -c` of each command's redirected stdout (decimal KB below). Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cardiacSubstrateFOAM plans came back `blocked` before and after because no OpenFOAM environment was supplied; the `plan --strict` column for that stack is the printed JSON of a blocked plan, not of a ready one, so its -54% must not be read as a ready plan's output. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
 
+The `describe --entry` after numbers were re-taken after the final-review fixes (block groups keep their outside conditions, the `system/`, `physicsProperties` and `prePacingProperties` keys carry the case's value); the `catalog --entry` and `plan --strict` columns are from the first measurement, as those fixes do not change what they print.
+
 **cardiacFOAM**
 
 | record | `describe --entry` | `catalog --entry` | `plan --strict` |
 |---|---|---|---|
-| cable1DCVConvergence | 329,891 → 49,100 (-85%) | 267,058 → 267,075 (+0%) | 89,489 → 30,424 (-66%) |
-| cable1DEikonalCV | 289,758 → 36,654 (-87%) | 266,445 → 266,462 (+0%) | 89,294 → 30,287 (-66%) |
-| cable1DRestitution | 330,349 → 49,528 (-85%) | 267,056 → 267,073 (+0%) | 87,709 → 29,465 (-66%) |
-| ionicHeterogeneity | 262,999 → 31,591 (-88%) | 219,170 → 219,187 (+0%) | 79,481 → 23,820 (-70%) |
-| manufacturedBathBidomain | 333,594 → 52,765 (-84%) | 266,973 → 266,990 (+0%) | 116,556 → 45,936 (-61%) |
-| manufacturedBidomain | 330,621 → 50,067 (-85%) | 266,742 → 266,759 (+0%) | 90,495 → 31,120 (-66%) |
-| manufacturedEikonalECG | 295,728 → 69,655 (-76%) | 266,541 → 266,558 (+0%) | 87,129 → 29,451 (-66%) |
-| manufacturedMonodomain1D3D | 330,915 → 68,299 (-79%) | 266,955 → 266,972 (+0%) | 94,273 → 33,805 (-64%) |
-| manufacturedMonodomainPseudoECG | 328,361 → 74,154 (-77%) | 267,159 → 267,176 (+0%) | 90,727 → 31,488 (-65%) |
-| niederer2011 | 325,564 → 43,077 (-87%) | 267,134 → 267,151 (+0%) | 87,855 → 29,562 (-66%) |
-| purkinjeRestitution2DAntegrade | 116,739 → 24,507 (-79%) | 49,010 → 49,027 (+0%) | 86,821 → 29,956 (-65%) |
-| purkinjeRestitution2DMonodomain | 116,925 → 24,693 (-79%) | 49,011 → 49,028 (+0%) | 85,270 → 28,384 (-67%) |
-| purkinjeRestitution2DRetrograde | 116,743 → 24,511 (-79%) | 49,011 → 49,028 (+0%) | 86,884 → 29,998 (-65%) |
-| restitutionCurves | 313,600 → 39,952 (-87%) | 266,847 → 266,864 (+0%) | 81,538 → 25,770 (-68%) |
-| rotorInstability | 321,718 → 40,254 (-87%) | 267,037 → 267,054 (+0%) | 85,936 → 28,491 (-67%) |
-| singleCell | 316,756 → 42,478 (-87%) | 266,925 → 266,942 (+0%) | 81,803 → 26,140 (-68%) |
-| **total** | 4,460,261 → 721,285 (-84%) | 3,569,074 → 3,569,346 (+0%) | 1,421,260 → 484,097 (-66%) |
+| cable1DCVConvergence | 329,891 → 49,913 (-85%) | 267,058 → 267,075 (+0%) | 89,489 → 30,424 (-66%) |
+| cable1DEikonalCV | 289,758 → 37,523 (-87%) | 266,445 → 266,462 (+0%) | 89,294 → 30,287 (-66%) |
+| cable1DRestitution | 330,349 → 50,341 (-85%) | 267,056 → 267,073 (+0%) | 87,709 → 29,465 (-66%) |
+| ionicHeterogeneity | 262,999 → 32,013 (-88%) | 219,170 → 219,187 (+0%) | 79,481 → 23,820 (-70%) |
+| manufacturedBathBidomain | 333,594 → 54,701 (-84%) | 266,973 → 266,990 (+0%) | 116,556 → 45,936 (-61%) |
+| manufacturedBidomain | 330,621 → 51,885 (-84%) | 266,742 → 266,759 (+0%) | 90,495 → 31,120 (-66%) |
+| manufacturedEikonalECG | 295,728 → 70,484 (-76%) | 266,541 → 266,558 (+0%) | 87,129 → 29,451 (-66%) |
+| manufacturedMonodomain1D3D | 330,915 → 70,016 (-79%) | 266,955 → 266,972 (+0%) | 94,273 → 33,805 (-64%) |
+| manufacturedMonodomainPseudoECG | 328,361 → 76,290 (-77%) | 267,159 → 267,176 (+0%) | 90,727 → 31,488 (-65%) |
+| niederer2011 | 325,564 → 43,892 (-87%) | 267,134 → 267,151 (+0%) | 87,855 → 29,562 (-66%) |
+| purkinjeRestitution2DAntegrade | 116,739 → 24,899 (-79%) | 49,010 → 49,027 (+0%) | 86,821 → 29,956 (-65%) |
+| purkinjeRestitution2DMonodomain | 116,925 → 25,085 (-79%) | 49,011 → 49,028 (+0%) | 85,270 → 28,384 (-67%) |
+| purkinjeRestitution2DRetrograde | 116,743 → 24,903 (-79%) | 49,011 → 49,028 (+0%) | 86,884 → 29,998 (-65%) |
+| restitutionCurves | 313,600 → 40,770 (-87%) | 266,847 → 266,864 (+0%) | 81,538 → 25,770 (-68%) |
+| rotorInstability | 321,718 → 41,064 (-87%) | 267,037 → 267,054 (+0%) | 85,936 → 28,491 (-67%) |
+| singleCell | 316,756 → 43,083 (-86%) | 266,925 → 266,942 (+0%) | 81,803 → 26,140 (-68%) |
+| **total** | 4,460,261 → 736,862 (-83%) | 3,569,074 → 3,569,346 (+0%) | 1,421,260 → 484,097 (-66%) |
 
 Plain `describe`: 42,273 → 54,068 (+28%).
 
@@ -308,14 +310,14 @@ Plain `describe`: 42,273 → 54,068 (+28%).
 
 | record | `describe --entry` | `catalog --entry` | `plan --strict` |
 |---|---|---|---|
-| idealizedHeart | 144,037 → 24,004 (-83%) | 101,125 → 73,141 (-28%) | 78,009 → 34,333 (-56%) |
-| idealizedHeartEndocardial | 144,927 → 29,449 (-80%) | 101,241 → 92,556 (-9%) | 86,996 → 39,213 (-55%) |
-| idealizedHeartPigTransmural | 145,727 → 32,760 (-78%) | 101,154 → 100,051 (-1%) | 100,625 → 47,660 (-53%) |
-| **total** | 434,691 → 86,213 (-80%) | 303,520 → 265,748 (-12%) | 265,630 → 121,206 (-54%) |
+| idealizedHeart | 144,037 → 24,438 (-83%) | 101,125 → 73,141 (-28%) | 78,009 → 34,333 (-56%) |
+| idealizedHeartEndocardial | 144,927 → 30,030 (-79%) | 101,241 → 92,556 (-9%) | 86,996 → 39,213 (-55%) |
+| idealizedHeartPigTransmural | 145,727 → 33,194 (-77%) | 101,154 → 100,051 (-1%) | 100,625 → 47,660 (-53%) |
+| **total** | 434,691 → 87,662 (-80%) | 303,520 → 265,748 (-12%) | 265,630 → 121,206 (-54%) |
 
 Plain `describe`: 22,190 → 29,451 (+33%).
 
-- **Target not met.** `describe --entry singleCell` prints 42,478 bytes against the 40,000-byte target (316,756 before, -87%). It is 2,478 bytes over. By top-level field, `record_surface` carries nearly all of it: `keys` (61 active keys, about 15.3 KB as printed), `guidance` (10.5 KB), `case_documentation` (6.7 KB), `reachable` (14 groups, 5.0 KB), `axes` (261 B) and `ruled_out` (19 keys, 188 B). `record_preview` and `entry` are 414 B together. The remaining ~4 KB is JSON structure and indentation (nesting adds whitespace at each level). Guidance and the case README, left whole by the non-goals, are 17 KB of the 42 KB.
+- **Target not met.** `describe --entry singleCell` prints 43,083 bytes against the 40,000-byte target (316,756 before, -86%). It is 3,083 bytes over. By top-level field, `record_surface` carries nearly all of it: `keys` (61 active keys, about 15.8 KB as printed, now with the `controlDict`, `fvSchemes` and `physicsProperties` values), `guidance` (10.5 KB), `case_documentation` (6.7 KB), `reachable` (14 groups, 5.0 KB), `axes` (261 B) and `ruled_out` (19 keys, 188 B). `record_preview` and `entry` are 414 B together. The remaining ~4 KB is JSON structure and indentation (nesting adds whitespace at each level). Guidance and the case README, left whole by the non-goals, are 17 KB of the 42 KB.
 - **Plain `describe` grew** (cardiacFOAM 42,273 → 54,068; cardiacSubstrateFOAM 22,190 → 29,451) by construction: plain `describe` now holds the stack-level content once, `capability_manifest` (35,158 B compact: `utility_manifests` 30,002, `plugin_identity` 2,900, `allowed_commands` 1,996, `samplable_fields` 172) and `plugin_catalogs` (2,574 B compact), which the record-level commands no longer repeat; the before output held only `utility_manifests`.
 - **`catalog --entry` is unchanged for cardiacFOAM** (it is the full-detail tier, +17 bytes) and shrinks for cardiacSubstrateFOAM only by the documents its case does not hold (-12% in total, from -28% for `idealizedHeart` to -1% for `idealizedHeartPigTransmural`, whose case holds nearly every document).
 - **Active-key counts for cardiacFOAM `singleCell`, after:** 61 active keys, 14 reachable groups, 19 keys ruled out (the spec estimated 66 active).
