@@ -125,7 +125,7 @@ writer, the record-key validator, the key catalogue and the case rules.
 | `catalog` | the `map` rule over a `DictionaryCatalog`'s documents, rebuilt into a catalog | `get_dictionary_catalog` |
 | `sequence` | concatenate every implementer's result, in stack order | `validate_run_semantics`, `get_record_key_catalog` |
 | `single` | the most specific non-`None` answer | `get_config_value_reader`, `get_parallel_steps` |
-| `chain` | thread the first argument through every implementer | `select_applicable_record_keys` |
+| `chain` | thread the first argument through every implementer | `partition_record_keys` |
 | `profile` | every provider's profile: case files concatenated, the rest from the most specific | `get_profile` |
 
 A member nobody implements answers its shape's empty value (`frozenset()`,

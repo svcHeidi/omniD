@@ -873,8 +873,9 @@ omnidriver catalog --plugin cardiacfoam --entry niederer2011 --cases-root <tutor
     --document constant/electroProperties --key monodomainSolverCoeffs.ionicModel
 ```
 
-It prints the record's key catalogue as JSON, the same entries `describe`
-shows as `record_surface.keys` and the record-key validator refuses by.
+It prints the record's key catalogue as JSON in full detail: every key
+`describe` sorts into `record_surface`'s tiers, the ones the record-key
+validator refuses by.
 `--document` and `--key` filter it, and both are optional. A concrete key
 such as `stim[0].start` finds its `stim[Int].start` template. Each entry
 names its `document`, `key`, `value_kind` and `description`. cardiacFOAM and
@@ -1187,9 +1188,14 @@ expression of other parameters is a string under its own key
    `installed_plugins`, the ids `--plugin` takes. An unknown `--plugin` is
    refused with the same list.
 2. **What may I set in this record?** `describe --entry <record>`:
-   `record_surface.keys` lists the keys the record's own solver allows (a
-   relation on the solver selector holds), and `keys_omitted` counts the rest;
-   a key another setting makes apply stays listed.
+   `record_surface.keys` lists the keys active in the record's case in light
+   form (`document`, `key`, `value_kind`, `unit`, `menu`, `default`,
+   `required`, `validated: false` for an open document, and `value`; an empty
+   field is left out). `record_surface.reachable` names each group of keys a
+   study could switch on, with what switches it on (`enabled_by`) and its
+   `count`; `record_surface.ruled_out` counts the keys the record's own
+   solver rules out and says why. A key another setting makes apply is never
+   ruled out.
    `omnidriver catalog --entry <record>` lists every key, narrowed with
    `--document` or `--key`. Each entry carries `driver_path`, `value_kind`,
    `menu`, `unit`, `typical_value` and its relations (`applicable_when`,
@@ -1538,7 +1544,7 @@ Implement what your solver has; omit the rest. Do not write stubs.
 | operation | refused by name without | read when present |
 |---|---|---|
 | join a stack | — | `get_profile` (case files, C++ mapping, environment connection, `requires`) |
-| `describe`, `catalog` | — | `get_tutorial_records`, `get_record_key_catalog`, `select_applicable_record_keys`, `get_agent_guidance`, `get_named_catalogs`, `get_dictionary_catalog` (the stack derives `get_dict_entries` from it, and refuses a provider that implements that), `get_owned_documents`, `get_utility_manifests`, `get_dict_key_scanner`, `get_utility_manifest_scanner` |
+| `describe`, `catalog` | — | `get_tutorial_records`, `get_record_key_catalog`, `partition_record_keys`, `get_agent_guidance`, `get_named_catalogs`, `get_dictionary_catalog` (the stack derives `get_dict_entries` from it, and refuses a provider that implements that), `get_owned_documents`, `get_utility_manifests`, `get_dict_key_scanner`, `get_utility_manifest_scanner` |
 | strict plan | — (no `get_environment_diagnostics` is an `environment_capability_unavailable` error in the plan) | the command members, `predict_data_artifacts`, `get_plan_diagnostics`, `inspect_effective_configuration`, `get_case_runtime_conventions` |
 | run a record case | `get_record_key_validator`, `get_case_value_comparator`, `get_config_value_reader` | `validate_run_semantics`, `get_loaded_environment`, `explain_step_failure`, `get_step_log_files`, `get_log_redaction_patterns`, the provenance members |
 | write a case (a study patch) | `resolve_case_mutation` + `get_supported_mutation_modes`, `render_case_files` + `get_rendered_formats` (each pair from one provider) | — |

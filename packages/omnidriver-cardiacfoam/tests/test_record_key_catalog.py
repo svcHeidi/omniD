@@ -9,7 +9,7 @@ from foamlib import FoamFile
 
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
 from omnidriver.cardiacfoam.record_key_validation import record_key_validator
-from omnidriver.core.plugin_interface import load_plugin_context
+from omnidriver.core.plugin_interface import KeyPartition, load_plugin_context
 from omnidriver.core.runtime.record_surface import ANY_KEY
 
 CASE = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "restitutionCurves_s1s2Protocol"
@@ -82,14 +82,15 @@ def test_a_pre_pacing_file_the_case_holds_is_listed_by_the_keys_a_study_may_set(
     assert not [key for key in keys if "$" in key]
 
 
-def test_describe_lists_only_the_keys_the_cases_own_solver_allows():
+def test_describe_rules_out_only_the_keys_the_cases_own_solver_excludes():
     plugin = CardiacFoamPlugin()
     listed = plugin.get_record_key_catalog(CASE, driver_context=None)
-    narrowed = plugin.select_applicable_record_keys(listed, CASE)
-    kept = {(e["document"], e["key"]) for e in narrowed}
-    gone = {(e["document"], e["key"]) for e in listed} - kept
+    partition = plugin.partition_record_keys(KeyPartition(active=listed), CASE)
+    kept = {(e["document"], e["key"]) for e in partition.active}
+    gone = {(e["document"], e["key"]) for e in partition.ruled_out}
     assert gone, "a single-cell case rules out the keys of the other solvers"
-    # What a study can make apply by setting another key (here the ionic model) stays listed.
+    assert kept | gone == {(e["document"], e["key"]) for e in listed} and not kept & gone
+    # What a study can make apply by setting another key (here the ionic model) is not ruled out.
     assert ("constant/electroProperties", "singleCellSolverCoeffs.tissue") in kept
     by_key = {(e["document"], e["key"]): e for e in listed}
     for item in (by_key[key] for key in gone):
@@ -97,13 +98,15 @@ def test_describe_lists_only_the_keys_the_cases_own_solver_allows():
             "singleCellSolver" not in item.get("applicable_when", {}).get("myocardiumSolver", ["singleCellSolver"])
             or item.get("forbidden_when", {}).get("myocardiumSolver")
         ), item["key"]
-    assert any(e.get("applicable_when", {}).get("ionicModel") for e in narrowed)
+    assert any(e.get("applicable_when", {}).get("ionicModel") for e in partition.active)
     assert [e for e in listed if e["document"] != "constant/electroProperties"] == [
-        e for e in narrowed if e["document"] != "constant/electroProperties"
+        e for e in partition.active if e["document"] != "constant/electroProperties"
     ]
+    assert len(partition.ruled_out_why) == 1 and "myocardiumSolver" in partition.ruled_out_why[0]
+    assert "omnidriver catalog --entry" in partition.ruled_out_why[0]
 
 
-def test_a_case_with_no_electro_properties_is_listed_whole(tmp_path):
+def test_a_case_with_no_electro_properties_is_left_active(tmp_path):
     plugin = CardiacFoamPlugin()
-    keys = ({"document": "system/controlDict", "key": "<any>", "validated": False},)
-    assert plugin.select_applicable_record_keys(keys, tmp_path) == keys
+    partition = KeyPartition(active=({"document": "system/controlDict", "key": "<any>", "validated": False},))
+    assert plugin.partition_record_keys(partition, tmp_path) == partition

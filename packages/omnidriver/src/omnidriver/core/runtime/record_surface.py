@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..contracts.catalogue_paths import PLACEHOLDER
+from ..plugin_interface import KeyPartition, ReachableGroup
 from ..tutorial_records import PLAIN_FILE_FORMAT
 
 DOCUMENTATION_ROLE = "case.documentation"
@@ -36,6 +37,54 @@ def lists_key(entry: Mapping[str, Any], document: str, key: str) -> bool:
     if entry.get("key") == ANY_KEY:
         return entry.get("validated") is False
     return key_pattern(str(entry.get("key", ""))).fullmatch(key) is not None
+
+
+#: The fields of a key ``describe`` lists; ``catalog`` lists every field.
+LIGHT_KEY_FIELDS = ("document", "key", "value_kind", "unit", "menu", "default", "required", "validated", "value")
+
+
+def _empty(value: Any) -> bool:
+    return value is None or (isinstance(value, (str, list, tuple, dict)) and not value)
+
+
+def light_key(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """``entry``'s :data:`LIGHT_KEY_FIELDS`, less the empty ones and
+    ``validated: True``; an open document keeps ``validated: False``."""
+    return {
+        field: entry[field] for field in LIGHT_KEY_FIELDS
+        if field in entry and not _empty(entry[field]) and not (field == "validated" and entry[field] is True)
+    }
+
+
+def _merged_groups(groups: tuple[ReachableGroup, ...]) -> tuple[ReachableGroup, ...]:
+    by_name: dict[str, ReachableGroup] = {}
+    for group in groups:
+        held = by_name.get(group.name)
+        by_name[group.name] = group if held is None else ReachableGroup(
+            name=held.name, enabled_by=held.enabled_by, keys=(*held.keys, *group.keys),
+        )
+    return tuple(
+        ReachableGroup(
+            name=group.name, enabled_by=group.enabled_by,
+            keys=tuple(sorted(group.keys, key=lambda entry: (entry["document"], entry["key"]))),
+        )
+        for group in sorted(by_name.values(), key=lambda group: group.name)
+    )
+
+
+def record_key_partition(native_case_root: Path, *, driver_context) -> KeyPartition:
+    """The stack's key catalogue for the case at ``native_case_root`` in
+    tiers: every key active unless a provider's ``partition_record_keys``
+    moves it. Groups of one name are merged and sorted by name, and their
+    keys by ``(document, key)``, so the same case gives the same tiers."""
+    stack = driver_context.stack
+    root = Path(native_case_root)
+    listed = tuple(stack.call("get_record_key_catalog", root, driver_context=driver_context))
+    partition = stack.call("partition_record_keys", KeyPartition(active=listed), root)
+    return KeyPartition(
+        active=partition.active, reachable=_merged_groups(partition.reachable),
+        ruled_out=partition.ruled_out, ruled_out_why=partition.ruled_out_why,
+    )
 
 
 def _listed_points(points: Mapping[str, Any] | None) -> dict[str, list[float]] | None:
@@ -107,16 +156,21 @@ def record_surface(
         }
         for input_ in sorted(record.inputs, key=lambda input_: input_.name)
     ]
-    listed = stack.call("get_record_key_catalog", Path(native_case_root), driver_context=driver_context)
-    keys = stack.call("select_applicable_record_keys", listed, Path(native_case_root))
+    partition = record_key_partition(native_case_root, driver_context=driver_context)
     return {
         "axes": axes,
         "derivations": [derivation.to_json() for derivation in record.derivations],
-        "keys": [dict(entry) for entry in keys],
-        **({"keys_omitted": {
-            "count": len(listed) - len(keys),
-            "why": "their applicable_when rules out this case's own solver; `omnidriver catalog` lists every key",
-        }} if len(keys) < len(listed) else {}),
+        "keys": [light_key(entry) for entry in partition.active],
+        "reachable": [
+            {
+                "group": group.name, "enabled_by": dict(group.enabled_by), "count": len(group.keys),
+                "catalog": ["catalog", "--entry", record.name, "--group", group.name],
+            }
+            for group in partition.reachable
+        ],
+        **({"ruled_out": {
+            "count": len(partition.ruled_out), "why": "; ".join(partition.ruled_out_why),
+        }} if partition.ruled_out else {}),
         "conformance_quantity": conformance_quantity(record, benchmarks),
         "readers": record_readers(record, stack),
         "guidance": [dict(item) for item in stack.call("get_agent_guidance")],

@@ -77,6 +77,32 @@ class SolverEntry:
 
 
 @dataclass(frozen=True)
+class ReachableGroup:
+    """Keys a study could switch on, grouped by what switches them on.
+
+    ``name`` is ``block:<path>`` for ``enabled_by`` ``{"block": <path>}``, and
+    otherwise ``when:`` and the predicates sorted by key, joined with ``;``
+    (``k=v``, ``k=v1|v2`` for a list, ``k!=v`` for ``{"not": v}``). Groups of
+    one name are merged across providers."""
+
+    name: str
+    enabled_by: Mapping[str, Any]
+    keys: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class KeyPartition:
+    """A record's key catalogue (``get_record_key_catalog`` entries) in three
+    tiers: ``active`` in the case, ``reachable`` by a study, and ``ruled_out``
+    by what the record fixes, with one reason per provider that ruled keys out."""
+
+    active: tuple[Mapping[str, Any], ...]
+    reachable: tuple[ReachableGroup, ...] = ()
+    ruled_out: tuple[Mapping[str, Any], ...] = ()
+    ruled_out_why: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class CaseRuntimeConventions:
     """The paths an environment generates while a case runs.
 
@@ -294,12 +320,13 @@ class SolverPlugin(Protocol):
         asked without a catalogue is listed once with key ``"<any>"`` and
         ``validated: False``."""
 
-    def select_applicable_record_keys(
-        self, keys: tuple[Mapping[str, Any], ...], case_root: Path,
-    ) -> tuple[Mapping[str, Any], ...]:
-        """``keys`` (a ``get_record_key_catalog`` answer) less the ones this
-        case's own selector (its solver) rules out by their ``applicable_when``. ``describe``
-        lists the narrowed keys; ``catalog`` lists them all."""
+    def partition_record_keys(self, partition: KeyPartition, case_root: Path) -> KeyPartition:
+        """``partition`` with this provider's keys for the case at
+        ``case_root`` moved out of ``active``: into a ``reachable`` group when
+        a study could switch them on, into ``ruled_out`` (adding one reason to
+        ``ruled_out_why``) when the record fixes them off. A provider moves
+        only the keys of documents it owns. ``describe`` lists the tiers;
+        ``catalog`` lists every key."""
 
     def get_agent_guidance(self) -> tuple[Mapping[str, str], ...]:
         """Advice an agent reads before writing a study: ``title``, ``text``."""

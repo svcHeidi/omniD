@@ -201,24 +201,36 @@ def test_a_default_reaches_a_block_instance_and_the_listing():
     assert listed_entry("doc", "kind", entries[0])["default"] == "slow"
 
 
-def test_only_a_relation_on_a_selector_key_is_judged_against_the_selectors():
-    from omnidriver.core.contracts.dictionary import DictEntry
-    from omnidriver.openfoam.case_rules import applicable_given
+def test_only_a_relation_on_a_selector_the_case_sets_rules_a_key_out(tmp_path):
+    from omnidriver.core.plugin_interface import KeyPartition
+    from omnidriver.openfoam.record_key_validation import listed_entry, partition_by_case
 
-    def entry(path, **relations):
-        return DictEntry(driver_path=path, description="", value_kind="word", **relations)
+    entries = {e.driver_path: e for e in (
+        _entry("a", applicable_when={"solver": ("one", "two")}),
+        _entry("b", applicable_when={"solver": ("three",)}),
+        _entry("c", applicable_when={"model": ("x",)}),
+        _entry("d", applicable_when={"solver": ("three",), "model": ("x",)}),
+        _entry("e", forbidden_when={"solver": ("one",)}),
+        _entry("f"),
+    )}
+    listed = KeyPartition(active=(
+        *(listed_entry("constant/props", path, entry) for path, entry in entries.items()),
+        {"document": "system/controlDict", "key": "<any>", "validated": False},
+    ))
+    header = "FoamFile { version 2.0; format ascii; class dictionary; object props; }\n"
+    (tmp_path / "constant").mkdir()
+    props = tmp_path / "constant" / "props"
 
-    gated_on_solver = entry("a", applicable_when={"solver": ("one", "two")})
-    gated_on_other_solver = entry("b", applicable_when={"solver": ("three",)})
-    gated_on_a_setting = entry("c", applicable_when={"model": ("x",)})
-    both = entry("d", applicable_when={"solver": ("three",), "model": ("x",)})
-    forbidden = entry("e", forbidden_when={"solver": ("one",)})
-    ungated = entry("f")
-    kept = applicable_given(
-        [gated_on_solver, gated_on_other_solver, gated_on_a_setting, both, forbidden, ungated], {"solver": "one"},
-    )
-    assert [e.driver_path for e in kept] == ["a", "c", "f"]
-    assert applicable_given([gated_on_other_solver], {}) == [gated_on_other_solver]
+    def partition():
+        return partition_by_case(listed, tmp_path, document="constant/props", entries=entries, selectors=("solver",))
+
+    props.write_text(header + "solver one;\n")
+    split = partition()
+    assert [e["key"] for e in split.active] == ["a", "c", "f", "<any>"]
+    assert [e["key"] for e in split.ruled_out] == ["b", "d", "e"]
+    assert len(split.ruled_out_why) == 1 and "solver" in split.ruled_out_why[0]
+    props.write_text(header + "model x;\n")
+    assert partition() == listed
 
 
 def test_a_listing_carries_the_attributes_of_menu_values():

@@ -8,11 +8,12 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
 from omnidriver.core.contracts.dictionary import bound_reasons, bound_violations, numeric_bounds, validate_value_shape
+from omnidriver.core.plugin_interface import KeyPartition
 from omnidriver.core.tutorial_records import TutorialRecordError
 from omnidriver.core.runtime.record_surface import ANY_KEY
 
@@ -302,26 +303,47 @@ def open_system_documents(case_root: Path, *, exclude: Iterable[str] = ()) -> "t
     )
 
 
-def narrow_to_selectors(
-    keys: "tuple[dict[str, Any], ...]", case_root: Path, *,
-    selectors: Mapping[str, tuple[str, ...]], entries: Mapping[str, Mapping[str, Any]],
-) -> "tuple[dict[str, Any], ...]":
-    """``keys`` less the entries of a catalogued document that the case's own selector settings rule out.
+def partition_by_case(
+    partition: KeyPartition, case_root: Path, *,
+    document: str, entries: Mapping[str, Any], selectors: tuple[str, ...] = (),
+) -> KeyPartition:
+    """``partition`` with the active entries of ``document`` that the case's own ``selectors`` values rule out moved
+    to ``ruled_out``.
 
-    ``selectors`` names, per document, the keys a record fixes (a solver's model selector); ``entries``
-    gives each document's ``DictEntry`` by ``driver_path``. Only a relation on a selector key is judged
-    (:func:`case_rules.applicable_given`): a key a study can make apply, by setting any other key, stays listed."""
+    ``entries`` gives the document's ``DictEntry`` by ``driver_path``; ``selectors`` names the keys a record fixes
+    (a solver's model selector). Only a relation on a selector the case sets is judged: a key a study can make apply,
+    by setting any other key, stays active."""
     from foamlib import FoamFile
 
-    from .case_rules import applicable_given
+    from .case_rules import applicable_entries
 
-    dropped: set[tuple[str, str]] = set()
-    for document, names in selectors.items():
-        path = Path(case_root) / document
-        if not path.is_file():
-            continue
-        parsed = FoamFile(path)
-        chosen = {name: str(parsed[name]) for name in names if name in parsed}
-        keep = {entry.driver_path for entry in applicable_given(entries[document].values(), chosen)}
-        dropped |= {(document, driver_path) for driver_path in entries[document] if driver_path not in keep}
-    return tuple(item for item in keys if (item["document"], item.get("driver_path")) not in dropped)
+    path = Path(case_root) / document
+    if not selectors or not path.is_file():
+        return partition
+    parsed = FoamFile(path)
+    chosen = {name: str(parsed[name]) for name in selectors if name in parsed}
+    on_chosen = [
+        replace(
+            entry,
+            applicable_when={k: v for k, v in entry.applicable_when.items() if k in chosen},
+            forbidden_when={k: v for k, v in entry.forbidden_when.items() if k in chosen},
+        )
+        for entry in entries.values()
+    ]
+    kept = {entry.driver_path for entry in applicable_entries(on_chosen, chosen)}
+
+    def ruled_out(item: Mapping[str, Any]) -> bool:
+        return item["document"] == document and item.get("driver_path") in entries and item["driver_path"] not in kept
+
+    moved = tuple(item for item in partition.active if ruled_out(item))
+    if not moved:
+        return partition
+    return replace(
+        partition,
+        active=tuple(item for item in partition.active if not ruled_out(item)),
+        ruled_out=(*partition.ruled_out, *moved),
+        ruled_out_why=(*partition.ruled_out_why, (
+            f"this case's own {', '.join(selectors)} rules these keys out; "
+            "`omnidriver catalog --entry <record>` lists every key"
+        )),
+    )

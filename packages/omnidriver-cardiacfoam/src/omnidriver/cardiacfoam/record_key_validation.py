@@ -8,9 +8,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from omnidriver.core.plugin_interface import KeyPartition
 from omnidriver.openfoam.case_rules import match_dynamic_entry
 from omnidriver.openfoam.record_key_validation import (
-    CataloguedDocument, listed_entry, make_validator, narrow_to_selectors,
+    CataloguedDocument, listed_entry, make_validator, partition_by_case,
 )
 
 from .common_dict_entries import PHYSICS_PROPERTY_ENTRIES, PRE_PACING_PROPERTY_ENTRIES
@@ -168,12 +169,10 @@ def record_key_catalog(case_root: Path) -> tuple[dict[str, Any], ...]:
     return tuple(entries)
 
 
-#: What a cardiacFOAM record fixes about its case: the solver, which decides which keys exist at all.
-RECORD_SELECTORS = {ELECTRO_DOCUMENT: ("myocardiumSolver",)}
-
-
-def applicable_record_keys(keys: "tuple[dict[str, Any], ...]", case_root: Path) -> "tuple[dict[str, Any], ...]":
-    """``keys`` less those the case's own ``myocardiumSolver`` rules out."""
-    return narrow_to_selectors(
-        keys, case_root, selectors=RECORD_SELECTORS, entries={ELECTRO_DOCUMENT: _ELECTRO_ENTRIES_BY_PATH},
+def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartition:
+    """``partition`` with the keys the case's own ``myocardiumSolver`` rules out moved to ``ruled_out``: a record
+    fixes its solver, which decides which keys exist at all."""
+    return partition_by_case(
+        partition, case_root, document=ELECTRO_DOCUMENT, entries=_ELECTRO_ENTRIES_BY_PATH,
+        selectors=("myocardiumSolver",),
     )
