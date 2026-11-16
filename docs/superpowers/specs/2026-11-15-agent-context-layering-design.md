@@ -276,6 +276,50 @@ These are pytest guards, each failing on the break it names:
   - Both runs use the same model, because the comparison is before against
     after.
 
+### Byte measurement (2026-11-16)
+
+Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cardiacSubstrateFOAM plans came back `blocked` before and after (no OpenFOAM environment supplied), and the blocked JSON is what is measured. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
+
+**cardiacFOAM**
+
+| record | `describe --entry` | `catalog --entry` | `plan --strict` |
+|---|---|---|---|
+| cable1DCVConvergence | 329,891 → 49,100 (-85%) | 267,058 → 267,075 (+0%) | 89,489 → 30,424 (-66%) |
+| cable1DEikonalCV | 289,758 → 36,654 (-87%) | 266,445 → 266,462 (+0%) | 89,294 → 30,287 (-66%) |
+| cable1DRestitution | 330,349 → 49,528 (-85%) | 267,056 → 267,073 (+0%) | 87,709 → 29,465 (-66%) |
+| ionicHeterogeneity | 262,999 → 31,591 (-88%) | 219,170 → 219,187 (+0%) | 79,481 → 23,820 (-70%) |
+| manufacturedBathBidomain | 333,594 → 52,765 (-84%) | 266,973 → 266,990 (+0%) | 116,556 → 45,936 (-61%) |
+| manufacturedBidomain | 330,621 → 50,067 (-85%) | 266,742 → 266,759 (+0%) | 90,495 → 31,120 (-66%) |
+| manufacturedEikonalECG | 295,728 → 69,655 (-76%) | 266,541 → 266,558 (+0%) | 87,129 → 29,451 (-66%) |
+| manufacturedMonodomain1D3D | 330,915 → 68,299 (-79%) | 266,955 → 266,972 (+0%) | 94,273 → 33,805 (-64%) |
+| manufacturedMonodomainPseudoECG | 328,361 → 74,154 (-77%) | 267,159 → 267,176 (+0%) | 90,727 → 31,488 (-65%) |
+| niederer2011 | 325,564 → 43,077 (-87%) | 267,134 → 267,151 (+0%) | 87,855 → 29,562 (-66%) |
+| purkinjeRestitution2DAntegrade | 116,739 → 24,507 (-79%) | 49,010 → 49,027 (+0%) | 86,821 → 29,956 (-65%) |
+| purkinjeRestitution2DMonodomain | 116,925 → 24,693 (-79%) | 49,011 → 49,028 (+0%) | 85,270 → 28,384 (-67%) |
+| purkinjeRestitution2DRetrograde | 116,743 → 24,511 (-79%) | 49,011 → 49,028 (+0%) | 86,884 → 29,998 (-65%) |
+| restitutionCurves | 313,600 → 39,952 (-87%) | 266,847 → 266,864 (+0%) | 81,538 → 25,770 (-68%) |
+| rotorInstability | 321,718 → 40,254 (-87%) | 267,037 → 267,054 (+0%) | 85,936 → 28,491 (-67%) |
+| singleCell | 316,756 → 42,478 (-87%) | 266,925 → 266,942 (+0%) | 81,803 → 26,140 (-68%) |
+| **total** | 4,460,261 → 721,285 (-84%) | 3,569,074 → 3,569,346 (+0%) | 1,421,260 → 484,097 (-66%) |
+
+Plain `describe`: 42,273 → 54,068 (+28%).
+
+**cardiacSubstrateFOAM**
+
+| record | `describe --entry` | `catalog --entry` | `plan --strict` |
+|---|---|---|---|
+| idealizedHeart | 144,037 → 24,004 (-83%) | 101,125 → 73,141 (-28%) | 78,009 → 34,333 (-56%) |
+| idealizedHeartEndocardial | 144,927 → 29,449 (-80%) | 101,241 → 92,556 (-9%) | 86,996 → 39,213 (-55%) |
+| idealizedHeartPigTransmural | 145,727 → 32,760 (-78%) | 101,154 → 100,051 (-1%) | 100,625 → 47,660 (-53%) |
+| **total** | 434,691 → 86,213 (-80%) | 303,520 → 265,748 (-12%) | 265,630 → 121,206 (-54%) |
+
+Plain `describe`: 22,190 → 29,451 (+33%).
+
+- **Target not met.** `describe --entry singleCell` prints 42,478 bytes against the 40 KB target (316,756 before, -87%). It is 2.5 KB over. By top-level field: `record_surface` carries nearly all of it, as `keys` (61 active keys, about 15 KB as printed), `guidance` (about 10.5 KB), `case_documentation` (about 6.7 KB), `reachable` (14 groups, about 5 KB) and `ruled_out` (19 keys, under 0.2 KB); `record_preview` and `entry` are about 0.3 KB. Guidance and the case README, left whole by the non-goals, are 17 KB of the 42 KB.
+- **Plain `describe` grew** (cardiacFOAM 42,273 → 54,068; cardiacSubstrateFOAM 22,190 → 29,451) because it now carries the stack-level content once (`capability_manifest` with `allowed_commands` and `plugin_identity`, and `plugin_catalogs`) that the record-level commands no longer repeat.
+- **`catalog --entry` is unchanged for cardiacFOAM** (it is the full-detail tier, +17 bytes) and shrinks for cardiacSubstrateFOAM only by the documents its case does not hold (-12% in total, from -28% for `idealizedHeart` to -1% for `idealizedHeartPigTransmural`, whose case holds nearly every document).
+- **Active-key counts for cardiacFOAM `singleCell`, after:** 61 active keys, 14 reachable groups, 19 keys ruled out (the spec estimated 66 active).
+
 ### What the first baseline showed (2026-11-16, Sonnet, 3 trials, omniD `f1e3c537`)
 
 - **Agents do not read the 317 KB output whole.** Each one piped
