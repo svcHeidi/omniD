@@ -895,6 +895,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--group",
+        help=(
+            "For action=catalog with --entry/--case: list the keys of one reachable group, in full, as "
+            "`describe` names it (e.g. block:ecgDomains)."
+        ),
+    )
+    parser.add_argument(
         "--named",
         metavar="CATALOG",
         help=(
@@ -986,12 +993,14 @@ def _validate_args(parser: argparse.ArgumentParser, args) -> None:
     for flag_name, message in _FLAG_ERRORS_BY_ACTION.get(args.action, ()):
         if getattr(args, flag_name):
             parser.error(message)
-    if (args.document or args.key or args.uncatalogued or args.unread or args.named or args.item) and args.action != "catalog":
-        parser.error("--document/--key/--uncatalogued/--unread/--named/--item are only valid with action=catalog")
+    if (args.document or args.key or args.group or args.uncatalogued or args.unread or args.named or args.item) and args.action != "catalog":
+        parser.error("--document/--key/--group/--uncatalogued/--unread/--named/--item are only valid with action=catalog")
+    if args.group and (args.document or args.key):
+        parser.error("--group lists one reachable group; it takes no --document/--key")
     if args.item and not args.named:
         parser.error("--item names an entry of the catalog --named selects")
-    if args.named and (args.entry or args.case or args.document or args.key or args.uncatalogued or args.unread):
-        parser.error("--named prints a catalog of the whole stack; it takes no --entry/--case/--document/--key/--uncatalogued/--unread")
+    if args.named and (args.entry or args.case or args.document or args.key or args.group or args.uncatalogued or args.unread):
+        parser.error("--named prints a catalog of the whole stack; it takes no --entry/--case/--document/--key/--group/--uncatalogued/--unread")
     if (args.record or args.checks or args.regression) and args.action != "check":
         parser.error("--record/--checks/--regression are only valid with action=check")
     if args.benchmarks and args.action not in {"check", "describe"}:
@@ -1021,8 +1030,8 @@ def _validate_args(parser: argparse.ArgumentParser, args) -> None:
         )
     if args.uncatalogued and args.unread:
         parser.error("--uncatalogued and --unread are separate listings: pass one")
-    if (args.uncatalogued or args.unread) and (args.entry or args.case or args.document or args.key):
-        parser.error("--uncatalogued/--unread list the whole stack's C++ scan; they take no --entry/--case/--document/--key")
+    if (args.uncatalogued or args.unread) and (args.entry or args.case or args.document or args.key or args.group):
+        parser.error("--uncatalogued/--unread list the whole stack's C++ scan; they take no --entry/--case/--document/--key/--group")
     if args.action not in {"plan", "step", "run"} and args.strict:
         parser.error("--strict is only valid with action=plan, action=step, or action=run")
     if args.allow_unresolved_configuration and args.action not in {"plan", "step", "run"}:
@@ -1417,6 +1426,7 @@ def _dispatch(parser: argparse.ArgumentParser, args) -> int:
                 cases_root=cases_root,
                 document=args.document,
                 key=args.key,
+                group=args.group,
                 driver_context=driver_context,
             )
         except (TutorialRecordError, KeyError) as exc:

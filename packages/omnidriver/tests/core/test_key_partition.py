@@ -13,6 +13,7 @@ from omnidriver.core.plugin_interface import KeyPartition, ReachableGroup, drive
 from omnidriver.core.runtime.record_surface import group_name, light_key, record_key_partition, record_surface
 from omnidriver.core.tutorial_records import TutorialRecord, WorkflowStep
 
+from cli_refusal import refusal
 from plugins.toy import ToyProvider
 
 _A = {"document": "d", "key": "a", "value_kind": "word", "description": "kept", "source_refs": ["src/a.C"]}
@@ -168,3 +169,13 @@ def test_two_groups_of_one_name_that_differ_in_what_switches_them_on_are_refused
     stack = ProviderStack(order_providers((layer, solver)))
     with pytest.raises(ValueError, match="block:net"):
         record_key_partition(_native(tmp_path), driver_context=SimpleNamespace(stack=stack))
+
+
+@pytest.mark.parametrize(("argv", "refused"), [
+    (["catalog", "--entry", "x", "--group", "g", "--document", "d"], "takes no --document/--key"),
+    (["catalog", "--entry", "x", "--group", "g", "--key", "k"], "takes no --document/--key"),
+    (["describe", "--entry", "x", "--group", "g"], "only valid with action=catalog"),
+    (["catalog", "--group", "g"], "--entry or --case is required"),
+])
+def test_group_is_exclusive_with_document_and_key_and_valid_only_for_a_catalog_of_a_record(argv, refused, capsys):
+    assert refused in refusal(capsys, argv)

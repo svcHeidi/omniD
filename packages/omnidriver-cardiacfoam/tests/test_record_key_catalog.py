@@ -162,3 +162,30 @@ def test_the_partition_is_deterministic(case):
         ])
 
     assert printed() == printed()
+
+
+def _cli(capsys, *argv):
+    from omnidriver.cli import main
+
+    status = main([*argv, "--plugin", "cardiacfoam", "--cases-root", str(PROTOCOLS.parent), "--entry", "singleCell"])
+    return status, json.loads(capsys.readouterr().out)
+
+
+def test_each_reachable_catalog_call_lists_exactly_its_group(capsys):
+    _, described = _cli(capsys, "describe")
+    reachable = described["record_surface"]["reachable"]
+    assert reachable
+    groups = {g.name: g for g in _partition().reachable}
+    for item in reachable:
+        status, printed = _cli(capsys, *(item["catalog"][:1] + item["catalog"][3:]))
+        assert status == 0
+        assert {(e["document"], e["key"]) for e in printed["entries"]} == {
+            (k["document"], k["key"]) for k in groups[item["group"]].keys
+        }
+        assert all("description" in e or "value_kind" in e for e in printed["entries"])
+
+
+def test_an_unknown_group_is_refused_by_name(capsys):
+    status, printed = _cli(capsys, "catalog", "--group", "block:noSuchBlock")
+    assert status == 1
+    assert "block:noSuchBlock" in printed["error"] and "block:ecgDomains" in printed["error"]

@@ -17,7 +17,7 @@ from omnidriver.core.runtime.failure_context import OUTPUT_TAIL_CHARS, why_a_chi
 from plugins.toy import (
     ACCEPTING_PLUGIN, BROKEN_RULE_PLUGIN,
     DEFAULT_ARGUMENT_MARKER, DEFAULT_ARGUMENT_PLUGIN, DEFAULT_ROUTE_MARKER, DEFAULT_ROUTE_PLUGIN, DOCUMENTED_PLUGIN, GHOST_CONSUMES_PLUGIN, MISSING_CONSUMES_PLUGIN, INDEXED_KEY_PLUGIN, KINDLESS_KEY_PLUGIN, NAMED_KEY_PLUGIN,
-    NATIVE_WRITING_PLUGIN, NO_CONSUMES_PLUGIN, NO_PRODUCES_PLUGIN, OPEN_DOCUMENT_PLUGIN, OTHER_OPEN_DOCUMENT_PLUGIN,
+    NATIVE_WRITING_PLUGIN, REACHABLE_KEY_PLUGIN, RULED_OUT_KEY_PLUGIN, NO_CONSUMES_PLUGIN, NO_PRODUCES_PLUGIN, OPEN_DOCUMENT_PLUGIN, OTHER_OPEN_DOCUMENT_PLUGIN,
     OVER_GENERATED_CONVENTIONS_PLUGIN, PREDICTED_FORMAT_PLUGIN, REPLACING_PLUGIN, SILENT_PREFLIGHT_PLUGIN, SILENT_SURFACE_PLUGIN,
     UNDECLARED_OUTPUT_PLUGIN, UNLISTED_KEY_PLUGIN, VALIDATED_KINDLESS_PLUGIN,
     REORDERING_PARALLEL_PLUGIN, SERIAL_PARALLEL_PLUGIN, SINGLE_RANK_PLUGIN,
@@ -422,6 +422,17 @@ def test_c10_bites_a_surface_that_lists_an_axis_the_record_does_not_declare(tmp_
 
 def test_c10_bites_a_catalogue_without_the_targets_own_key(tmp_path):
     verdict = run_check("C10", toy_conformance_target(tmp_path, plugin=UNLISTED_KEY_PLUGIN))
+    assert verdict.status == "failed"
+    assert "constant/mesh.json:cells is not in the catalogue" in verdict.detail
+
+
+def test_c10_counts_a_key_in_a_reachable_group_as_discoverable(tmp_path):
+    verdict = run_check("C10", toy_conformance_target(tmp_path, plugin=REACHABLE_KEY_PLUGIN))
+    assert verdict.status == "passed", verdict.detail
+
+
+def test_c10_bites_a_patch_key_the_record_rules_out(tmp_path):
+    verdict = run_check("C10", toy_conformance_target(tmp_path, plugin=RULED_OUT_KEY_PLUGIN))
     assert verdict.status == "failed"
     assert "constant/mesh.json:cells is not in the catalogue" in verdict.detail
 
