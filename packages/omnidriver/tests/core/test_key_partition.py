@@ -26,6 +26,9 @@ class _Listing(ToyProvider):
     def get_record_key_catalog(self, case_root, *, driver_context):
         return _CATALOGUE
 
+    def get_tutorial_records(self):
+        return {"toyRecord": _record()}
+
 
 class _Partitioning(_Listing):
     def partition_record_keys(self, partition, case_root):
@@ -72,6 +75,17 @@ def test_record_surface_prints_light_active_keys_reachable_groups_and_a_ruled_ou
     assert surface["ruled_out"] == {
         "count": 1, "why": "this case's own solver rules them out", "catalog": ["catalog", "--entry", "toyRecord"],
     }
+
+
+def test_a_record_the_stack_does_not_register_is_cataloged_by_its_case_folder(tmp_path):
+    class _Unregistered(_Partitioning):
+        def get_tutorial_records(self):
+            return {}
+
+    surface = _surface(tmp_path, _Unregistered())
+    folder = str(tmp_path / "cases" / "toyRecord")
+    assert surface["reachable"][0]["catalog"] == ["catalog", "--case", folder, "--group", "when:x=1"]
+    assert surface["ruled_out"]["catalog"] == ["catalog", "--case", folder]
 
 
 def test_a_stack_that_rules_nothing_out_prints_no_ruled_out_tier(tmp_path):

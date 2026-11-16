@@ -119,7 +119,7 @@ axes, `parallel`) goes in a sweep spec. `describe --entry <record>` takes no
 study values; `sweep-plan` previews one.
 
 `plan --strict` stages the case, writes `run_document.json` under
-`run_document.launch.output_dir` and prints JSON: `status` (`ok`; `blocked` when the plan is
+`run_document.launch.outputDir` and prints JSON: `status` (`ok`; `blocked` when the plan is
 valid but its `environment_diagnostics` hold an error, as when the solver's shell
 is not sourced; or `failed`), `entry`,
 `resolved_entry`, `readiness_score` over the `simulation_audit` stages,
@@ -878,9 +878,11 @@ It prints the record's key catalogue as JSON in full detail: every key
 the ones the record-key validator refuses by. `--document` and `--key` filter
 it, and both are optional. `--group <group>` prints one group in full: a
 `record_surface.reachable` entry's `catalog` field is exactly that call (for
-example `catalog --entry singleCell --group block:ecgDomains`), and
-`record_surface.ruled_out`'s is `catalog --entry <record>`, which lists every key,
-ruled-out ones included (`--group` cannot select them). A concrete key
+example `catalog --entry singleCell --group block:ecgDomains`; for a case
+folder, `catalog --case <folder> --group <group>`), and
+`record_surface.ruled_out`'s is `catalog --entry <record>` (or `--case
+<folder>`), which lists every key, ruled-out ones included (`--group` cannot
+select them). A concrete key
 such as `stim[0].start` finds its `stim[Int].start` template. Each entry
 names its `document`, `key`, `value_kind` and `description`. cardiacFOAM and
 cardiacSubstrateFOAM entries add `driver_path`, `unit`, `menu`, `typical_value`,
@@ -1198,10 +1200,13 @@ expression of other parameters is a string under its own key
    field is left out). `record_surface.reachable` names each group of keys a
    study could switch on, with what switches it on (`enabled_by`) and its
    `count`; `record_surface.ruled_out` counts the keys the record's own
-   solver rules out, says why, and gives the `catalog` call that lists every
-   key. A key another setting makes apply is never ruled out: a key held back
-   by a setting is grouped by it (`when:<key>=<value>`), and one under a block
-   the case lacks by that block (`block:<path>`); in cardiacFOAM's
+   solver rules out (and any key whose conditions no value meets together),
+   says why, and gives the `catalog` call that lists every key. A key another
+   setting makes apply is never ruled out: a key held back by a setting is
+   grouped by it (`when:<key>=<value>`), and one under a block the case lacks
+   by that block and every condition outside it (`block:<path>`, or
+   `block:<path>;<key>=<value>` when the block alone does not switch it on);
+   a block the case holds empty counts as held; in cardiacFOAM's
    `electroProperties` both are spelled inside the `<solver>Coeffs` block.
    `omnidriver catalog --entry <record>` lists every key, narrowed with
    `--document` or `--key`. Each entry carries `driver_path`, `value_kind`,

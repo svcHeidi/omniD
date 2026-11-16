@@ -164,6 +164,14 @@ def record_readers(record, stack) -> list[dict[str, Any]]:
     return listed
 
 
+def _catalog_call(record, native_case_root: Path, stack) -> list[str]:
+    # A record the stack does not register under its name (a case folder's ad hoc record) is reached by its folder.
+    registered = {name.casefold(): listed for name, listed in stack.call("get_tutorial_records").items()}
+    if registered.get(record.name.casefold()) == record:
+        return ["catalog", "--entry", record.name]
+    return ["catalog", "--case", str(native_case_root)]
+
+
 def record_surface(
     record, *, native_case_root: Path, driver_context,
     supplied: Mapping[str, Any] | None = None, benchmarks: Path | None = None,
@@ -186,6 +194,7 @@ def record_surface(
         for input_ in sorted(record.inputs, key=lambda input_: input_.name)
     ]
     partition = record_key_partition(native_case_root, driver_context=driver_context)
+    catalog = _catalog_call(record, native_case_root, stack)
     return {
         "axes": axes,
         "derivations": [derivation.to_json() for derivation in record.derivations],
@@ -193,13 +202,13 @@ def record_surface(
         "reachable": [
             {
                 "group": group.name, "enabled_by": dict(group.enabled_by), "count": len(group.keys),
-                "catalog": ["catalog", "--entry", record.name, "--group", group.name],
+                "catalog": [*catalog, "--group", group.name],
             }
             for group in partition.reachable
         ],
         **({"ruled_out": {
             "count": len(partition.ruled_out), "why": "; ".join(partition.ruled_out_why),
-            "catalog": ["catalog", "--entry", record.name],
+            "catalog": catalog,
         }} if partition.ruled_out else {}),
         "conformance_quantity": conformance_quantity(record, benchmarks),
         "readers": record_readers(record, stack),

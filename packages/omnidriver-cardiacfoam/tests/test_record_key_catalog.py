@@ -164,25 +164,46 @@ def test_the_partition_is_deterministic(case):
     assert printed() == printed()
 
 
-def _cli(capsys, *argv):
+def _main(capsys, *argv):
     from omnidriver.cli import main
 
-    status = main([*argv, "--plugin", "cardiacfoam", "--cases-root", str(PROTOCOLS.parent), "--entry", "singleCell"])
+    status = main([*argv, "--plugin", "cardiacfoam"])
     return status, json.loads(capsys.readouterr().out)
 
 
-def test_each_reachable_catalog_call_lists_exactly_its_group(capsys):
-    _, described = _cli(capsys, "describe")
-    reachable = described["record_surface"]["reachable"]
+def _cli(capsys, *argv):
+    return _main(capsys, *argv, "--cases-root", str(PROTOCOLS.parent), "--entry", "singleCell")
+
+
+def _runs_each_reachable_catalog_call_as_given(capsys, reachable, partition, *supplied):
     assert reachable
-    groups = {g.name: g for g in _partition().reachable}
+    groups = {g.name: g for g in partition.reachable}
     for item in reachable:
-        status, printed = _cli(capsys, *(item["catalog"][:1] + item["catalog"][3:]))
-        assert status == 0
+        status, printed = _main(capsys, *item["catalog"], *supplied)
+        assert status == 0, printed
         assert {(e["document"], e["key"]) for e in printed["entries"]} == {
             (k["document"], k["key"]) for k in groups[item["group"]].keys
         }
         assert all("description" in e or "value_kind" in e for e in printed["entries"])
+
+
+def test_each_reachable_catalog_call_lists_exactly_its_group(capsys):
+    _, described = _cli(capsys, "describe")
+    _runs_each_reachable_catalog_call_as_given(
+        capsys, described["record_surface"]["reachable"], _partition(), "--cases-root", str(PROTOCOLS.parent),
+    )
+
+
+def test_each_reachable_catalog_call_of_a_case_folder_runs_as_given(capsys):
+    folder = PROTOCOLS / "rotorInstability"
+    status, described = _main(capsys, "describe", "--case", str(folder))
+    assert status == 0, described
+    surface = described["record_surface"]
+    assert all(item["catalog"][1:3] == ["--case", str(folder)] for item in surface["reachable"])
+    assert surface["ruled_out"]["catalog"] == ["catalog", "--case", str(folder)]
+    _runs_each_reachable_catalog_call_as_given(capsys, surface["reachable"], _partition(folder))
+    status, printed = _main(capsys, *surface["ruled_out"]["catalog"])
+    assert status == 0 and printed["entries"]
 
 
 def test_an_unknown_group_is_refused_by_name(capsys):
