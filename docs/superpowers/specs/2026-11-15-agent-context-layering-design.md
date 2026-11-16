@@ -381,3 +381,38 @@ Plain `describe`: 22,190 → 29,451 (+33%).
 - The order of work. Suggested: deduplication first (the smallest change),
   then light form, then the partition, then the guidance pointers, then the
   measurement.
+
+## Result (2026-11-16)
+
+The "after" trial reran the baseline unchanged: same task, same Sonnet model,
+three attempts. The only difference was omniD, built from branch
+`feat/agent-context-layering` at `e1eaf47d` and frozen in
+`~/omnid-agent-trials/venv-after`. The results are in
+`~/omnid-agent-trials/results/after`.
+
+| | before (median, range) | after (median, range) |
+|---|---|---|
+| success | 3/3 | 3/3 |
+| turns | 18 (16–24) | 16 (13–21) |
+| input tokens, cached and new | 750k (566k–982k) | 659k (499k–790k) |
+| tool-result bytes | 48 KB (43–62) | 48 KB (43–61) |
+| omniD refusals | 2 (1–2) | 0 (0–1) |
+| wall time | 207 s (98–331) | 135 s (87–143) |
+
+- **The medians moved the expected way:** about 12% fewer input tokens, two
+  fewer turns, and fewer refusals.
+- **This is not significant.** With three trials per side the ranges overlap,
+  so the result is a direction, not a measured effect.
+- **What changed in the reading.** Two of the three "after" agents read about
+  20 KB of `describe --entry` in a single call. Before, agents cut it short
+  with `head` or `grep`. So the light form is read whole, as intended.
+- **No agent used `catalog --group`.** The task needed only keys that were
+  already active.
+- **Every agent first ran the stale `cai` output variable into a failing
+  solve.** The extra turns that remain are spent there. That is the separate
+  pre-run validation gap (an ionic-model switch leaves the case's own export
+  list stale), not something this design addresses.
+- **What a firmer number needs:**
+  - more repeats per side, at least 10;
+  - a task that needs a feature the case does not hold, such as adding an ECG
+    domain, so that the reachable lines and `catalog --group` get exercised.
