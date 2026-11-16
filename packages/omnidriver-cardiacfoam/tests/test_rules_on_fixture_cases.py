@@ -82,3 +82,24 @@ def test_a_misspelled_myocardium_solver_is_refused_as_a_missing_solver(tmp_path)
             "singleCell", overrides={"cases_root": str(cases_root)},
             scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
         )
+
+
+def test_switching_the_ionic_model_refuses_the_keys_it_leaves_stale(tmp_path):
+    # The native case exports `cai` and drives LandNiedererTWorld from it: TWorld has a `cai` state, BuenoOrovio none.
+    with pytest.raises(TutorialRecordError) as exc:
+        _plan("singleCell", tmp_path, {"ionicModel": "BuenoOrovio"})
+    refused = {d.field: d.message for d in exc.value.diagnostics}
+    assert "'cai'" in refused["singleCellSolverCoeffs.outputVariables.ionic.export"]
+    assert "ionicModel=BuenoOrovio" in refused["singleCellSolverCoeffs.outputVariables.ionic.export"]
+    assert "'LandNiedererTWorld'" in refused["singleCellSolverCoeffs.activeTensionModel"]
+    assert "ionicModel=BuenoOrovio" in refused["singleCellSolverCoeffs.activeTensionModel"]
+
+
+def test_switching_the_ionic_model_with_its_dependent_keys_plans_clean(tmp_path):
+    report = _plan("singleCell", tmp_path, {
+        "ionicModel": "BuenoOrovio",
+        COEFFS + "singleCellSolverCoeffs.outputVariables.ionic.export": ["Vm", "jsi", "RATES_u"],
+        COEFFS + "singleCellSolverCoeffs.activeTensionModel": "NashPanfilov",
+        COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.export": [],
+    })
+    assert report.status == "ok", [d.message for d in report.plugin_diagnostics if d.level == "error"]

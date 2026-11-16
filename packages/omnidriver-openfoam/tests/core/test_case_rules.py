@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from omnidriver.core.contracts.dictionary import DictEntry
+from omnidriver.core.contracts.dictionary import DictEntry, Spelling
 from omnidriver.openfoam.case_rules import flatten, read_leaves, rule_diagnostics
 
 
@@ -146,6 +146,21 @@ def test_a_value_outside_the_menu_is_refused_and_a_value_inside_is_not():
     }
 
 
+def test_a_menu_that_depends_on_a_selector_judges_the_value_and_each_element_of_a_list():
+    menus = {"model": {"a": ("x", "AV_y"), "b": ("z",)}}
+    entries = [
+        _entry("$S.model", value_kind="enum", enum_values=("a", "b", "c")),
+        _entry("$S.pick", menu_when=menus),
+        _entry("$S.export", value_kind="word_list", menu_when=menus, menu_spelling=Spelling(True, "_", "av")),
+    ]
+    assert _violations(entries, {"model": "a", "pick": "x", "export": ["X", "y", "av_x"]}) == set()
+    assert _violations(entries, {"model": "b", "pick": "x", "export": ["z", "x"]}) == {
+        ("pick", "pick holds 'x', which model=b does not offer. Its menu: z."),
+        ("export", "export holds 'x', which model=b does not offer. Its menu: z."),
+    }
+    assert _violations(entries, {"model": "c", "pick": "q", "export": ["q"]}) == set()
+
+
 def test_leaves_are_read_through_blocks(tmp_path):
     path = tmp_path / "dict"
     path.write_text(
@@ -167,8 +182,11 @@ def test_a_listing_shows_the_relations_a_case_is_judged_by_and_omits_what_an_ent
     listing = listed_entry("system/dict", "depth", entry)
     assert listing["required"] is True and listing["required_when"] == {"mode": ["deep", "abyssal"]}
     assert (listing["mutually_exclusive_with"], listing["notes"], listing["examples"]) == (["$S.height"], "metres", ["3"])
-    assert not {"forbidden_when", "co_required_with", "required_one_of", "allowed_bindings", "constraints"} & set(listing)
+    assert not {
+        "forbidden_when", "co_required_with", "required_one_of", "allowed_bindings", "constraints", "menu_when",
+    } & set(listing)
     assert listed_entry("system/dict", "max", _entry("$S.max", required_one_of=("$S.maxList",)))["required_one_of"] == ["$S.maxList"]
+    assert listed_entry("system/dict", "pick", _entry("$S.pick", menu_when={"model": {"a": ("x",)}}))["menu_when"] == ["model"]
 
 
 def test_an_absent_selector_is_read_as_the_default_the_catalogue_states():

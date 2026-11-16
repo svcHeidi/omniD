@@ -1,6 +1,7 @@
 """The one evaluator of a catalogue's conditional logic and of the keys the C++ requires, over one resolved dictionary.
 
-:func:`rule_diagnostics` names each violated relation per ``<name>`` instance, each missing C++ key and each enum value outside the menu.
+:func:`rule_diagnostics` names each violated relation per ``<name>`` instance, each missing C++ key, each enum value outside the menu
+and each value outside the menu another key's value selects.
 """
 
 from __future__ import annotations
@@ -10,11 +11,12 @@ import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
 from omnidriver.core.contracts.catalogue_paths import PLACEHOLDER, slot_key
-from omnidriver.core.contracts.dictionary import bound_reasons, bound_violations, numeric_bounds
+from omnidriver.core.contracts.dictionary import Spelling, bound_reasons, bound_violations, numeric_bounds
 from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
 
 from .literals import switch_value
@@ -496,8 +498,6 @@ def scheme_diagnostics(
     ``source_root`` names (OpenFOAM's, and the solver's own when supplied). A composite value (``Gauss linear corrected``) is judged by its parts: the name against its table, then
     each scheme it reads against that scheme's table (:data:`SCHEME_ARGUMENTS`). A note is a warning, never a refusal,
     and a ``default`` of ``none`` is OpenFOAM's own."""
-    from difflib import get_close_matches
-
     found = []
     for table, entries in values.items():
         for key, value in entries.items():
@@ -520,6 +520,14 @@ def scheme_diagnostics(
     return found
 
 
+def _off_menu(value: Any, menu: Iterable[str], spelling: Spelling | None) -> list[str]:
+    """The value, or each element of a list value, that ``menu`` does not hold under ``spelling``."""
+    spell = spelling or (lambda name: name)
+    known = {spell(name) for name in menu}
+    items = value if isinstance(value, (list, tuple)) else [value]
+    return [str(_word(item)) for item in items if spell(str(_word(item))) not in known]
+
+
 def _openfoam_table_check(entry: Any, concrete: str, value: Any, violated: Any) -> None:
     # Without a supplied source the menu is the snapshot's, which nothing is refused against; the listing says so.
     names, root = table_menu(entry.table, os.environ)
@@ -537,7 +545,8 @@ def rule_diagnostics(
 ) -> list[StrictDiagnostic]:
     """Every catalogue relation ``context`` (a dictionary's leaves, keyed by
     dotted path below the catalogue's scope token) violates, each enum value
-    outside its menu and, when the plugin's ``mapping`` supplies its C++
+    outside its menu, each value (or list element) outside the ``menu_when``
+    menu its selector's value picks and, when the plugin's ``mapping`` supplies its C++
     source, each key that C++ requires and ``context`` lacks. A menu is the names
     the C++ registers for the enum when its source is supplied and maps it to a
     selection table; otherwise the catalogue's, with the literals the C++ compares the value against.
@@ -590,6 +599,19 @@ def rule_diagnostics(
                     concrete, f"{concrete} is {value!r}, not one of the values {source}: {sorted(menu)}.",
                     {"menu": sorted(menu)},
                 )
+            for selector, menus in entry.menu_when.items():
+                selected = _word(instance.context.get(instance.resolve(selector), defaults.get(slot_key(selector))))
+                if not isinstance(selected, str) or selected not in menus:
+                    continue
+                menu = menus[selected]
+                if stray := _off_menu(value, menu, entry.menu_spelling):
+                    near = sorted({match for item in stray for match in get_close_matches(item, menu, n=3)})
+                    violated(
+                        concrete, f"{concrete} holds {', '.join(map(repr, stray))}, which {selector}={selected} does not "
+                        "offer" + (f"; did you mean {', '.join(map(repr, near))}?" if near else ".")
+                        + f" Its menu: {', '.join(menu)}.",
+                        {"menu_when": {selector: {selected: list(menu)}}},
+                    )
             if isinstance(entry, OpenFoamTableEntry) and _present(value):
                 _openfoam_table_check(entry, concrete, value, violated)
             number = _magnitude(value)

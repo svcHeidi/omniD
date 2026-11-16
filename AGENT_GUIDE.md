@@ -1268,7 +1268,10 @@ and the native case all count.
   where it has one. An enum value outside its menu is refused: the names the
   supplied C++'s selection table registers when the source is supplied, the
   catalogue's menu and the literals the C++ compares the value against otherwise.
-  A number outside its entry's `minimum` or `exclusive_minimum` is refused. Value
+  A value, or an element of a list, outside the menu that another key's value
+  selects (`menu_when`, listed by its selector key) is refused with that menu:
+  cardiacFOAM's `outputVariables.ionic` lists and `activeTensionModel` take
+  their menus from `ionicModel`. A number outside its entry's `minimum` or `exclusive_minimum` is refused. Value
   types are the C++'s: a study's value is checked against them when it is written.
 - **Keys the C++ requires** — a key the supplied C++ reads with `get<T>` or
   `lookup` and no default, in a class the case selects (a selection table

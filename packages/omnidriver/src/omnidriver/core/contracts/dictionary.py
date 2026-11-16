@@ -168,6 +168,22 @@ def bound_reasons(broken: _Mapping[str, float]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True)
+class Spelling:
+    """When a solver takes two spellings for one name: it compares them in lower case when ``fold_case``, without
+    the characters in ``ignore``, and then less one leading ``prefix`` when more than the prefix remains."""
+
+    fold_case: bool = False
+    ignore: str = ""
+    prefix: str = ""
+
+    def __call__(self, name: str) -> str:
+        folded = "".join(c for c in (name.lower() if self.fold_case else name) if c not in self.ignore)
+        if self.prefix and len(folded) > len(self.prefix) and folded.startswith(self.prefix):
+            return folded[len(self.prefix):]
+        return folded
+
+
+@dataclass(frozen=True)
 class DictEntry:
     driver_path: str
     description: str
@@ -204,6 +220,14 @@ class DictEntry:
     # slot must be set whenever this entry applies ("a box needs its max
     # corner, as one value or as a list"). Declare it on every member.
     required_one_of: tuple[str, ...] = ()
+    # The menu that depends on another key's value, ``{selector_path:
+    # {selector_value: menu}}``: the value, or each element of a list, must be
+    # in the menu of the value the selector holds. A selector value the mapping
+    # does not name is not judged.
+    menu_when: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
+    # The solver's rule for when two spellings name the same ``menu_when``
+    # value; ``None`` compares them exactly.
+    menu_spelling: Spelling | None = None
     # A dynamic path's declared domain per placeholder, e.g.
     # ``{"<ventKey>": ("lv", "rv")}``. An explicit ``None`` states "open by
     # decision", distinct from a placeholder left out; naming some but not all

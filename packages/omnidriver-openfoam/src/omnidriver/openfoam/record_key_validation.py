@@ -73,6 +73,9 @@ def listed_entry(document: str, key: str, entry: Any) -> dict[str, Any]:
         "default": entry.default,
         "allowed_bindings": {name: None if domain is None else list(domain) for name, domain in entry.allowed_bindings.items()},
         "menu_attributes": {value: dict(attributes) for value, attributes in entry.menu_attributes.items()},
+        # The selectors only: a menu per selector value can outweigh the rest of the catalogue, and the
+        # entry's constraints say where its menus are listed.
+        "menu_when": sorted(entry.menu_when),
         "constraints": list(entry.constraints),
         "examples": list(entry.examples),
         "notes": entry.notes,
