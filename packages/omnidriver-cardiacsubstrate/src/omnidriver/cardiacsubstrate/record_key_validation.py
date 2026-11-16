@@ -77,7 +77,7 @@ def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartit
         except (OSError, ValueError, KeyError):
             context = None
         partition = partition_by_case(
-            partition, case_root, document=document, context=context,
+            partition, document=document, context=context,
             entries={entry.driver_path: entry for entry in by_key.values()},
         )
     return partition

@@ -195,8 +195,8 @@ class EntryJudgement:
     """How a case stands toward one catalogue entry (:func:`judge_entry`).
 
     ``unmet`` maps each predicate key that does not hold, in the case's own spelling, to the values it expects, and a
-    ``forbidden_when`` predicate that holds to ``{"not": value}``. ``absent_block`` is, for an entry whose predicates
-    all hold, the outermost block of its path the case does not hold. ``value`` is the case's value as plain data, for
+    ``forbidden_when`` predicate that holds to ``{"not": value}``. ``absent_block`` is the outermost block of the
+    entry's path (a ``<name>`` template included) the case does not hold, for every instance judged. ``value`` is the case's value as plain data, for
     a ``<name>`` template ``{instance: value}``, and ``None`` when unset."""
 
     unmet: Mapping[str, Any]
@@ -256,26 +256,29 @@ def _value_at(instance: _Instance, path: str) -> Any:
 
 def judge_entry(entry: Any, context: Mapping[str, Any], *, entries: Iterable[Any] = ()) -> EntryJudgement:
     """How ``context`` (a dictionary's leaves, keyed by dotted path below the catalogue's scope token) stands toward
-    ``entry``. A ``<name>`` template is judged per instance the context holds and is met when any instance meets it;
-    with none held it is judged against any. ``entries``, the rest of the entry's catalogue, gives the defaults a
-    predicate on an absent key sees and the literal siblings that are not instances."""
+    ``entry``. A ``<name>`` template is judged per instance the context holds and is met when any instance meets it
+    and holds its path; with none held it is judged against any. ``entries``, the rest of the entry's catalogue, gives
+    the defaults a predicate on an absent key sees and the literal siblings that are not instances."""
     catalogue = (*entries, entry)
     defaults = _defaults(catalogue)
     instances = _bound(entry, context, defaults, _templates(catalogue)) or [_Instance(context, defaults)]
-    judged = [(instance, _unmet(instance, entry)) for instance in instances]
-    met = [instance for instance, unmet in judged if not unmet]
-    if not met:
-        return EntryJudgement(unmet=min((unmet for _instance, unmet in judged), key=len), absent_block=None, value=None)
-    blocks = [_absent_block(instance, entry.driver_path) for instance in met]
-    held = [instance for instance, block in zip(met, blocks) if block is None]
-    if not held:
-        return EntryJudgement(unmet={}, absent_block=min(blocks, key=lambda block: (block.count("."), block)), value=None)
-    if held[0].template is None:
+    judged = [(instance, _unmet(instance, entry), _absent_block(instance, entry.driver_path)) for instance in instances]
+    held = [instance for instance, unmet, block in judged if not unmet and block is None]
+    if held and held[0].template is None:
         return EntryJudgement(unmet={}, absent_block=None, value=_value_at(held[0], entry.driver_path))
-    values = {
-        instance.name: value for instance in held if (value := _value_at(instance, entry.driver_path)) is not None
-    }
-    return EntryJudgement(unmet={}, absent_block=None, value=values or None)
+    if held:
+        values = {
+            instance.name: value for instance in held if (value := _value_at(instance, entry.driver_path)) is not None
+        }
+        return EntryJudgement(unmet={}, absent_block=None, value=values or None)
+    within = [(unmet, block) for _instance, unmet, block in judged if block is None]
+    if within:
+        return EntryJudgement(unmet=min((unmet for unmet, _block in within), key=len), absent_block=None, value=None)
+    return EntryJudgement(
+        unmet=min((unmet for _instance, unmet, _block in judged), key=len),
+        absent_block=min((block for _instance, _unmet, block in judged), key=lambda block: (block.count("."), block)),
+        value=None,
+    )
 
 
 def match_dynamic_entry(key: str, entries: Iterable[Any]) -> tuple[Any, dict[str, str]] | None:

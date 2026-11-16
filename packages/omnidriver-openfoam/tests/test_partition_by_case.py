@@ -2,6 +2,8 @@
 or ruled out by a selector the record fixes."""
 from __future__ import annotations
 
+import pytest
+
 from omnidriver.core.contracts.dictionary import DictEntry
 from omnidriver.core.plugin_interface import KeyPartition, ReachableGroup
 from omnidriver.openfoam.case_rules import judge_entry
@@ -17,7 +19,7 @@ def _entry(path: str, **relations) -> DictEntry:
 def _partition(entries, **kwargs) -> KeyPartition:
     by_path = {entry.driver_path: entry for entry in entries}
     listed = KeyPartition(active=tuple(listed_entry(DOCUMENT, path, entry) for path, entry in by_path.items()))
-    return partition_by_case(listed, "unused", document=DOCUMENT, entries=by_path, **kwargs)
+    return partition_by_case(listed, document=DOCUMENT, entries=by_path, **kwargs)
 
 
 def _groups(partition: KeyPartition) -> dict[str, ReachableGroup]:
@@ -66,7 +68,7 @@ def test_a_template_held_twice_is_one_active_key_with_a_value_per_instance():
 def test_an_unreadable_document_leaves_its_keys_active():
     by_path = {"A": _entry("A", applicable_when={"sel": "s2"})}
     listed = KeyPartition(active=(listed_entry(DOCUMENT, "A", by_path["A"]),))
-    assert partition_by_case(listed, "unused", document=DOCUMENT, entries=by_path, selectors=("sel",)) == listed
+    assert partition_by_case(listed, document=DOCUMENT, entries=by_path, selectors=("sel",)) == listed
 
 
 def test_another_documents_keys_are_untouched():
@@ -74,7 +76,7 @@ def test_another_documents_keys_are_untouched():
     other = {"document": "constant/other", "key": "A", "driver_path": "A"}
     listed = KeyPartition(active=(other,))
     partitioned = partition_by_case(
-        listed, "unused", document=DOCUMENT, entries={"A": entry}, selectors=("sel",), context={"sel": "s1"},
+        listed, document=DOCUMENT, entries={"A": entry}, selectors=("sel",), context={"sel": "s1"},
     )
     assert partitioned == listed
 
@@ -88,3 +90,32 @@ def test_a_predicate_on_an_absent_key_sees_its_catalogued_default():
 def test_a_judgement_names_the_unmet_predicate_in_the_cases_own_spelling():
     judged = judge_entry(_entry("$SCOPE.k", applicable_when={"$SCOPE.mode": ("on",)}), {"mode": "off"})
     assert judged.unmet == {"mode": ["on"]} and judged.absent_block is None and judged.value is None
+
+
+def test_a_key_whose_predicate_lies_under_an_absent_block_is_reachable_by_that_block():
+    partition = _partition(
+        (_entry("net.<name>.solver", applicable_when={"net.<name>.mode": "x"}),), context={"m": "y"},
+    )
+    (group,) = partition.reachable
+    assert group.name == "block:net" and group.enabled_by == {"block": "net"}
+
+
+def test_a_key_under_a_held_instance_is_grouped_by_its_unmet_predicate():
+    partition = _partition(
+        (_entry("net.<name>.solver", applicable_when={"net.<name>.mode": "x"}),), context={"net.a.mode": "y"},
+    )
+    (group,) = partition.reachable
+    assert group.name == "when:net.<name>.mode=x"
+
+
+def test_a_selector_rules_out_a_key_under_an_absent_block():
+    partition = _partition((_entry("net.<name>.cv", applicable_when={"sel": "s2"}),), selectors=("sel",), context={"sel": "s1"})
+    assert [item["key"] for item in partition.ruled_out] == ["net.<name>.cv"] and not partition.reachable
+
+
+def test_two_predicates_that_set_one_key_differently_are_refused_naming_the_entry():
+    with pytest.raises(ValueError, match="constant/props:k is switched on by"):
+        _partition(
+            (_entry("k", applicable_when={"$v": True, "m": ("x",)}),),
+            context={"m": "y"}, virtual_sources={"$v": {"m": ["z"]}},
+        )

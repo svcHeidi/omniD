@@ -77,7 +77,7 @@ def test_a_misspelled_myocardium_solver_is_refused_as_a_missing_solver(tmp_path)
     shutil.copytree(TUTORIALS, cases_root)
     ep = cases_root / "electrophysiologyProtocols" / "singleCell" / "constant" / "electroProperties"
     ep.write_text(ep.read_text().replace("myocardiumSolver ", "myocardiumSolvr ", 1))
-    with pytest.raises(TutorialRecordError, match="names no myocardiumSolver"):
+    with pytest.raises(TutorialRecordError, match="names no myocardiumSolver whose <solver>Coeffs block it holds: KeyError"):
         strict_plan(
             "singleCell", overrides={"cases_root": str(cases_root)},
             scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),

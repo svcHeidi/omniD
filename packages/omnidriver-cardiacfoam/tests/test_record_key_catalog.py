@@ -95,6 +95,13 @@ def test_describe_rules_out_only_the_keys_the_cases_own_solver_excludes():
     assert ("constant/electroProperties", "singleCellSolverCoeffs.tissue") in {
         (e["document"], e["key"]) for e in partition.active
     }
+    def solvers(relation, item):
+        named = item.get(relation, {}).get("myocardiumSolver")
+        return None if named is None else [named] if isinstance(named, str) else named
+
+    for item in partition.ruled_out:
+        applicable, forbidden = solvers("applicable_when", item), solvers("forbidden_when", item)
+        assert (applicable is not None and "singleCellSolver" not in applicable) or "singleCellSolver" in (forbidden or []), item["key"]
     assert [e for e in listed if e["document"] != "constant/electroProperties"] == [
         e for e in partition.active if e["document"] != "constant/electroProperties"
     ]
@@ -130,7 +137,7 @@ def test_no_key_a_study_could_switch_on_is_ruled_out():
     from omnidriver.cardiacfoam.validation import electro_rule_context
     from omnidriver.openfoam.case_rules import judge_entry
 
-    context, _document = electro_rule_context(SINGLE_CELL)
+    context = electro_rule_context(SINGLE_CELL / "constant" / "electroProperties")
     partition = _partition()
     assert partition.ruled_out
     for item in partition.ruled_out:

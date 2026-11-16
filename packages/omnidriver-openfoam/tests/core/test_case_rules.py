@@ -220,7 +220,7 @@ def test_only_a_relation_on_a_selector_rules_a_key_out():
 
     def partition(context):
         return partition_by_case(
-            listed, "unused", document="constant/props", entries=entries, selectors=("solver",), context=context,
+            listed, document="constant/props", entries=entries, selectors=("solver",), context=context,
         )
 
     split = partition({"solver": "one"})

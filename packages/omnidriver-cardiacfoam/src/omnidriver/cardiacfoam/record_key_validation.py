@@ -171,12 +171,17 @@ def record_key_catalog(case_root: Path) -> tuple[dict[str, Any], ...]:
 
 def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartition:
     """``partition`` with the electroProperties keys sorted by the case's own state: ruled out by its
-    ``myocardiumSolver``, which a record fixes, reachable by what a study writes to switch them on, or active."""
+    ``myocardiumSolver``, which a record fixes, reachable by what a study writes to switch them on, or active. A
+    document that cannot be read leaves its keys active; ``plan`` reports why."""
+    from .physics_layout import region_document
     from .validation import VIRTUAL_KEY_SOURCES, electro_rule_context
 
-    read = electro_rule_context(case_root)
+    electro_path = region_document(Path(case_root), "electro", "electroProperties")
+    try:
+        context = None if electro_path is None else electro_rule_context(electro_path)
+    except (OSError, ValueError, KeyError):
+        context = None
     return partition_by_case(
-        partition, case_root, document=ELECTRO_DOCUMENT, entries=_ELECTRO_ENTRIES_BY_PATH,
-        selectors=("myocardiumSolver",), context=None if read is None else read[0],
-        virtual_sources=VIRTUAL_KEY_SOURCES,
+        partition, document=ELECTRO_DOCUMENT, entries=_ELECTRO_ENTRIES_BY_PATH,
+        selectors=("myocardiumSolver",), context=context, virtual_sources=VIRTUAL_KEY_SOURCES,
     )

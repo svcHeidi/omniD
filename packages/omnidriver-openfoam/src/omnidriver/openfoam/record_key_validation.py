@@ -304,24 +304,24 @@ def open_system_documents(case_root: Path, *, exclude: Iterable[str] = ()) -> "t
 
 
 def partition_by_case(
-    partition: KeyPartition, case_root: Path, *,
+    partition: KeyPartition, *,
     document: str, entries: Mapping[str, Any], selectors: tuple[str, ...] = (),
-    context: Mapping[str, Any] | None = None, virtual_sources: Mapping[str, Mapping[str, Any]] = {},
+    context: Mapping[str, Any] | None = None, virtual_sources: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> KeyPartition:
     """``partition`` with each active key of ``document`` sorted by the case's ``context`` (its leaves, as
     ``case_rules.judge_entry`` reads them; ``None`` when the case holds no readable ``document``, which leaves its keys
     active).
 
     ``entries`` gives the document's ``DictEntry`` by ``driver_path``; ``selectors`` names the keys a record fixes (a
-    solver's model selector). A key is ruled out when a predicate on a selector does not hold; reachable when any other
-    predicate does not hold, grouped by those predicates, each virtual key shown as ``virtual_sources[key]``, what a
-    study writes to set it; reachable by its block when its predicates hold but the case lacks the block; active, with
-    the case's value, otherwise."""
+    solver's model selector). A key is ruled out when a predicate on a selector does not hold; reachable by the
+    outermost block of its path the case lacks; reachable when another predicate does not hold, grouped by those
+    predicates, each virtual key shown as ``virtual_sources[key]``, what a study writes to set it; active, with the
+    case's value, otherwise. Two predicates that would set one key of a group differently raise ``ValueError``."""
     from .case_rules import judge_entry
 
-    del case_root
     if context is None:
         return partition
+    virtual_sources = virtual_sources or {}
     catalogue = tuple(entries.values())
     active: list[Mapping[str, Any]] = []
     reachable: list[ReachableGroup] = []
@@ -338,8 +338,15 @@ def partition_by_case(
         enabled_by: dict[str, Any] = {}
         if judged.absent_block is not None:
             enabled_by["block"] = judged.absent_block
-        for key, expected in judged.unmet.items():
-            enabled_by.update(virtual_sources.get(key, {key: expected}))
+        else:
+            for key, expected in judged.unmet.items():
+                for name, value in virtual_sources.get(key, {key: expected}).items():
+                    if name in enabled_by and enabled_by[name] != value:
+                        raise ValueError(
+                            f"{document}:{entry.driver_path} is switched on by {name!r} = {enabled_by[name]!r} "
+                            f"and by {name!r} = {value!r}"
+                        )
+                    enabled_by[name] = value
         if enabled_by:
             enabled_by = dict(sorted(enabled_by.items()))
             reachable.append(ReachableGroup(name=group_name(enabled_by), enabled_by=enabled_by, keys=(item,)))

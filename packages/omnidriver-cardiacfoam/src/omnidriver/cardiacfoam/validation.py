@@ -1199,30 +1199,23 @@ def cross_field_diagnostics(context: dict[str, Any]) -> list["StrictDiagnostic"]
     )
 
 
-def electro_rule_context(case_root: Path) -> tuple[dict[str, Any], Path] | None:
-    """The rule context of the case's ``electroProperties``: ``myocardiumSolver`` and the leaves of its
-    ``<solver>Coeffs`` block, with the virtual presence keys they imply (:func:`infer_virtual_presence`), and the
-    document's path. ``None`` when the case holds no ``electroProperties`` or it names no solver whose block it holds."""
+def electro_rule_context(electro_path: Path) -> dict[str, Any]:
+    """The rule context of the ``electroProperties`` at ``electro_path``: ``myocardiumSolver`` and the leaves of its
+    ``<solver>Coeffs`` block, with the virtual presence keys they imply (:func:`infer_virtual_presence`). Raises
+    ``OSError``, ``ValueError`` or ``KeyError`` when the document cannot be read or names no solver whose block it
+    holds."""
     from foamlib import FoamFile
 
     from omnidriver.openfoam.case_rules import flatten
 
-    from .physics_layout import region_document
-
-    electro_path = region_document(Path(case_root), "electro", "electroProperties")
-    if electro_path is None:
-        return None
-    try:
-        parsed = FoamFile(electro_path)
-        solver = parsed.get("myocardiumSolver")
-        coeffs = parsed[f"{solver}Coeffs"]
-        context = {"myocardiumSolver": str(solver), **flatten(coeffs)}
-    except (OSError, ValueError, KeyError):
-        return None
+    parsed = FoamFile(electro_path)
+    solver = parsed.get("myocardiumSolver")
+    coeffs = parsed[f"{solver}Coeffs"]
+    context = {"myocardiumSolver": str(solver), **flatten(coeffs)}
     # The C++ takes the stimulus boxes from externalStimulus whenever it is found, empty or not.
     held = frozenset(name for name in ("externalStimulus",) if hasattr(coeffs.get(name), "keys"))
     infer_virtual_presence(context, empty_blocks=held)
-    return context, electro_path
+    return context
 
 
 def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDiagnostic", ...]:
@@ -1242,14 +1235,14 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     electro_path = region_document(case_root, "electro", "electroProperties")
     if electro_path is None:
         return ()
-    read = electro_rule_context(case_root)
-    if read is None:
+    try:
+        rule_context = electro_rule_context(electro_path)
+    except (OSError, ValueError, KeyError) as exc:
         return (diagnostic(
             "error", "missing_solver",
-            f"{electro_path} names no myocardiumSolver whose <solver>Coeffs block it holds, or cannot be read",
+            f"{electro_path} names no myocardiumSolver whose <solver>Coeffs block it holds: {exc!r}",
             source=str(electro_path), field="myocardiumSolver",
         ),)
-    rule_context, _path = read
     solver = rule_context["myocardiumSolver"]
     # The cross-field rules and graph checks read the case as written; only a virtual key is spelled with "$".
     context = {key: value for key, value in rule_context.items() if "$" not in key}
