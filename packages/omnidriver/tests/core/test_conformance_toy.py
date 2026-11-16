@@ -423,7 +423,7 @@ def test_c10_bites_a_surface_that_lists_an_axis_the_record_does_not_declare(tmp_
 def test_c10_bites_a_catalogue_without_the_targets_own_key(tmp_path):
     verdict = run_check("C10", toy_conformance_target(tmp_path, plugin=UNLISTED_KEY_PLUGIN))
     assert verdict.status == "failed"
-    assert "constant/mesh.json:cells is not in the catalogue" in verdict.detail
+    assert "constant/mesh.json:cells is ruled out or not in the catalogue" in verdict.detail
 
 
 def test_c10_counts_a_key_in_a_reachable_group_as_discoverable(tmp_path):
@@ -434,7 +434,7 @@ def test_c10_counts_a_key_in_a_reachable_group_as_discoverable(tmp_path):
 def test_c10_bites_a_patch_key_the_record_rules_out(tmp_path):
     verdict = run_check("C10", toy_conformance_target(tmp_path, plugin=RULED_OUT_KEY_PLUGIN))
     assert verdict.status == "failed"
-    assert "constant/mesh.json:cells is not in the catalogue" in verdict.detail
+    assert "constant/mesh.json:cells is ruled out or not in the catalogue" in verdict.detail
 
 
 def test_c10_matches_a_concrete_index_against_its_int_template(tmp_path):
@@ -460,7 +460,7 @@ def test_c10_matches_a_named_segment_against_its_template(key, listed, tmp_path)
     verdict = run_check("C10", target)
     assert (verdict.status == "passed") is listed, verdict.detail
     if not listed:
-        assert f"constant/mesh.json:{key} is not in the catalogue" in verdict.detail
+        assert f"constant/mesh.json:{key} is ruled out or not in the catalogue" in verdict.detail
 
 
 def test_c10_an_int_template_does_not_match_a_named_index(tmp_path):
@@ -469,7 +469,7 @@ def test_c10_an_int_template_does_not_match_a_named_index(tmp_path):
     )
     verdict = run_check("C10", target)
     assert verdict.status == "failed"
-    assert "constant/mesh.json:cells[x].count is not in the catalogue" in verdict.detail
+    assert "constant/mesh.json:cells[x].count is ruled out or not in the catalogue" in verdict.detail
 
 
 def test_c10_matches_any_key_of_an_open_document_through_its_document(tmp_path):
@@ -484,7 +484,7 @@ def test_c10_matches_any_key_of_an_open_document_through_its_document(tmp_path):
 def test_c10_an_open_document_lists_only_its_own_document(tmp_path):
     verdict = run_check("C10", toy_conformance_target(tmp_path, plugin=OTHER_OPEN_DOCUMENT_PLUGIN))
     assert verdict.status == "failed"
-    assert "constant/mesh.json:cells is not in the catalogue" in verdict.detail
+    assert "constant/mesh.json:cells is ruled out or not in the catalogue" in verdict.detail
 
 
 def test_c10_bites_a_kindless_entry_that_does_not_say_it_is_unvalidated(tmp_path):

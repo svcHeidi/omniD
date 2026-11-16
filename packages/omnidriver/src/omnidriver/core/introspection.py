@@ -119,7 +119,10 @@ def describe_entry(
 
     ``record_surface`` is what an agent may address and should read first, in
     one shape for every solver: the record's axes with their value kinds, the
-    stack's key catalogue for the native case, the stack's agent guidance, and
+    stack's key catalogue for the native case in three tiers (``keys``, the
+    active keys in light form with the case's ``value``; ``reachable``, one
+    line per group a study could switch on, with the ``catalog`` call that
+    lists it; ``ruled_out``, a count and why), the stack's agent guidance, and
     the case's own ``case.documentation`` files. ``record_preview`` is each
     patch's document, key, value, status and validated flag, plus the command
     arguments per workflow step.

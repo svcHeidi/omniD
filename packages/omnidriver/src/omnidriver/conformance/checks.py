@@ -464,7 +464,7 @@ def check_discoverable(target: ConformanceTarget) -> CheckVerdict:
     partition = record_key_partition(target.cases_root / record.native_case_relpath, driver_context=ctx)
     discoverable = (*partition.active, *(k for group in partition.reachable for k in group.keys))
     if not any(lists_key(e, document, key) for e in discoverable):
-        problems.append(f"the target's own patch key {document}:{key} is not in the catalogue")
+        problems.append(f"the target's own patch key {document}:{key} is ruled out or not in the catalogue")
     if not surface["guidance"]:
         problems.append("no agent guidance")
     if "inputs" not in surface:
