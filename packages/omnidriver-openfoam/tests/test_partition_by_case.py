@@ -171,3 +171,12 @@ def test_a_judgement_counts_an_empty_block_the_case_holds_as_present():
     entry = _entry("stim.k")
     assert judge_entry(entry, {"m": "y"}).absent_block == "stim"
     assert judge_entry(entry, {"m": "y"}, empty_blocks=frozenset({"stim"})).absent_block is None
+
+
+def test_a_templated_value_leaves_out_the_literal_siblings_the_catalogue_names():
+    partition = _partition(
+        (_entry("table.default"), _entry("table.<term>")),
+        context={"table.default": "a", "table.ddt(V)": "b"},
+    )
+    values = {item["key"]: item["value"] for item in partition.active}
+    assert values == {"table.default": "a", "table.<term>": {"ddt(V)": "b"}}

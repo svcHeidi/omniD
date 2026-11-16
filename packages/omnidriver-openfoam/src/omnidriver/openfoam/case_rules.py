@@ -47,6 +47,17 @@ def read_leaves(path: Path, scope: tuple[str, ...] = ()) -> dict[str, Any]:
     return flatten(node)
 
 
+def held_leaves(path: Path) -> dict[str, Any] | None:
+    """:func:`read_leaves` of the dictionary at ``path``, or ``None`` when the case does not hold it or it cannot be
+    read."""
+    if not Path(path).is_file():
+        return None
+    try:
+        return read_leaves(path)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def _magnitude(value: Any) -> Any:
     from foamlib import Dimensioned
 
@@ -249,7 +260,8 @@ def _absent_block(instance: _Instance, path: str) -> str | None:
     return None
 
 
-def _value_at(instance: _Instance, path: str) -> Any:
+def _value_at(instance: _Instance, path: str, literal: frozenset[str] = frozenset()) -> Any:
+    """The case's value at ``path``; for a template, by instance, less the ``literal`` paths the catalogue names."""
     key = instance.resolve(path)
     if not PLACEHOLDER.search(key):
         value = instance.context.get(key)
@@ -258,7 +270,7 @@ def _value_at(instance: _Instance, path: str) -> Any:
     found = {
         ".".join(match.groups()): _plain(value)
         for name, value in sorted(instance.context.items())
-        if (match := pattern.fullmatch(name)) and _present(value)
+        if name not in literal and (match := pattern.fullmatch(name)) and _present(value)
     }
     return found or None
 
@@ -276,13 +288,17 @@ def judge_entry(
     instances = _bound(entry, context, defaults, _templates(catalogue), empty_blocks) or [
         _Instance(context, defaults, empty_blocks=empty_blocks)
     ]
+    literal = frozenset(
+        key for item in catalogue for key in (slot_key(item.driver_path),) if not PLACEHOLDER.search(key)
+    )
     judged = [(instance, _unmet(instance, entry), _absent_block(instance, entry.driver_path)) for instance in instances]
     held = [instance for instance, unmet, block in judged if not unmet and block is None]
     if held and held[0].template is None:
-        return EntryJudgement(unmet={}, absent_block=None, value=_value_at(held[0], entry.driver_path))
+        return EntryJudgement(unmet={}, absent_block=None, value=_value_at(held[0], entry.driver_path, literal))
     if held:
         values = {
-            instance.name: value for instance in held if (value := _value_at(instance, entry.driver_path)) is not None
+            instance.name: value
+            for instance in held if (value := _value_at(instance, entry.driver_path, literal)) is not None
         }
         return EntryJudgement(unmet={}, absent_block=None, value=values or None)
     within = [(unmet, block) for _instance, unmet, block in judged if block is None]

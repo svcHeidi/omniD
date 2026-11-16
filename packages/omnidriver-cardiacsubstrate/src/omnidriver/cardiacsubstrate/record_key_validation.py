@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.plugin_interface import KeyPartition
-from omnidriver.openfoam.case_rules import match_dynamic_entry, read_leaves
+from omnidriver.openfoam.case_rules import held_leaves, match_dynamic_entry
 from omnidriver.openfoam.record_key_validation import (
     CataloguedDocument, listed_entry, make_validator, partition_by_case,
 )
@@ -69,15 +69,8 @@ def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartit
     """``partition`` with each held document's keys sorted by the case's own state: reachable by what a study writes
     to switch them on, or active."""
     for document, by_key in _ENTRIES_BY_DOCUMENT.items():
-        path = Path(case_root) / document
-        if not path.is_file():
-            continue
-        try:
-            context = read_leaves(path)
-        except (OSError, ValueError, KeyError):
-            context = None
         partition = partition_by_case(
-            partition, document=document, context=context,
+            partition, document=document, context=held_leaves(Path(case_root) / document),
             entries={entry.driver_path: entry for entry in by_key.values()},
         )
     return partition

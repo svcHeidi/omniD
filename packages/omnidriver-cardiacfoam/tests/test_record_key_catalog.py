@@ -102,8 +102,10 @@ def test_describe_rules_out_only_the_keys_the_cases_own_solver_excludes():
     for item in partition.ruled_out:
         applicable, forbidden = solvers("applicable_when", item), solvers("forbidden_when", item)
         assert (applicable is not None and "singleCellSolver" not in applicable) or "singleCellSolver" in (forbidden or []), item["key"]
+    # The other documents' keys stay active, with the case's value added.
     assert [e for e in listed if e["document"] != "constant/electroProperties"] == [
-        e for e in partition.active if e["document"] != "constant/electroProperties"
+        {name: field for name, field in e.items() if name != "value"}
+        for e in partition.active if e["document"] != "constant/electroProperties"
     ]
     assert len(partition.ruled_out_why) == 1 and "myocardiumSolver" in partition.ruled_out_why[0]
     assert "catalog" not in partition.ruled_out_why[0] and "<record>" not in partition.ruled_out_why[0]
@@ -130,6 +132,38 @@ def test_single_cell_lists_its_own_keys_active_and_its_features_reachable():
     names = {group.name for group in partition.reachable}
     assert {"block:conductionNetworkDomains", "block:ecgDomains"} <= names
     assert not [key for group in partition.reachable for key in group.enabled_by if key.startswith("$")]
+
+
+def test_the_system_and_physics_documents_are_judged_by_the_case_too():
+    active = {(e["document"], e["key"]): e for e in _partition().active}
+    assert active[("system/controlDict", "deltaT")]["value"] == 1e-6
+    assert active[("system/controlDict", "endTime")]["value"] == 2
+    assert active[("constant/physicsProperties", "type")]["value"] == "electroModel"
+
+
+_PRE_PACING = """FoamFile { version 2.0; format ascii; class dictionary; object prePacingProperties; }
+tolerance 1e-4;
+singleCellStimulus { stim_start 20; stim_duration 1; }
+"""
+
+
+@pytest.mark.parametrize("folder, read", [("rotorInstability", True), ("singleCell", False)])
+def test_pre_pacing_is_judged_by_the_solver_of_its_case(tmp_path, folder, read):
+    import shutil
+
+    case = shutil.copytree(PROTOCOLS / folder, tmp_path / folder)
+    (case / "constant" / "prePacingProperties").write_text(_PRE_PACING)
+    partition = _partition(case)
+    document = "constant/prePacingProperties"
+    active = {e["key"]: e for e in partition.active if e["document"] == document}
+    ruled_out = [e["key"] for e in partition.ruled_out if e["document"] == document]
+    if read:
+        assert active["tolerance"]["value"] == 1e-4 and active["singleCellStimulus.stim_start"]["value"] == 20
+        assert not ruled_out
+        regions = {e["key"] for g in partition.reachable if g.name == "block:regions" for e in g.keys}
+        assert "regions.<region_name>.tolerance" in regions
+    else:
+        assert not active and "tolerance" in ruled_out
 
 
 def test_no_key_a_study_could_switch_on_is_ruled_out():

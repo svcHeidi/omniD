@@ -170,18 +170,36 @@ def record_key_catalog(case_root: Path) -> tuple[dict[str, Any], ...]:
 
 
 def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartition:
-    """``partition`` with the electroProperties keys sorted by the case's own state: ruled out by its
-    ``myocardiumSolver``, which a record fixes, reachable by what a study writes to switch them on, or active. A
-    document that cannot be read leaves its keys active; ``plan`` reports why."""
-    from .physics_layout import region_document
-    from .validation import VIRTUAL_KEY_SOURCES, electro_rule_context
+    """``partition`` with the keys of ``electroProperties``, ``physicsProperties`` and ``prePacingProperties`` sorted
+    by the case's own state: ruled out by its ``myocardiumSolver``, which a record fixes, reachable by what a study
+    writes to switch them on, or active. A document that cannot be read leaves its keys active; ``plan`` reports why.
+    ``prePacingProperties`` is judged with the ``electroProperties`` solver, so it stays active when that is unread."""
+    from omnidriver.openfoam.case_rules import held_leaves
 
-    electro_path = region_document(Path(case_root), "electro", "electroProperties")
+    from .physics_layout import region_document
+    from .validation import VIRTUAL_KEY_SOURCES, electro_rule_context, infer_virtual_presence
+
+    case_root = Path(case_root)
+    electro_path = region_document(case_root, "electro", "electroProperties")
     try:
         context = None if electro_path is None else electro_rule_context(electro_path)
     except (OSError, ValueError, KeyError):
         context = None
-    return partition_by_case(
+    pre_pacing_path = region_document(case_root, "electro", "prePacingProperties")
+    leaves = None if context is None or pre_pacing_path is None else held_leaves(pre_pacing_path)
+    pacing = None
+    if leaves is not None:
+        pacing = {"myocardiumSolver": context["myocardiumSolver"], **leaves}
+        infer_virtual_presence(pacing)
+    partition = partition_by_case(
         partition, document=ELECTRO_DOCUMENT, entries=_ELECTRO_ENTRIES_BY_PATH,
         selectors=("myocardiumSolver",), context=context, virtual_sources=VIRTUAL_KEY_SOURCES,
+    )
+    partition = partition_by_case(
+        partition, document=PHYSICS_DOCUMENT, entries=_PHYSICS_ENTRIES_BY_PATH,
+        context=held_leaves(case_root / PHYSICS_DOCUMENT),
+    )
+    return partition_by_case(
+        partition, document=PRE_PACING_DOCUMENT, entries=_PRE_PACING_ENTRIES_BY_PATH,
+        selectors=("myocardiumSolver",), context=pacing, virtual_sources=VIRTUAL_KEY_SOURCES,
     )
