@@ -2,8 +2,6 @@
 or ruled out by a selector the record fixes."""
 from __future__ import annotations
 
-import pytest
-
 from omnidriver.core.contracts.dictionary import DictEntry
 from omnidriver.core.plugin_interface import KeyPartition, ReachableGroup
 from omnidriver.openfoam.case_rules import judge_entry
@@ -113,9 +111,63 @@ def test_a_selector_rules_out_a_key_under_an_absent_block():
     assert [item["key"] for item in partition.ruled_out] == ["net.<name>.cv"] and not partition.reachable
 
 
-def test_two_predicates_that_set_one_key_differently_are_refused_naming_the_entry():
-    with pytest.raises(ValueError, match="constant/props:k is switched on by"):
-        _partition(
-            (_entry("k", applicable_when={"$v": True, "m": ("x",)}),),
-            context={"m": "y"}, virtual_sources={"$v": {"m": ["z"]}},
-        )
+def test_a_key_under_an_absent_block_keeps_every_condition_outside_that_block():
+    partition = _partition(
+        (_entry("het.k", applicable_when={"$supported": True, "het.mode": "x", "m": ("x",)}),),
+        context={"m": "y"}, virtual_sources={"$supported": {"model": ["B", "C"]}},
+    )
+    (group,) = partition.reachable
+    assert group.enabled_by == {"block": "het", "m": ["x"], "model": ["B", "C"]}
+    assert group.name == "block:het;m=x;model=B|C"
+
+
+def test_a_virtual_predicate_set_by_the_absent_block_itself_is_dropped():
+    partition = _partition(
+        (_entry("net.k", applicable_when={"$net_present": True}),),
+        context={"m": "y"}, virtual_sources={"$net_present": {"block": "net"}},
+    )
+    (group,) = partition.reachable
+    assert group.enabled_by == {"block": "net"} and group.name == "block:net"
+
+
+def test_two_predicates_on_one_key_switch_it_on_where_both_hold():
+    partition = _partition(
+        (_entry("k", applicable_when={"$v": True, "m": ("x", "z")}),),
+        context={"m": "y"}, virtual_sources={"$v": {"m": ["w", "z"]}},
+    )
+    (group,) = partition.reachable
+    assert group.enabled_by == {"m": ["z"]} and group.name == "when:m=z"
+
+
+def test_a_value_list_less_a_forbidden_value_is_what_switches_a_key_on():
+    partition = _partition(
+        (_entry("k", applicable_when={"$v": True}, forbidden_when={"m": "y"}),),
+        context={"m": "y"}, virtual_sources={"$v": {"m": ["y", "z"]}},
+    )
+    (group,) = partition.reachable
+    assert group.enabled_by == {"m": ["z"]}
+
+
+def test_two_predicates_no_value_meets_rule_the_key_out_naming_the_conflict():
+    partition = _partition(
+        (_entry("k", applicable_when={"$v": True, "m": ("x",)}), _entry("free")),
+        context={"m": "y"}, virtual_sources={"$v": {"m": ["z"]}},
+    )
+    assert [item["key"] for item in partition.ruled_out] == ["k"]
+    assert not partition.reachable
+    (why,) = partition.ruled_out_why
+    assert "constant/props:k" in why and "'m'" in why and "x" in why and "z" in why
+
+
+def test_a_held_empty_block_counts_as_present():
+    partition = _partition(
+        (_entry("stim.k", applicable_when={"$stim_present": True}),),
+        context={"m": "y", "$stim_present": True}, virtual_sources={"$stim_present": {"block": "stim"}},
+    )
+    assert [item["key"] for item in partition.active] == ["stim.k"] and not partition.reachable
+
+
+def test_a_judgement_counts_an_empty_block_the_case_holds_as_present():
+    entry = _entry("stim.k")
+    assert judge_entry(entry, {"m": "y"}).absent_block == "stim"
+    assert judge_entry(entry, {"m": "y"}, empty_blocks=frozenset({"stim"})).absent_block is None

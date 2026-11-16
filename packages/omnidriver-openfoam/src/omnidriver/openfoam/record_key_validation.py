@@ -303,6 +303,33 @@ def open_system_documents(case_root: Path, *, exclude: Iterable[str] = ()) -> "t
     )
 
 
+def _values(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _both(held: Any, value: Any) -> Any:
+    """What meets both conditions on one key (value lists, ``{"not": v}``, or a block path), or ``None`` when nothing
+    does."""
+    if held == value:
+        return held
+    held_not, value_not = (isinstance(item, Mapping) for item in (held, value))
+    if held_not and value_not:
+        excluded = _values(held["not"])
+        return {"not": [*excluded, *(item for item in _values(value["not"]) if item not in excluded)]}
+    if isinstance(held, str) or isinstance(value, str):
+        return None
+    if held_not:
+        held, value = value, held
+    if value_not:
+        return [item for item in held if item not in _values(value["not"])] or None
+    return [item for item in held if item in value] or None
+
+
+def _inside(name: str, value: Any, block: str) -> bool:
+    path = value if name == "block" else name
+    return path == block or path.startswith(block + ".")
+
+
 def partition_by_case(
     partition: KeyPartition, *,
     document: str, entries: Mapping[str, Any], selectors: tuple[str, ...] = (),
@@ -310,54 +337,71 @@ def partition_by_case(
 ) -> KeyPartition:
     """``partition`` with each active key of ``document`` sorted by the case's ``context`` (its leaves, as
     ``case_rules.judge_entry`` reads them; ``None`` when the case holds no readable ``document``, which leaves its keys
-    active).
+    active). One group is returned per key; ``record_key_partition`` merges groups of one name.
 
     ``entries`` gives the document's ``DictEntry`` by ``driver_path``; ``selectors`` names the keys a record fixes (a
-    solver's model selector). A key is ruled out when a predicate on a selector does not hold; reachable by the
-    outermost block of its path the case lacks; reachable when another predicate does not hold, grouped by those
-    predicates, each virtual key shown as ``virtual_sources[key]``, what a study writes to set it; active, with the
-    case's value, otherwise. Two predicates that would set one key of a group differently raise ``ValueError``."""
+    solver's model selector). A key is ruled out when a predicate on a selector does not hold. Otherwise it is
+    reachable when the case lacks a block of its path (the outermost one) or a predicate does not hold, grouped by
+    the block and every unmet predicate outside it, each virtual key shown as ``virtual_sources[key]``, what a study
+    writes to set it; a virtual key the context sets from a block marks that block held, empty or not. Two
+    conditions on one key are met together, and a key no value meets both of is ruled out. A key is active, with the
+    case's value, otherwise."""
     from .case_rules import judge_entry
 
     if context is None:
         return partition
     virtual_sources = virtual_sources or {}
+    empty_blocks = frozenset(
+        source["block"] for virtual, source in virtual_sources.items()
+        if set(source) == {"block"} and context.get(virtual) is True
+    )
     catalogue = tuple(entries.values())
     active: list[Mapping[str, Any]] = []
     reachable: list[ReachableGroup] = []
     ruled_out: list[Mapping[str, Any]] = []
+    conflicts: list[str] = []
     for item in partition.active:
         entry = entries.get(item.get("driver_path")) if item["document"] == document else None
         if entry is None:
             active.append(item)
             continue
-        judged = judge_entry(entry, context, entries=catalogue)
+        judged = judge_entry(entry, context, entries=catalogue, empty_blocks=empty_blocks)
         if any(key in selectors for key in judged.unmet):
             ruled_out.append(item)
             continue
-        enabled_by: dict[str, Any] = {}
-        if judged.absent_block is not None:
-            enabled_by["block"] = judged.absent_block
-        else:
-            for key, expected in judged.unmet.items():
-                for name, value in virtual_sources.get(key, {key: expected}).items():
-                    if name in enabled_by and enabled_by[name] != value:
-                        raise ValueError(
-                            f"{document}:{entry.driver_path} is switched on by {name!r} = {enabled_by[name]!r} "
-                            f"and by {name!r} = {value!r}"
-                        )
+        block = judged.absent_block
+        enabled_by: dict[str, Any] = {} if block is None else {"block": block}
+        conflict = None
+        for key, expected in judged.unmet.items():
+            for name, value in virtual_sources.get(key, {key: expected}).items():
+                if block is not None and _inside(name, value, block):
+                    continue
+                if name not in enabled_by:
                     enabled_by[name] = value
-        if enabled_by:
+                elif (both := _both(enabled_by[name], value)) is not None:
+                    enabled_by[name] = both
+                elif conflict is None:
+                    conflict = (
+                        f"{document}:{item['key']} is switched on only when {name!r} is both "
+                        f"{enabled_by[name]!r} and {value!r}, which no study can write"
+                    )
+        if conflict is not None:
+            ruled_out.append(item)
+            conflicts.append(conflict)
+        elif enabled_by:
             enabled_by = dict(sorted(enabled_by.items()))
             reachable.append(ReachableGroup(name=group_name(enabled_by), enabled_by=enabled_by, keys=(item,)))
         else:
             active.append(item if judged.value is None else {**item, "value": judged.value})
+    fixed = len(ruled_out) > len(conflicts)
     return replace(
         partition,
         active=tuple(active),
         reachable=(*partition.reachable, *reachable),
         ruled_out=(*partition.ruled_out, *ruled_out),
-        ruled_out_why=(*partition.ruled_out_why, *(
-            (f"the record fixes {', '.join(selectors)}, which rules these keys of {document} out",) if ruled_out else ()
-        )),
+        ruled_out_why=(
+            *partition.ruled_out_why,
+            *((f"the record fixes {', '.join(selectors)}, which rules these keys of {document} out",) if fixed else ()),
+            *conflicts,
+        ),
     )

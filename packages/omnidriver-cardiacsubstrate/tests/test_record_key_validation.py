@@ -209,10 +209,10 @@ def test_substrate_keys_are_judged_by_their_case(tmp_path):
     group = groups["when:<ventKey>.terminalSelectionModel=weightedField"]
     assert group.enabled_by == {"<ventKey>.terminalSelectionModel": ["weightedField"]}
     assert [(item["document"], item["key"]) for item in group.keys] == [(tree, "<ventKey>.terminalCount")]
-    # A key under a block the case lacks is reached by that block, whatever its own condition.
-    assert (tree, "<ventKey>.extension.depthMin") in {
-        (item["document"], item["key"]) for item in groups["block:<ventKey>.extension"].keys
-    }
+    # A key under a block the case lacks is reached by that block and by its conditions outside the block.
+    extension = groups["block:<ventKey>.extension;<ventKey>.terminalModel=transmural"]
+    assert extension.enabled_by == {"block": "<ventKey>.extension", "<ventKey>.terminalModel": ["transmural"]}
+    assert (tree, "<ventKey>.extension.depthMin") in {(item["document"], item["key"]) for item in extension.keys}
     active = {item["key"]: item for item in partition.active if item["document"] == tree}
     assert active["<ventKey>.terminalModel"]["value"] == {"lv": "endocardial"}
     assert not partition.ruled_out

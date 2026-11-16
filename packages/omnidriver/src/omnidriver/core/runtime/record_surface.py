@@ -65,16 +65,18 @@ def _spelled(value: Any) -> str:
 
 def group_name(enabled_by: Mapping[str, Any]) -> str:
     """The name of the :class:`ReachableGroup` that ``enabled_by`` switches on:
-    ``block:<path>`` for ``{"block": <path>}``, otherwise ``when:`` and the
-    predicates sorted by key, joined with ``;`` (``k=v``, ``k=v1|v2`` for a
-    list, ``k!=v`` for ``{"not": v}``)."""
-    if set(enabled_by) == {"block"}:
-        return f"block:{enabled_by['block']}"
-    return "when:" + ";".join(
+    the predicates sorted by key, joined with ``;`` (``k=v``, ``k=v1|v2`` for a
+    list, ``k!=v`` for ``{"not": v}``), after ``when:``, or after
+    ``block:<path>;`` when a ``"block"`` is named (``block:<path>`` alone for
+    ``{"block": <path>}``)."""
+    predicates = [
         f"{key}!={_spelled(value['not'])}" if isinstance(value, Mapping) and set(value) == {"not"}
         else f"{key}={_spelled(value)}"
-        for key, value in sorted(enabled_by.items())
-    )
+        for key, value in sorted(enabled_by.items()) if key != "block"
+    ]
+    if "block" in enabled_by:
+        return ";".join((f"block:{enabled_by['block']}", *predicates))
+    return "when:" + ";".join(predicates)
 
 
 def _merged_groups(groups: tuple[ReachableGroup, ...]) -> tuple[ReachableGroup, ...]:

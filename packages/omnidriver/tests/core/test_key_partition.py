@@ -152,7 +152,11 @@ def test_a_group_is_named_by_what_switches_it_on():
     assert group_name({"m": ["y", "x"], "a": "on"}) == "when:a=on;m=x|y"
     assert group_name({"m": {"not": "y"}}) == "when:m!=y"
     assert group_name({"m": {"not": ["b", "a"]}, "flag": [True]}) == "when:flag=true;m!=a|b"
-    assert group_name({"block": "net", "m": ["x"]}) == "when:block=net;m=x"
+
+
+def test_a_block_group_with_other_conditions_names_the_block_first():
+    assert group_name({"block": "net", "m": ["x"]}) == "block:net;m=x"
+    assert group_name({"m": {"not": "y"}, "block": "net", "a": ["on"]}) == "block:net;a=on;m!=y"
 
 
 def test_two_groups_of_one_name_that_differ_in_what_switches_them_on_are_refused(tmp_path):
