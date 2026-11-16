@@ -278,7 +278,7 @@ These are pytest guards, each failing on the break it names:
 
 ### Byte measurement (2026-11-16)
 
-Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cardiacSubstrateFOAM plans came back `blocked` before and after (no OpenFOAM environment supplied), and the blocked JSON is what is measured. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
+Method: bytes are `wc -c` of each command's redirected stdout (decimal KB below). Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cardiacSubstrateFOAM plans came back `blocked` before and after because no OpenFOAM environment was supplied; the `plan --strict` column for that stack is the printed JSON of a blocked plan, not of a ready one, so its -54% must not be read as a ready plan's output. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
 
 **cardiacFOAM**
 
@@ -315,8 +315,8 @@ Plain `describe`: 42,273 → 54,068 (+28%).
 
 Plain `describe`: 22,190 → 29,451 (+33%).
 
-- **Target not met.** `describe --entry singleCell` prints 42,478 bytes against the 40 KB target (316,756 before, -87%). It is 2.5 KB over. By top-level field: `record_surface` carries nearly all of it, as `keys` (61 active keys, about 15 KB as printed), `guidance` (about 10.5 KB), `case_documentation` (about 6.7 KB), `reachable` (14 groups, about 5 KB) and `ruled_out` (19 keys, under 0.2 KB); `record_preview` and `entry` are about 0.3 KB. Guidance and the case README, left whole by the non-goals, are 17 KB of the 42 KB.
-- **Plain `describe` grew** (cardiacFOAM 42,273 → 54,068; cardiacSubstrateFOAM 22,190 → 29,451) because it now carries the stack-level content once (`capability_manifest` with `allowed_commands` and `plugin_identity`, and `plugin_catalogs`) that the record-level commands no longer repeat.
+- **Target not met.** `describe --entry singleCell` prints 42,478 bytes against the 40,000-byte target (316,756 before, -87%). It is 2,478 bytes over. By top-level field, `record_surface` carries nearly all of it: `keys` (61 active keys, about 15.3 KB as printed), `guidance` (10.5 KB), `case_documentation` (6.7 KB), `reachable` (14 groups, 5.0 KB), `axes` (261 B) and `ruled_out` (19 keys, 188 B). `record_preview` and `entry` are 414 B together. The remaining ~4 KB is JSON structure and indentation (nesting adds whitespace at each level). Guidance and the case README, left whole by the non-goals, are 17 KB of the 42 KB.
+- **Plain `describe` grew** (cardiacFOAM 42,273 → 54,068; cardiacSubstrateFOAM 22,190 → 29,451) by construction: plain `describe` now holds the stack-level content once, `capability_manifest` (35,158 B compact: `utility_manifests` 30,002, `plugin_identity` 2,900, `allowed_commands` 1,996, `samplable_fields` 172) and `plugin_catalogs` (2,574 B compact), which the record-level commands no longer repeat; the before output held only `utility_manifests`.
 - **`catalog --entry` is unchanged for cardiacFOAM** (it is the full-detail tier, +17 bytes) and shrinks for cardiacSubstrateFOAM only by the documents its case does not hold (-12% in total, from -28% for `idealizedHeart` to -1% for `idealizedHeartPigTransmural`, whose case holds nearly every document).
 - **Active-key counts for cardiacFOAM `singleCell`, after:** 61 active keys, 14 reachable groups, 19 keys ruled out (the spec estimated 66 active).
 
