@@ -1,4 +1,4 @@
-"""The plugin AGENT_GUIDE.md shows as the smallest one loads, describes, plans, reports its environment and passes C1."""
+"""The plugin the builder guide shows as the smallest one loads, describes, plans, reports its environment and passes C1."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from omnidriver.core.plugin_interface import load_plugin_context
 
 pytestmark = [skip_without_repo]
 
-_GUIDE = (repo_root or NO_REPO_ROOT) / "AGENT_GUIDE.md"
+_GUIDE = (repo_root or NO_REPO_ROOT) / "agent-handbook" / "builder.md"
 
 _SURROUND = '''
 from omnidriver.core.tutorial_records import TutorialRecord, WorkflowStep

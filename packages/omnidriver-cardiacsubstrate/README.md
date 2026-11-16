@@ -44,7 +44,8 @@ Three records point at the native `idealizedHeart` tutorial's variants:
 (`pigMorphometricTransmural`). Each reads the variants' shared mesh
 (`idealizedHeart/mesh`, Git LFS) as its native `mesh` input, so none needs an
 `--input`. A study's values are `<document>:<key>` patches in a sweep spec over
-a record; `describe --entry` lists them in `record_surface.keys`. The
+a record; `describe --entry` lists the active ones in `record_surface.keys`, and
+`catalog --entry <record> --group <group>` a reachable group. The
 endocardial and pig-transmural records end in `generatePurkinjeTree`; seeds
 are placed by hand with `place_purkinje_seeds.py`, and the records expose no
 seed, growth or density control as an axis.
