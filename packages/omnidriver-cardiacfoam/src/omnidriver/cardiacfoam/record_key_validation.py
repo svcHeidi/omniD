@@ -170,9 +170,13 @@ def record_key_catalog(case_root: Path) -> tuple[dict[str, Any], ...]:
 
 
 def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartition:
-    """``partition`` with the keys the case's own ``myocardiumSolver`` rules out moved to ``ruled_out``: a record
-    fixes its solver, which decides which keys exist at all."""
+    """``partition`` with the electroProperties keys sorted by the case's own state: ruled out by its
+    ``myocardiumSolver``, which a record fixes, reachable by what a study writes to switch them on, or active."""
+    from .validation import VIRTUAL_KEY_SOURCES, electro_rule_context
+
+    read = electro_rule_context(case_root)
     return partition_by_case(
         partition, case_root, document=ELECTRO_DOCUMENT, entries=_ELECTRO_ENTRIES_BY_PATH,
-        selectors=("myocardiumSolver",),
+        selectors=("myocardiumSolver",), context=None if read is None else read[0],
+        virtual_sources=VIRTUAL_KEY_SOURCES,
     )

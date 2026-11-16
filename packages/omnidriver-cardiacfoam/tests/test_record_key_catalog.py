@@ -1,18 +1,23 @@
-"""The cardiacFOAM stack's ``get_record_key_catalog`` over a native case committed verbatim as a fixture
-(``restitutionCurves_s1s2Protocol``): it lists what ``record_key_validator`` accepts and nothing it
-refuses; both are the same three rules (``record_key_validation``)."""
+"""The cardiacFOAM stack's ``get_record_key_catalog`` over native cases committed verbatim as fixtures
+(``restitutionCurves_s1s2Protocol``, ``singleCell``): it lists what ``record_key_validator`` accepts and nothing it
+refuses; both are the same three rules (``record_key_validation``). ``partition_record_keys`` sorts it by the case."""
 from __future__ import annotations
 
+import json
+from collections import Counter
 from pathlib import Path
 
+import pytest
 from foamlib import FoamFile
 
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
 from omnidriver.cardiacfoam.record_key_validation import record_key_validator
 from omnidriver.core.plugin_interface import KeyPartition, load_plugin_context
-from omnidriver.core.runtime.record_surface import ANY_KEY
+from omnidriver.core.runtime.record_surface import ANY_KEY, record_key_partition
 
-CASE = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "restitutionCurves_s1s2Protocol"
+PROTOCOLS = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols"
+CASE = PROTOCOLS / "restitutionCurves_s1s2Protocol"
+SINGLE_CELL = PROTOCOLS / "singleCell"
 
 
 def _catalogue(case=CASE):
@@ -86,27 +91,67 @@ def test_describe_rules_out_only_the_keys_the_cases_own_solver_excludes():
     plugin = CardiacFoamPlugin()
     listed = plugin.get_record_key_catalog(CASE, driver_context=None)
     partition = plugin.partition_record_keys(KeyPartition(active=listed), CASE)
-    kept = {(e["document"], e["key"]) for e in partition.active}
-    gone = {(e["document"], e["key"]) for e in partition.ruled_out}
-    assert gone, "a single-cell case rules out the keys of the other solvers"
-    assert kept | gone == {(e["document"], e["key"]) for e in listed} and not kept & gone
-    # What a study can make apply by setting another key (here the ionic model) is not ruled out.
-    assert ("constant/electroProperties", "singleCellSolverCoeffs.tissue") in kept
-    by_key = {(e["document"], e["key"]): e for e in listed}
-    for item in (by_key[key] for key in gone):
-        assert (
-            "singleCellSolver" not in item.get("applicable_when", {}).get("myocardiumSolver", ["singleCellSolver"])
-            or item.get("forbidden_when", {}).get("myocardiumSolver")
-        ), item["key"]
-    assert any(e.get("applicable_when", {}).get("ionicModel") for e in partition.active)
+    assert partition.ruled_out, "a single-cell case rules out the keys of the other solvers"
+    assert ("constant/electroProperties", "singleCellSolverCoeffs.tissue") in {
+        (e["document"], e["key"]) for e in partition.active
+    }
     assert [e for e in listed if e["document"] != "constant/electroProperties"] == [
         e for e in partition.active if e["document"] != "constant/electroProperties"
     ]
     assert len(partition.ruled_out_why) == 1 and "myocardiumSolver" in partition.ruled_out_why[0]
-    assert "omnidriver catalog --entry" in partition.ruled_out_why[0]
+    assert "catalog" not in partition.ruled_out_why[0] and "<record>" not in partition.ruled_out_why[0]
 
 
 def test_a_case_with_no_electro_properties_is_left_active(tmp_path):
     plugin = CardiacFoamPlugin()
     partition = KeyPartition(active=({"document": "system/controlDict", "key": "<any>", "validated": False},))
     assert plugin.partition_record_keys(partition, tmp_path) == partition
+
+
+def _partition(case=SINGLE_CELL):
+    return record_key_partition(case, driver_context=load_plugin_context("cardiacfoam"))
+
+
+def test_single_cell_lists_its_own_keys_active_and_its_features_reachable():
+    partition = _partition()
+    active = {e["key"]: e for e in partition.active if e["document"] == "constant/electroProperties"}
+    assert active["singleCellSolverCoeffs.ionicModel"]["value"] == "TWorld"
+    assert active["singleCellSolverCoeffs.activeTensionModel"]["value"] == "LandNiedererTWorld"
+    assert active["singleCellSolverCoeffs.outputVariables.ionic.export"]["value"] == ["Vm", "cai"]
+    features = tuple(f"singleCellSolverCoeffs.{block}." for block in ("conductionNetworkDomains", "ecgDomains", "domainCouplings"))
+    assert not [key for key in active if key.startswith(features)]
+    names = {group.name for group in partition.reachable}
+    assert {"block:conductionNetworkDomains", "block:ecgDomains"} <= names
+    assert not [key for group in partition.reachable for key in group.enabled_by if key.startswith("$")]
+
+
+def test_no_key_a_study_could_switch_on_is_ruled_out():
+    from omnidriver.cardiacfoam.record_key_validation import _ELECTRO_ENTRIES_BY_PATH
+    from omnidriver.cardiacfoam.validation import electro_rule_context
+    from omnidriver.openfoam.case_rules import judge_entry
+
+    context, _document = electro_rule_context(SINGLE_CELL)
+    partition = _partition()
+    assert partition.ruled_out
+    for item in partition.ruled_out:
+        judged = judge_entry(_ELECTRO_ENTRIES_BY_PATH[item["driver_path"]], context, entries=_ELECTRO_ENTRIES_BY_PATH.values())
+        assert "myocardiumSolver" in judged.unmet, item["key"]
+
+
+@pytest.mark.parametrize("case", [SINGLE_CELL, CASE], ids=["singleCell", "restitutionCurves_s1s2Protocol"])
+def test_every_catalogued_key_is_in_exactly_one_tier(case):
+    partition = _partition(case)
+    tiers = [*partition.active, *(e for g in partition.reachable for e in g.keys), *partition.ruled_out]
+    assert Counter((e["document"], e["key"]) for e in tiers) == Counter((e["document"], e["key"]) for e in _catalogue(case))
+
+
+@pytest.mark.parametrize("case", [SINGLE_CELL, CASE], ids=["singleCell", "restitutionCurves_s1s2Protocol"])
+def test_the_partition_is_deterministic(case):
+    def printed():
+        partition = _partition(case)
+        return json.dumps([
+            list(partition.active), [[g.name, dict(g.enabled_by), list(g.keys)] for g in partition.reachable],
+            list(partition.ruled_out), list(partition.ruled_out_why),
+        ])
+
+    assert printed() == printed()

@@ -201,7 +201,7 @@ def test_a_default_reaches_a_block_instance_and_the_listing():
     assert listed_entry("doc", "kind", entries[0])["default"] == "slow"
 
 
-def test_only_a_relation_on_a_selector_the_case_sets_rules_a_key_out(tmp_path):
+def test_only_a_relation_on_a_selector_rules_a_key_out():
     from omnidriver.core.plugin_interface import KeyPartition
     from omnidriver.openfoam.record_key_validation import listed_entry, partition_by_case
 
@@ -217,20 +217,18 @@ def test_only_a_relation_on_a_selector_the_case_sets_rules_a_key_out(tmp_path):
         *(listed_entry("constant/props", path, entry) for path, entry in entries.items()),
         {"document": "system/controlDict", "key": "<any>", "validated": False},
     ))
-    header = "FoamFile { version 2.0; format ascii; class dictionary; object props; }\n"
-    (tmp_path / "constant").mkdir()
-    props = tmp_path / "constant" / "props"
 
-    def partition():
-        return partition_by_case(listed, tmp_path, document="constant/props", entries=entries, selectors=("solver",))
+    def partition(context):
+        return partition_by_case(
+            listed, "unused", document="constant/props", entries=entries, selectors=("solver",), context=context,
+        )
 
-    props.write_text(header + "solver one;\n")
-    split = partition()
-    assert [e["key"] for e in split.active] == ["a", "c", "f", "<any>"]
+    split = partition({"solver": "one"})
+    assert [e["key"] for e in split.active] == ["a", "f", "<any>"]
+    assert [(g.name, [e["key"] for e in g.keys]) for g in split.reachable] == [("when:model=x", ["c"])]
     assert [e["key"] for e in split.ruled_out] == ["b", "d", "e"]
     assert len(split.ruled_out_why) == 1 and "solver" in split.ruled_out_why[0]
-    props.write_text(header + "model x;\n")
-    assert partition() == listed
+    assert partition(None) == listed
 
 
 def test_a_listing_carries_the_attributes_of_menu_values():

@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from omnidriver.core.contracts.dictionary import bound_reasons, bound_violations, numeric_bounds, validate_value_shape
-from omnidriver.core.plugin_interface import KeyPartition
+from omnidriver.core.plugin_interface import KeyPartition, ReachableGroup
 from omnidriver.core.tutorial_records import TutorialRecordError
-from omnidriver.core.runtime.record_surface import ANY_KEY
+from omnidriver.core.runtime.record_surface import ANY_KEY, group_name
 
 from .dict_keys_scanner import cxx_value_kind, document_scans, supplied_scan
 
@@ -306,44 +306,51 @@ def open_system_documents(case_root: Path, *, exclude: Iterable[str] = ()) -> "t
 def partition_by_case(
     partition: KeyPartition, case_root: Path, *,
     document: str, entries: Mapping[str, Any], selectors: tuple[str, ...] = (),
+    context: Mapping[str, Any] | None = None, virtual_sources: Mapping[str, Mapping[str, Any]] = {},
 ) -> KeyPartition:
-    """``partition`` with the active entries of ``document`` that the case's own ``selectors`` values rule out moved
-    to ``ruled_out``.
+    """``partition`` with each active key of ``document`` sorted by the case's ``context`` (its leaves, as
+    ``case_rules.judge_entry`` reads them; ``None`` when the case holds no readable ``document``, which leaves its keys
+    active).
 
-    ``entries`` gives the document's ``DictEntry`` by ``driver_path``; ``selectors`` names the keys a record fixes
-    (a solver's model selector). Only a relation on a selector the case sets is judged: a key a study can make apply,
-    by setting any other key, stays active."""
-    from foamlib import FoamFile
+    ``entries`` gives the document's ``DictEntry`` by ``driver_path``; ``selectors`` names the keys a record fixes (a
+    solver's model selector). A key is ruled out when a predicate on a selector does not hold; reachable when any other
+    predicate does not hold, grouped by those predicates, each virtual key shown as ``virtual_sources[key]``, what a
+    study writes to set it; reachable by its block when its predicates hold but the case lacks the block; active, with
+    the case's value, otherwise."""
+    from .case_rules import judge_entry
 
-    from .case_rules import applicable_entries
-
-    path = Path(case_root) / document
-    if not selectors or not path.is_file():
+    del case_root
+    if context is None:
         return partition
-    parsed = FoamFile(path)
-    chosen = {name: str(parsed[name]) for name in selectors if name in parsed}
-    on_chosen = [
-        replace(
-            entry,
-            applicable_when={k: v for k, v in entry.applicable_when.items() if k in chosen},
-            forbidden_when={k: v for k, v in entry.forbidden_when.items() if k in chosen},
-        )
-        for entry in entries.values()
-    ]
-    kept = {entry.driver_path for entry in applicable_entries(on_chosen, chosen)}
-
-    def ruled_out(item: Mapping[str, Any]) -> bool:
-        return item["document"] == document and item.get("driver_path") in entries and item["driver_path"] not in kept
-
-    moved = tuple(item for item in partition.active if ruled_out(item))
-    if not moved:
-        return partition
+    catalogue = tuple(entries.values())
+    active: list[Mapping[str, Any]] = []
+    reachable: list[ReachableGroup] = []
+    ruled_out: list[Mapping[str, Any]] = []
+    for item in partition.active:
+        entry = entries.get(item.get("driver_path")) if item["document"] == document else None
+        if entry is None:
+            active.append(item)
+            continue
+        judged = judge_entry(entry, context, entries=catalogue)
+        if any(key in selectors for key in judged.unmet):
+            ruled_out.append(item)
+            continue
+        enabled_by: dict[str, Any] = {}
+        if judged.absent_block is not None:
+            enabled_by["block"] = judged.absent_block
+        for key, expected in judged.unmet.items():
+            enabled_by.update(virtual_sources.get(key, {key: expected}))
+        if enabled_by:
+            enabled_by = dict(sorted(enabled_by.items()))
+            reachable.append(ReachableGroup(name=group_name(enabled_by), enabled_by=enabled_by, keys=(item,)))
+        else:
+            active.append(item if judged.value is None else {**item, "value": judged.value})
     return replace(
         partition,
-        active=tuple(item for item in partition.active if not ruled_out(item)),
-        ruled_out=(*partition.ruled_out, *moved),
-        ruled_out_why=(*partition.ruled_out_why, (
-            f"this case's own {', '.join(selectors)} rules these keys out; "
-            "`omnidriver catalog --entry <record>` lists every key"
+        active=tuple(active),
+        reachable=(*partition.reachable, *reachable),
+        ruled_out=(*partition.ruled_out, *ruled_out),
+        ruled_out_why=(*partition.ruled_out_why, *(
+            (f"the record fixes {', '.join(selectors)}, which rules these keys of {document} out",) if ruled_out else ()
         )),
     )

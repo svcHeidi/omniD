@@ -1,6 +1,7 @@
 """What describe tells an agent about a tutorial record, the same for every solver (C10)."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any, Mapping
@@ -56,10 +57,35 @@ def light_key(entry: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _spelled(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        return "|".join(sorted(_spelled(item) for item in value))
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def group_name(enabled_by: Mapping[str, Any]) -> str:
+    """The name of the :class:`ReachableGroup` that ``enabled_by`` switches on:
+    ``block:<path>`` for ``{"block": <path>}``, otherwise ``when:`` and the
+    predicates sorted by key, joined with ``;`` (``k=v``, ``k=v1|v2`` for a
+    list, ``k!=v`` for ``{"not": v}``)."""
+    if set(enabled_by) == {"block"}:
+        return f"block:{enabled_by['block']}"
+    return "when:" + ";".join(
+        f"{key}!={_spelled(value['not'])}" if isinstance(value, Mapping) and set(value) == {"not"}
+        else f"{key}={_spelled(value)}"
+        for key, value in sorted(enabled_by.items())
+    )
+
+
 def _merged_groups(groups: tuple[ReachableGroup, ...]) -> tuple[ReachableGroup, ...]:
     by_name: dict[str, ReachableGroup] = {}
     for group in groups:
         held = by_name.get(group.name)
+        if held is not None and dict(held.enabled_by) != dict(group.enabled_by):
+            raise ValueError(
+                f"two reachable groups are named {group.name!r} but are switched on by "
+                f"{dict(held.enabled_by)!r} and {dict(group.enabled_by)!r}"
+            )
         by_name[group.name] = group if held is None else ReachableGroup(
             name=held.name, enabled_by=held.enabled_by, keys=(*held.keys, *group.keys),
         )
@@ -76,7 +102,8 @@ def record_key_partition(native_case_root: Path, *, driver_context) -> KeyPartit
     """The stack's key catalogue for the case at ``native_case_root`` in
     tiers: every key active unless a provider's ``partition_record_keys``
     moves it. Groups of one name are merged and sorted by name, and their
-    keys by ``(document, key)``, so the same case gives the same tiers."""
+    keys by ``(document, key)``, so the same case gives the same tiers; two
+    groups of one name that differ in ``enabled_by`` raise ``ValueError``."""
     stack = driver_context.stack
     root = Path(native_case_root)
     listed = tuple(stack.call("get_record_key_catalog", root, driver_context=driver_context))
@@ -170,6 +197,7 @@ def record_surface(
         ],
         **({"ruled_out": {
             "count": len(partition.ruled_out), "why": "; ".join(partition.ruled_out_why),
+            "catalog": ["catalog", "--entry", record.name],
         }} if partition.ruled_out else {}),
         "conformance_quantity": conformance_quantity(record, benchmarks),
         "readers": record_readers(record, stack),

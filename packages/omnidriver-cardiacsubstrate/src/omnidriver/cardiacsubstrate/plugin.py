@@ -89,6 +89,13 @@ class CardiacSubstratePlugin:
 
         return record_key_catalog(case_root)
 
+    def partition_record_keys(self, partition, case_root):
+        """``partition`` with each held utility dictionary's keys sorted by the case
+        (``record_key_validation.partition_record_keys``)."""
+        from .record_key_validation import partition_record_keys
+
+        return partition_record_keys(partition, case_root)
+
     def get_agent_guidance(self) -> tuple[dict[str, str], ...]:
         text = resources.files(__package__).joinpath("guidance.md").read_text()
         return ({"title": "cardiacSubstrateFOAM: records, study keys and coordinate conventions", "text": text},)

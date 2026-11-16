@@ -146,8 +146,8 @@ class CardiacFoamPlugin:
         return record_key_catalog(case_root)
 
     def partition_record_keys(self, partition, case_root):
-        """``partition`` with the keys the case's solver rules out moved to
-        ``ruled_out`` (``record_key_validation.partition_record_keys``)."""
+        """``partition`` with the electroProperties keys sorted by the case
+        (``record_key_validation.partition_record_keys``)."""
         from omnidriver.cardiacfoam.record_key_validation import partition_record_keys
 
         return partition_record_keys(partition, case_root)

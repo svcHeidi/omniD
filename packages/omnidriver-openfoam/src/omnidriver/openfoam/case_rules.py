@@ -9,6 +9,7 @@ import json
 import os
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +105,7 @@ class _Instance:
         self.context = context
         self.defaults = defaults
         self.template = template
+        self.name = name
         self.bound = None if template is None else PLACEHOLDER.sub(name, template, count=1)
 
     def resolve(self, path: str) -> str:
@@ -127,6 +129,11 @@ class _Instance:
         key = self.resolve(path)
         return _present(self.context.get(key)) or any(name.startswith(key + ".") for name in self.context)
 
+    def holds_block(self, path: str) -> bool:
+        key = self.resolve(path)
+        pattern = re.compile(PLACEHOLDER.sub("[^.]+", re.escape(key)) + r"\.")
+        return any(pattern.match(name) for name in self.context)
+
     def forbidden_by(self, entry: Any) -> dict[str, Any]:
         return {k: v for k, v in entry.forbidden_when.items() if self.holds(k, v)}
 
@@ -143,6 +150,30 @@ def _defaults(entries: Iterable[Any]) -> dict[str, str]:
     return {slot_key(entry.driver_path): entry.default for entry in entries if entry.default}
 
 
+def _templates(entries: Iterable[Any]) -> set[str]:
+    return {
+        key[: match.end()]
+        for entry in entries if entry.dynamic_path
+        for key in (slot_key(entry.driver_path),)
+        for match in (PLACEHOLDER.search(key),) if match
+    }
+
+
+def _bound(entry: Any, context: Mapping[str, Any], defaults: Mapping[str, str], templates: set[str]) -> list[_Instance]:
+    """``entry`` bound to each instance of its ``<name>`` block the context holds, or unbound outside any block."""
+    key = slot_key(entry.driver_path)
+    match = PLACEHOLDER.search(key) if entry.dynamic_path else None
+    if match is None:
+        return [_Instance(context, defaults)]
+    prefix = key[: match.start()]
+    reserved = {
+        segment for template in templates if template.startswith(prefix)
+        for segment in (template[len(prefix):].split(".")[0],)
+        if not PLACEHOLDER.fullmatch(segment)
+    }
+    return [_Instance(context, defaults, key[: match.end()], name) for name in _instances(prefix, reserved, context)]
+
+
 def applicable_entries(entries: Iterable[Any], context: Mapping[str, Any]) -> list[Any]:
     """The entries whose ``applicable_when`` holds in ``context`` and whose
     ``forbidden_when`` does not."""
@@ -157,6 +188,94 @@ def forbidden_in(entries: Iterable[Any], context: Mapping[str, Any]) -> list[tup
     entries = tuple(entries)
     instance = _Instance(context, _defaults(entries))
     return [(entry, forbidden) for entry in entries if instance.is_set(entry.driver_path) and (forbidden := instance.forbidden_by(entry))]
+
+
+@dataclass(frozen=True)
+class EntryJudgement:
+    """How a case stands toward one catalogue entry (:func:`judge_entry`).
+
+    ``unmet`` maps each predicate key that does not hold, in the case's own spelling, to the values it expects, and a
+    ``forbidden_when`` predicate that holds to ``{"not": value}``. ``absent_block`` is, for an entry whose predicates
+    all hold, the outermost block of its path the case does not hold. ``value`` is the case's value as plain data, for
+    a ``<name>`` template ``{instance: value}``, and ``None`` when unset."""
+
+    unmet: Mapping[str, Any]
+    absent_block: str | None
+    value: Any
+
+
+def _plain(value: Any) -> Any:
+    value = _magnitude(value)
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    if isinstance(value, str):
+        return _word(value)
+    return value if value is None or isinstance(value, (bool, int, float)) else str(value)
+
+
+def _unmet(instance: _Instance, entry: Any) -> dict[str, Any]:
+    # One spelling per predicate (a list, or a scalar under "not"), so that two entries with the same condition
+    # land in one reachable group whatever tuple-or-word form their catalogue gave it.
+    unmet = {
+        slot_key(key): list(expected) if isinstance(expected, tuple) else [expected]
+        for key, expected in entry.applicable_when.items() if not instance.holds(key, expected)
+    }
+    for key, held in instance.forbidden_by(entry).items():
+        if isinstance(held, tuple):
+            held = held[0] if len(held) == 1 else list(held)
+        unmet[slot_key(key)] = {"not": held}
+    return dict(sorted(unmet.items()))
+
+
+def _absent_block(instance: _Instance, path: str) -> str | None:
+    segments = slot_key(path).split(".")
+    for depth in range(1, len(segments)):
+        block = ".".join(segments[:depth])
+        if not instance.holds_block(block):
+            return block
+    return None
+
+
+def _value_at(instance: _Instance, path: str) -> Any:
+    key = instance.resolve(path)
+    if not PLACEHOLDER.search(key):
+        value = instance.context.get(key)
+        return _plain(value) if _present(value) else None
+    pattern = re.compile(PLACEHOLDER.sub("([^.]+)", re.escape(key)))
+    found = {
+        ".".join(match.groups()): _plain(value)
+        for name, value in sorted(instance.context.items())
+        if (match := pattern.fullmatch(name)) and _present(value)
+    }
+    return found or None
+
+
+def judge_entry(entry: Any, context: Mapping[str, Any], *, entries: Iterable[Any] = ()) -> EntryJudgement:
+    """How ``context`` (a dictionary's leaves, keyed by dotted path below the catalogue's scope token) stands toward
+    ``entry``. A ``<name>`` template is judged per instance the context holds and is met when any instance meets it;
+    with none held it is judged against any. ``entries``, the rest of the entry's catalogue, gives the defaults a
+    predicate on an absent key sees and the literal siblings that are not instances."""
+    catalogue = (*entries, entry)
+    defaults = _defaults(catalogue)
+    instances = _bound(entry, context, defaults, _templates(catalogue)) or [_Instance(context, defaults)]
+    judged = [(instance, _unmet(instance, entry)) for instance in instances]
+    met = [instance for instance, unmet in judged if not unmet]
+    if not met:
+        return EntryJudgement(unmet=min((unmet for _instance, unmet in judged), key=len), absent_block=None, value=None)
+    blocks = [_absent_block(instance, entry.driver_path) for instance in met]
+    held = [instance for instance, block in zip(met, blocks) if block is None]
+    if not held:
+        return EntryJudgement(unmet={}, absent_block=min(blocks, key=lambda block: (block.count("."), block)), value=None)
+    if held[0].template is None:
+        return EntryJudgement(unmet={}, absent_block=None, value=_value_at(held[0], entry.driver_path))
+    values = {
+        instance.name: value for instance in held if (value := _value_at(instance, entry.driver_path)) is not None
+    }
+    return EntryJudgement(unmet={}, absent_block=None, value=values or None)
 
 
 def match_dynamic_entry(key: str, entries: Iterable[Any]) -> tuple[Any, dict[str, str]] | None:
@@ -393,12 +512,7 @@ def rule_diagnostics(
     document from one of another."""
     entries = tuple(entries)
     requirements, registered, compared, built, unread = _scan_facts(mapping, entries, document, catalogue)
-    templates = {
-        key[: match.end()]
-        for entry in entries if entry.dynamic_path
-        for key in (slot_key(entry.driver_path),)
-        for match in (PLACEHOLDER.search(key),) if match
-    }
+    templates = _templates(entries)
     defaults = _defaults(entries)
     found: list[StrictDiagnostic] = []
     unmet_groups: set[frozenset[str]] = set()
@@ -407,22 +521,7 @@ def rule_diagnostics(
         found.append(diagnostic("error", "catalog_rule", message, source=document, field=field, detail={"rule": rule}))
 
     for entry in entries:
-        key = slot_key(entry.driver_path)
-        match = PLACEHOLDER.search(key) if entry.dynamic_path else None
-        if match is None:
-            bound = [_Instance(context, defaults)]
-        else:
-            prefix = key[: match.start()]
-            reserved = {
-                segment for template in templates if template.startswith(prefix)
-                for segment in (template[len(prefix):].split(".")[0],)
-                if not PLACEHOLDER.fullmatch(segment)
-            }
-            bound = [
-                _Instance(context, defaults, key[: match.end()], name)
-                for name in _instances(prefix, reserved, context)
-            ]
-        for instance in bound:
+        for instance in _bound(entry, context, defaults, templates):
             concrete = instance.resolve(entry.driver_path)
             if PLACEHOLDER.search(concrete):
                 continue

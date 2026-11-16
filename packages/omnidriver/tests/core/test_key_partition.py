@@ -7,8 +7,10 @@ import json
 from collections import Counter
 from types import SimpleNamespace
 
+import pytest
+
 from omnidriver.core.plugin_interface import KeyPartition, ReachableGroup, driver_context
-from omnidriver.core.runtime.record_surface import light_key, record_key_partition, record_surface
+from omnidriver.core.runtime.record_surface import group_name, light_key, record_key_partition, record_surface
 from omnidriver.core.tutorial_records import TutorialRecord, WorkflowStep
 
 from plugins.toy import ToyProvider
@@ -66,8 +68,9 @@ def test_record_surface_prints_light_active_keys_reachable_groups_and_a_ruled_ou
         "group": "when:x=1", "enabled_by": {"x": [1]}, "count": 1,
         "catalog": ["catalog", "--entry", "toyRecord", "--group", "when:x=1"],
     }]
-    assert surface["ruled_out"]["count"] == 1
-    assert surface["ruled_out"]["why"] == "this case's own solver rules them out"
+    assert surface["ruled_out"] == {
+        "count": 1, "why": "this case's own solver rules them out", "catalog": ["catalog", "--entry", "toyRecord"],
+    }
 
 
 def test_a_stack_that_rules_nothing_out_prints_no_ruled_out_tier(tmp_path):
@@ -141,3 +144,27 @@ def test_the_same_case_gives_the_same_surface(tmp_path):
         json.dumps(record_surface(_record(), native_case_root=native, driver_context=context)) for _ in range(2)
     )
     assert first == second
+
+
+def test_a_group_is_named_by_what_switches_it_on():
+    assert group_name({"block": "net"}) == "block:net"
+    assert group_name({"m": ["y", "x"], "a": "on"}) == "when:a=on;m=x|y"
+    assert group_name({"m": {"not": "y"}}) == "when:m!=y"
+    assert group_name({"m": {"not": ["b", "a"]}, "flag": [True]}) == "when:flag=true;m!=a|b"
+    assert group_name({"block": "net", "m": ["x"]}) == "when:block=net;m=x"
+
+
+def test_two_groups_of_one_name_that_differ_in_what_switches_them_on_are_refused(tmp_path):
+    from omnidriver.core.provider_stack import ProviderStack, order_providers
+
+    class _Clashing(_Grouping):
+        def partition_record_keys(self, partition, case_root):
+            return dataclasses.replace(partition, reachable=(*partition.reachable, ReachableGroup(
+                name="block:net", enabled_by={"block": "other"}, keys=(),
+            )))
+
+    layer = _Grouping("org.layer", {"c"}, catalogue=_CATALOGUE)
+    solver = _Clashing("org.solver", set(), requires=("org.layer",))
+    stack = ProviderStack(order_providers((layer, solver)))
+    with pytest.raises(ValueError, match="block:net"):
+        record_key_partition(_native(tmp_path), driver_context=SimpleNamespace(stack=stack))

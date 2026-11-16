@@ -1194,8 +1194,11 @@ expression of other parameters is a string under its own key
    field is left out). `record_surface.reachable` names each group of keys a
    study could switch on, with what switches it on (`enabled_by`) and its
    `count`; `record_surface.ruled_out` counts the keys the record's own
-   solver rules out and says why. A key another setting makes apply is never
-   ruled out.
+   solver rules out, says why, and gives the `catalog` call that lists every
+   key. A key another setting makes apply is never ruled out: a key held back
+   by a setting is grouped by it (`when:<key>=<value>`), and one under a block
+   the case lacks by that block (`block:<path>`); in cardiacFOAM's
+   `electroProperties` both are spelled inside the `<solver>Coeffs` block.
    `omnidriver catalog --entry <record>` lists every key, narrowed with
    `--document` or `--key`. Each entry carries `driver_path`, `value_kind`,
    `menu`, `unit`, `typical_value` and its relations (`applicable_when`,

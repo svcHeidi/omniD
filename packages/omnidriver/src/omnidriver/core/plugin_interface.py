@@ -82,8 +82,9 @@ class ReachableGroup:
 
     ``name`` is ``block:<path>`` for ``enabled_by`` ``{"block": <path>}``, and
     otherwise ``when:`` and the predicates sorted by key, joined with ``;``
-    (``k=v``, ``k=v1|v2`` for a list, ``k!=v`` for ``{"not": v}``). Groups of
-    one name are merged across providers."""
+    (``k=v``, ``k=v1|v2`` for a list, ``k!=v`` for ``{"not": v}``), as
+    ``record_surface.group_name`` spells it. Groups of one name are merged
+    across providers."""
 
     name: str
     enabled_by: Mapping[str, Any]
