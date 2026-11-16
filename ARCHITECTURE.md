@@ -165,7 +165,7 @@ nowhere. Where the solvers differ, the row says so.
 | axes, readers | data: `record_surface.axes`, `record_surface.readers` (a format with no reader is `reader: null`) | same | same |
 | numerics, orders | data: `menu_attributes` (`formal_order`, `stated_by`, `settled_by`) on the fvSchemes tables and cardiacFOAM's `solutionAlgorithm`, `batchedIntegrator` and `timeCouplingScheme` | unknown | unknown |
 | ionic models | data: `catalog --named ionic_model_catalog` (cardiacFOAM) | unknown: a free string | one model |
-| utilities | data: `describe`'s `utility_manifests` (flags, arguments, `produces`); drift under `catalog --uncatalogued`/`--unread` | n/a | n/a |
+| utilities | data: `describe`'s `capability_manifest.utility_manifests` (flags, arguments, `produces`); drift under `catalog --uncatalogued`/`--unread` | n/a | n/a |
 | native studies | prose: the solver guidance points at `setup/studies/`; no command lists them | prose: `benchmarks/niederer2011/oblique/` | same as openCARP |
 | current case values | unknown | unknown | unknown |
 | shell | data: `env` (`variables`, `shell_prefix`, `commands`, `preflight`) | same | same |

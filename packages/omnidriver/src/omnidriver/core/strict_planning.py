@@ -33,7 +33,6 @@ from .runtime.workflow_state import WorkflowRunState, initial_workflow_state
 from omnidriver.core.planning_types import (
     StrictDiagnostic,
     SimulationAuditItem,
-    artifact_to_json as _artifact_to_json,
     diagnostic as _diagnostic,
     has_error,
 )

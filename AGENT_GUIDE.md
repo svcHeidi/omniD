@@ -19,7 +19,7 @@ is tested against the code; verify any other module path before relying on it.
 | Check a flat `{slot_key: value}` context against the catalogue's rules, its menus and, given the plugin's `cxx_mapping`, the keys its C++ requires | `rule_diagnostics(entries, context, document=, mapping=)` | `omnidriver.openfoam.case_rules` |
 | Synthesize a fresh `electroProperties` / `physicsProperties` | `build_electro_properties(...)`, `build_physics_properties(...)` | `omnidriver.cardiacfoam.case_builder` |
 | Build a runnable case from the catalogue when there is no native case | `omnidriver build --plugin cardiacfoam --out <dir>` (see "Build a case from the catalogue") | `omnidriver.cardiacfoam.case_builder` |
-| Locate predicted outputs | `strict_plan(...)`'s `expected_artifacts` field (also in `omnidriver plan --strict` JSON) | `omnidriver.core.strict_planning` |
+| Locate predicted outputs | `strict_plan(...)`'s `expected_artifacts` attribute (`expectedArtifacts` in the `run_document` of `omnidriver plan --strict` JSON) | `omnidriver.core.strict_planning` |
 | Verify outputs vs predictions | `artifact_reconciliation` in `run`/`step` JSON output | `omnidriver.core.runtime.reconciler` |
 | Plan/run a study over a record or a case folder | `omnidriver sweep-plan/sweep-run --spec sweep.json --output-dir <dir>` | `omnidriver.core.runtime.sweep_runner` |
 | Plan every native study of a repository, as a check | `omnidriver check --repo <repo> --studies <dir> --scratch-dir <scratch>` | `omnidriver.core.runtime.sweep_runner.plan_studies` |
@@ -124,8 +124,8 @@ valid but its `environment_diagnostics` hold an error, as when the solver's shel
 is not sourced; or `failed`), `entry`,
 `resolved_entry`, `readiness_score` over the `simulation_audit` stages,
 `workflow_diagnostics`, `command_diagnostics`, `environment_diagnostics`,
-`plugin_diagnostics`, `workflow_dag`, `workflow_state`, `expected_artifacts`,
-`launch`, `run_document` and `capability_manifest`. `plugin_diagnostics` is
+`plugin_diagnostics` and `run_document`, which carries the plan itself:
+`launch`, `workflowDag`, `workflowState` and `expectedArtifacts`. `plugin_diagnostics` is
 the stack's own check (`get_plan_diagnostics`): errors fail the plan, warnings
 and notes never do. `plan --strict` exits 0 only for `ok`. For cardiacFOAM and cardiacSubstrateFOAM it compares the catalogue
 with the scanned C++ (see "The C++ scan") and reports `unknown_sampled_field`
@@ -1213,8 +1213,8 @@ expression of other parameters is a string under its own key
    models). `omnidriver catalog --plugin P --named ionic_model_catalog` prints
    the catalog in full and `--item TNNP` one model: its states, compatible
    solvers and tissues, recommended exports.
-4. **What utilities may a step run?** `describe`, with or without `--entry`,
-   lists `utility_manifests`: each allowed utility's purpose, inputs, flags
+4. **What utilities may a step run?** Plain `describe`
+   lists `capability_manifest.utility_manifests`: each allowed utility's purpose, inputs, flags
    with their defaults, positional arguments and `produces`. A manifest with
    no `produces` authorises no step (`utility_without_produces`). Core names no
    solver's utilities.
@@ -1465,7 +1465,7 @@ These are real limitations; the agent must not assume them:
   `run`; use `step --run-document` to rerun it manually.
 
 - **Environment preflight** is command-aware but not exhaustive. Strict planning
-  derives the executables your plan will run from its `workflow_dag` steps and
+  derives the executables your plan will run from its `workflowDag` steps (the plan's `run_document`) and
   errors (`environment_diagnostics`, a first-class report field) if any are missing
   from `PATH` (`program_not_on_path`, whose `field` names the program), if `WM_PROJECT_DIR` is unset, or if the plan is parallel but no
   `mpirun`/`mpiexec` is found. It warns on a partially-sourced environment

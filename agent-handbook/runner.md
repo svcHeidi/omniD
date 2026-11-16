@@ -11,7 +11,7 @@ with `--repo <solver repository>` or, for a solver with no repository,
    `host` (laptop or scheduler allocation) and a serial and 2-rank preflight.
 2. `omnidriver describe`: the stack's `records` (with `serial_only` and their
    `inputs`), the repository's `scripts` and the utilities a step may run
-   (`utility_manifests`).
+   (`capability_manifest.utility_manifests`).
 3. `omnidriver describe --entry <record>`: the keys a study may set, each axis
    with its unit and bounds, the readers of the record's outputs, its
    conformance quantity and the solver's guidance. `omnidriver catalog --entry
