@@ -107,7 +107,7 @@ def test_a_sweep_names_a_case_folder_and_varies_its_options_and_its_keys(tmp_pat
 
     assert code == 0, payload
     for planned, n in zip(payload["cases"], ("10", "20")):
-        (step,) = planned["plan"]["workflow_dag"]["steps"]
+        (step,) = planned["plan"]["run_document"]["workflowDag"]["steps"]
         assert step["args"] == ["-N", n]
         staged = tmp_path / "out" / "cases" / f"N{n}"
         assert json.loads((staged / "constant" / "mesh.json").read_text())["cells"] == n

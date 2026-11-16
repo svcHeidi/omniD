@@ -29,7 +29,7 @@ from omnidriver.core.runtime.planned_programs import PROGRAM_NOT_ON_PATH, planne
 from omnidriver.core.runtime.process_control import run_child
 from omnidriver.core.runtime.case_records import build_sweep_context
 from omnidriver.core.runtime.provenance_inputs import enumerate_case_inputs
-from omnidriver.core.runtime.record_surface import lists_key
+from omnidriver.core.runtime.record_surface import lists_key, record_key_partition
 from omnidriver.core.runtime.record_execution import commit_record_case
 from omnidriver.core.repository import read_repository
 from omnidriver.core.runtime.run_command import omnidriver_run_command
@@ -461,8 +461,10 @@ def check_discoverable(target: ConformanceTarget) -> CheckVerdict:
         problems.append(f"{len(incomplete)} catalogue entr(ies) lack one of {list(_REQUIRED_KEY_FIELDS)}, e.g. {incomplete[0]}")
     document, key_path = _split_study_key(target.patch[0])
     key = ".".join(key_path)
-    if not any(lists_key(e, document, key) for e in surface["keys"]):
-        problems.append(f"the target's own patch key {document}:{key} is not in the catalogue")
+    partition = record_key_partition(target.cases_root / record.native_case_relpath, driver_context=ctx)
+    discoverable = (*partition.active, *(k for group in partition.reachable for k in group.keys))
+    if not any(lists_key(e, document, key) for e in discoverable):
+        problems.append(f"the target's own patch key {document}:{key} is ruled out or not in the catalogue")
     if not surface["guidance"]:
         problems.append("no agent guidance")
     if "inputs" not in surface:

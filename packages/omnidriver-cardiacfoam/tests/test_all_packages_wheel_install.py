@@ -151,8 +151,15 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
     payload = json.loads(describe)
     assert payload["entry"]["entry_name"] == "niederer2011"
     # Providers are ordered least-specific first; cardiacFoam is the last.
+    stack = json.loads(
+        _run(
+            [str(python), "-m", "omnidriver", "describe", "--plugin", "cardiacfoam"],
+            cwd=probe_root,
+            env=clean_environment,
+        )
+    )
     assert (
-        payload["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
+        stack["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
         == "org.cardiacfoam"
     )
 
@@ -174,7 +181,14 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
     )
     cardiacsubstrate_payload = json.loads(cardiacsubstrate_describe)
     assert cardiacsubstrate_payload["entry"]["entry_name"] == "idealizedHeart"
+    cardiacsubstrate_stack = json.loads(
+        _run(
+            [str(python), "-m", "omnidriver", "describe", "--plugin", "cardiacsubstrate"],
+            cwd=probe_root,
+            env=clean_environment,
+        )
+    )
     assert (
-        cardiacsubstrate_payload["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
+        cardiacsubstrate_stack["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
         == "org.omnidriver.cardiacsubstrate"
     )

@@ -2,8 +2,11 @@
 
 Study keys are `<document>:<dotted.key>`, e.g.
 `constant/electroProperties:singleCellSolverCoeffs.tissue`. `describe` lists
-the keys a record's case accepts that its own solver allows, in
-`record_surface.keys` (`omnidriver catalog --entry <record>` lists every one). A study goes in a
+the keys active in a record's case in `record_surface.keys`, the groups a study
+could switch on in `record_surface.reachable` and a count of the keys its own
+solver rules out in `record_surface.ruled_out`; `omnidriver catalog --entry
+<record> --group <group>` lists one group in full, the `catalog` field of each
+entry giving the call. A study goes in a
 sweep spec (`sweep-plan`/`sweep-run --spec`, whose `base` names `entry` and
 `cases_root`; a one-case study is a one-value axis). A single `plan`/`run`
 takes the native case as it is, plus `--parallel`. Each rule in

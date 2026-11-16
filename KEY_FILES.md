@@ -27,7 +27,7 @@ repository root.
 
 ## For Plugin Authors
 
-> **New to writing a plugin?** Read `AGENT_GUIDE.md`, "Plugin Guide": the contract table and a minimal plugin that is tested against the code.
+> **New to writing a plugin?** Read `agent-handbook/builder.md`, "Plugin Guide": the contract table and a minimal plugin that is tested against the code.
 
 | File | Role | Why you must read it |
 |---|---|---|
@@ -46,7 +46,7 @@ repository root.
 
 Only the identity is required (`plugin_name`, `plugin_id`, `plugin_version`,
 `plugin_api_version`). Which members each operation needs, and what a stack
-answers without them, is the table in `AGENT_GUIDE.md`, "Plugin Guide"; `provider_stack.MEMBERS` is the authority.
+answers without them, is the table in `agent-handbook/builder.md`, "Plugin Guide"; `provider_stack.MEMBERS` is the authority.
 
 ---
 

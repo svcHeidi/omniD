@@ -972,7 +972,7 @@ def test_sweep_plan_writes_each_cases_run_document_where_its_launch_command_read
     )
 
     for case in result["cases"]:
-        command = case["plan"]["launch"]["command"]
+        command = case["plan"]["run_document"]["launch"]["command"]
         written = Path(command[command.index("--run-document") + 1])
         assert Path(case["run_document_path"]) == written
         assert json.loads(written.read_text()) == case["plan"]["run_document"]

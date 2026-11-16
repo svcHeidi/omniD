@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
-from dataclasses import asdict, dataclass, field, is_dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
@@ -33,7 +33,6 @@ from .runtime.workflow_state import WorkflowRunState, initial_workflow_state
 from omnidriver.core.planning_types import (
     StrictDiagnostic,
     SimulationAuditItem,
-    artifact_to_json as _artifact_to_json,
     diagnostic as _diagnostic,
     has_error,
 )
@@ -57,11 +56,9 @@ class StrictPlanReport:
     workflow_state: WorkflowRunState | None = None
     expected_artifacts: tuple[DataArtifact, ...] = ()
     run_document: RunDocument | None = None
-    capability_manifest: dict[str, Any] = field(default_factory=dict)
     configuration_evidence: tuple[dict[str, Any], ...] = ()
     configuration_evidence_policy: str = "strict"
     configuration_diagnostics: tuple[StrictDiagnostic, ...] = ()
-    plugin: dict[str, str] = field(default_factory=dict)
 
     def errors(self) -> list[StrictDiagnostic]:
         """Every error-level diagnostic the plan carries."""
@@ -96,32 +93,13 @@ class StrictPlanReport:
             "command_diagnostics": [asdict(d) for d in self.command_diagnostics],
             "environment_diagnostics": [asdict(d) for d in self.environment_diagnostics],
             "plugin_diagnostics": [asdict(d) for d in self.plugin_diagnostics],
-            "launch": self.launch,
-            "workflow_dag": self.workflow_dag,
-            "workflow_state": self.workflow_state.to_json() if self.workflow_state else None,
-            "expected_artifacts": [_artifact_to_json(a) for a in self.expected_artifacts],
             "run_document": self.run_document.to_json() if self.run_document else None,
-            "capability_manifest": self.capability_manifest,
             "configuration_evidence": list(self.configuration_evidence),
             "configuration_evidence_policy": self.configuration_evidence_policy,
             "configuration_diagnostics": [
                 asdict(diagnostic) for diagnostic in self.configuration_diagnostics
             ],
-            "plugin": self.plugin,
         }
-
-
-def _jsonable(value: Any) -> Any:
-    """Convert plugin capability metadata into a report-safe value."""
-    if is_dataclass(value):
-        return _jsonable(asdict(value))
-    if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
-    if isinstance(value, set):
-        return sorted(_jsonable(item) for item in value)
-    return value
 
 
 def _workflow_diagnostic_to_strict(diagnostic: WorkflowDiagnostic) -> StrictDiagnostic:
@@ -419,11 +397,6 @@ def _strict_plan_for_spec(
         + plugin_diagnostics
         + configuration_diagnostics
     )
-    from .capability_manifest import capability_manifest as stack_manifest
-
-    raw_capability_manifest = stack_manifest(driver_context)
-    raw_capability_manifest["plugin_identity"] = driver_context.identity.to_json()
-    capability_manifest = _jsonable(raw_capability_manifest)
     all_diagnostics = plan_diagnostics + env_diagnostics
     failed = has_error(plan_diagnostics)
     blocked = has_error(env_diagnostics)
@@ -458,9 +431,7 @@ def _strict_plan_for_spec(
         workflow_state=workflow_state,
         expected_artifacts=artifacts,
         run_document=run_document,
-        capability_manifest=capability_manifest,
         configuration_evidence=configuration_evidence,
         configuration_evidence_policy=configuration_evidence_policy,
         configuration_diagnostics=configuration_diagnostics,
-        plugin=driver_context.identity.to_json(),
     )

@@ -218,6 +218,12 @@ class OpenFOAMEnvironmentPlugin:
 
         return layer_record_key_catalog(case_root, catalogue=driver_context.stack.call("get_dictionary_catalog"))
 
+    def partition_record_keys(self, partition, case_root):
+        """``partition`` with the ``controlDict`` and ``fvSchemes`` keys sorted by the case."""
+        from .layer_documents import layer_partition_record_keys
+
+        return layer_partition_record_keys(partition, case_root)
+
     def validate_run_semantics(self, case_root, *, driver_context):
         """The catalogue's rules over the resolved case's ``controlDict``."""
         del driver_context

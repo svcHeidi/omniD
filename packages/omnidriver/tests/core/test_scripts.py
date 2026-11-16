@@ -179,7 +179,7 @@ def test_describe_lists_the_repositorys_scripts_beside_its_records(tmp_path, cap
         f'plugin = "{TOY_PLUGIN}"\ntutorials = "tutorials"\n'
         'source = "src"\nscripts = "applications/scripts"\n'
     )
-    assert main(["describe", "--entry", "toyTutorial", "--repo", str(repo)]) == 0
+    assert main(["describe", "--repo", str(repo)]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["records"] and [(s["name"], s["usage"]) for s in payload["scripts"]] == [("convert.py", "Convert it.")]
 
@@ -201,7 +201,7 @@ def test_a_planned_script_step_runs_from_the_plans_own_launch_command(tmp_path, 
         "plan", "--strict", "--repo", str(repo), "--entry", "toyTutorial", "--scratch-dir", str(tmp_path / "scratch"),
     ]) == 0
     plan = json.loads(capsys.readouterr().out)
-    launched = subprocess.run(plan["launch"]["command"], capture_output=True, text=True, timeout=120)
+    launched = subprocess.run(plan["run_document"]["launch"]["command"], capture_output=True, text=True, timeout=120)
     assert json.loads(launched.stdout)["status"] == "ok", launched.stdout
 
 

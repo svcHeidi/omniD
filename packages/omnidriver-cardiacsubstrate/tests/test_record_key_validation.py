@@ -165,8 +165,57 @@ def test_the_catalogue_lists_the_control_dict_keys_beside_the_open_row_when_the_
 
 
 def test_the_catalogue_lists_every_key_the_validator_accepts(tmp_path):
+    from omnidriver.cardiacsubstrate.record_key_validation import _ENTRIES_BY_DOCUMENT
+
+    for document in _ENTRIES_BY_DOCUMENT:
+        (tmp_path / document).parent.mkdir(exist_ok=True)
+        (tmp_path / document).write_text("")
     listed = {(item["document"], item["key"]) for item in record_key_catalog(tmp_path)}
     assert (DOCUMENT, "fiberField") in listed and (DOCUMENT, "conductivityExtracellular.dn") in listed
+    assert listed == {(document, key) for document, by_key in _ENTRIES_BY_DOCUMENT.items() for key in by_key}
+
+
+def _substrate_case(tmp_path, documents):
+    (tmp_path / "system").mkdir()
+    for document, text in documents.items():
+        (tmp_path / document).write_text(text)
+    return tmp_path
+
+
+def _partition(case):
+    from omnidriver.core.plugin_interface import load_plugin_context
+    from omnidriver.core.runtime.record_surface import record_key_partition
+
+    return record_key_partition(case, driver_context=load_plugin_context("cardiacsubstrate"))
+
+
+def test_the_catalogue_lists_only_the_documents_the_case_holds(tmp_path):
+    case = _substrate_case(tmp_path, {DOCUMENT: "fiberField fibres;\n", "system/controlDict": ""})
+    documents = {item["document"] for item in record_key_catalog(case)}
+    assert documents == {DOCUMENT}
+    partition = _partition(case)
+    listed = [*partition.active, *(item for group in partition.reachable for item in group.keys), *partition.ruled_out]
+    assert not [item for item in listed if item["document"] == "system/generatePurkinjeTreeDict"]
+    assert {"document": DOCUMENT, "key": "fiberField", "value_kind": "word", "value": "fibres"}.items() <= next(
+        item for item in partition.active if item["key"] == "fiberField"
+    ).items()
+
+
+def test_substrate_keys_are_judged_by_their_case(tmp_path):
+    tree = "system/generatePurkinjeTreeDict"
+    case = _substrate_case(tmp_path, {tree: "lv\n{\n    terminalModel endocardial;\n}\n"})
+    partition = _partition(case)
+    groups = {group.name: group for group in partition.reachable}
+    group = groups["when:<ventKey>.terminalSelectionModel=weightedField"]
+    assert group.enabled_by == {"<ventKey>.terminalSelectionModel": ["weightedField"]}
+    assert [(item["document"], item["key"]) for item in group.keys] == [(tree, "<ventKey>.terminalCount")]
+    # A key under a block the case lacks is reached by that block and by its conditions outside the block.
+    extension = groups["block:<ventKey>.extension;<ventKey>.terminalModel=transmural"]
+    assert extension.enabled_by == {"block": "<ventKey>.extension", "<ventKey>.terminalModel": ["transmural"]}
+    assert (tree, "<ventKey>.extension.depthMin") in {(item["document"], item["key"]) for item in extension.keys}
+    active = {item["key"]: item for item in partition.active if item["document"] == tree}
+    assert active["<ventKey>.terminalModel"]["value"] == {"lv": "endocardial"}
+    assert not partition.ruled_out
 
 
 def test_the_anatomy_reads_the_scanner_sees_agree_with_the_anatomy_catalogue(tmp_path):

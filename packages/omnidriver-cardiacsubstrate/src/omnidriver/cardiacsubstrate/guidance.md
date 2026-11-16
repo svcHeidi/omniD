@@ -25,7 +25,10 @@ records what they read and wrote.
 
 A study addresses a utility's dictionary directly, as
 `system/<utility>Dict:<dotted.key>`, e.g. `system/setPurkinjeSlabDict:thickness`.
-`describe` lists every key a record accepts in `record_surface.keys`.
+`describe --entry` lists the keys active in a record in `record_surface.keys`, the
+groups a study could switch on in `record_surface.reachable` and a count of the
+ruled-out keys in `record_surface.ruled_out`; `omnidriver catalog --entry <record>
+--group <group>` lists one group in full.
 
 - **A catalogued key** (`catalogs/inputs.py`) is checked when written against
   its entry's `value_kind` (shape) and numeric bounds. Once the study is

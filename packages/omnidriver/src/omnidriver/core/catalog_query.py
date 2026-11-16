@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
 from .repository import source_prefix
-from .runtime.record_surface import ANY_KEY, key_pattern, lists_key
+from .runtime.record_surface import ANY_KEY, key_pattern, lists_key, record_key_partition
 from .tutorial_records import TutorialRecordError, lookup_record
 
 if TYPE_CHECKING:
@@ -151,14 +151,27 @@ def catalog_query(
     cases_root: Path,
     document: str | None = None,
     key: str | None = None,
+    group: str | None = None,
     driver_context: "DriverContext",
 ) -> dict[str, Any]:
+    """``omnidriver catalog --entry``: the record's catalogue entries, narrowed by ``document``/``key``, or by
+    ``group`` to one reachable group's keys (``describe`` names each group). An unknown ``group`` is refused
+    (``TutorialRecordError``) with the record's group names."""
     record = lookup_record(entry, driver_context=driver_context)
     native_case_root = Path(cases_root) / record.native_case_relpath
     cxx = cxx_evidence(driver_context, os.environ)
     values = (cxx or {}).get("selector_values", {})
+    if group is None:
+        catalogue = driver_context.stack.call("get_record_key_catalog", native_case_root, driver_context=driver_context)
+    else:
+        groups = {g.name: g for g in record_key_partition(native_case_root, driver_context=driver_context).reachable}
+        if group not in groups:
+            raise TutorialRecordError(
+                f"record {record.name!r} has no reachable group {group!r}; its groups are {sorted(groups)}"
+            )
+        catalogue = groups[group].keys
     entries = []
-    for listed in driver_context.stack.call("get_record_key_catalog", native_case_root, driver_context=driver_context):
+    for listed in catalogue:
         if not _matches(listed, document, key):
             continue
         listed = dict(listed)
@@ -175,6 +188,7 @@ def catalog_query(
         "native_case_root": str(native_case_root),
         "document": document,
         "key": key,
+        "group": group,
         "cxx_source": cxx,
         "entries": entries,
     }

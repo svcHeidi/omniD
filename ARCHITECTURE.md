@@ -125,7 +125,7 @@ writer, the record-key validator, the key catalogue and the case rules.
 | `catalog` | the `map` rule over a `DictionaryCatalog`'s documents, rebuilt into a catalog | `get_dictionary_catalog` |
 | `sequence` | concatenate every implementer's result, in stack order | `validate_run_semantics`, `get_record_key_catalog` |
 | `single` | the most specific non-`None` answer | `get_config_value_reader`, `get_parallel_steps` |
-| `chain` | thread the first argument through every implementer | `select_applicable_record_keys` |
+| `chain` | thread the first argument through every implementer | `partition_record_keys` |
 | `profile` | every provider's profile: case files concatenated, the rest from the most specific | `get_profile` |
 
 A member nobody implements answers its shape's empty value (`frozenset()`,
@@ -157,7 +157,7 @@ nowhere. Where the solvers differ, the row says so.
 
 | fact | cardiacFOAM, cardiacSubstrateFOAM | openCARP | TorchCor |
 |---|---|---|---|
-| keys | data: `describe --entry` (`record_surface.keys`), `catalog`; drift: `catalog --uncatalogued`, `--unread` | data: `catalog`, generated from `+Help` | data with `--repo` (the runner's `--describe`); with `--plugin` alone keys are written unvalidated |
+| keys | data: `describe --entry` (`record_surface.keys`, `reachable`, `ruled_out`), `catalog`, `catalog --group`; drift: `catalog --uncatalogued`, `--unread` | data: `catalog`, generated from `+Help` | data with `--repo` (the runner's `--describe`); with `--plugin` alone keys are written unvalidated |
 | menus | data: `menu`, `cxx_values` from the scan | data: `menu`, with `menu_labels` for integer codes | data: `device` |
 | defaults | mostly unknown: `default` is stated for a few selectors; a catalogued default the C++ contradicts is a `disagreement` warning, but the C++'s default reaches the agent only for an uncatalogued read | data: `default`, or `default_expression` | unknown: every key is required |
 | relations, bounds | data: the relation fields, `minimum`/`exclusive_minimum`/`maximum`; some positivity rules are still only `constraints` prose | data: bounds; a bound that is an expression is a refusal's `maximum_expression` | data: the runner's `--check` verdict |
@@ -165,9 +165,9 @@ nowhere. Where the solvers differ, the row says so.
 | axes, readers | data: `record_surface.axes`, `record_surface.readers` (a format with no reader is `reader: null`) | same | same |
 | numerics, orders | data: `menu_attributes` (`formal_order`, `stated_by`, `settled_by`) on the fvSchemes tables and cardiacFOAM's `solutionAlgorithm`, `batchedIntegrator` and `timeCouplingScheme` | unknown | unknown |
 | ionic models | data: `catalog --named ionic_model_catalog` (cardiacFOAM) | unknown: a free string | one model |
-| utilities | data: `describe`'s `utility_manifests` (flags, arguments, `produces`); drift under `catalog --uncatalogued`/`--unread` | n/a | n/a |
+| utilities | data: `describe`'s `capability_manifest.utility_manifests` (flags, arguments, `produces`); drift under `catalog --uncatalogued`/`--unread` | n/a | n/a |
 | native studies | prose: the solver guidance points at `setup/studies/`; no command lists them | prose: `benchmarks/niederer2011/oblique/` | same as openCARP |
-| current case values | unknown | unknown | unknown |
+| current case values | data: `record_surface.keys[].value`, on each active key of a document the partition judges (`electroProperties`, `physicsProperties`, `prePacingProperties`, `controlDict`, `fvSchemes`, the substrate utility dictionaries) | unknown | unknown |
 | shell | data: `env` (`variables`, `shell_prefix`, `commands`, `preflight`) | same | same |
 | MPI | data: `env` (`launcher`, the 2-rank `parallel` probe); preflight refuses the other MPI's launcher | same | n/a: `serial_only` |
 | builds and source | data: `build-record`, the run document's `solverProvenance`, `stale_build` / `build_source_unknown` / `build_differs_from_shell`, linked libraries by digest | data: `-buildinfo` | data: the editable install |

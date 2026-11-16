@@ -22,7 +22,7 @@ from omnidriver.conformance import ConformanceTarget, QuantityTarget, RankEviden
 from omnidriver.core.case_write import RenderedFile, ResolvedMutation, digest_bytes
 from omnidriver.core.conformance_study import ConformanceStudy
 from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
-from omnidriver.core.plugin_interface import CaseRuntimeConventions
+from omnidriver.core.plugin_interface import CaseRuntimeConventions, ReachableGroup
 from omnidriver.core.plugin_profile import CaseFileRule, EnvironmentConnection, PluginProfile, SuppliedVariable
 from omnidriver.core.quantities import RawSample
 from omnidriver.core.runtime import mpi
@@ -624,6 +624,32 @@ class UnlistedKeyPlugin(ToyStack):
     get_record_key_catalog = _catalogue_of({"document": "constant/mesh.json", "key": "label", "value_kind": "string"})
 
 
+def _partitioned(tier):
+    """A catalogue of the target's own patch key plus ``label``, with the patch key in ``tier``."""
+    patch = {"document": "constant/mesh.json", "key": "cells", "value_kind": "integer"}
+    label = {"document": "constant/mesh.json", "key": "label", "value_kind": "string"}
+
+    def partition_record_keys(self, partition, case_root):
+        if tier == "reachable":
+            return dataclasses.replace(
+                partition, active=(label,), reachable=(ReachableGroup(name="when:x=1", enabled_by={"x": [1]}, keys=(patch,)),),
+            )
+        return dataclasses.replace(partition, active=(label,), ruled_out=(patch,), ruled_out_why=("the case fixes x",))
+
+    return type("Partitioned", (ToyStack,), {
+        "get_record_key_catalog": _catalogue_of(patch, label),
+        "partition_record_keys": partition_record_keys,
+    })
+
+
+class ReachableKeyPlugin(_partitioned("reachable")):
+    """The target's patch key sits in a reachable group, so a study could switch it on."""
+
+
+class RuledOutKeyPlugin(_partitioned("ruled_out")):
+    """The target's patch key is ruled out by what the record fixes."""
+
+
 class IndexedKeyPlugin(ToyStack):
     """Lists an indexed key in template form only, with ``[Int]``."""
 
@@ -1096,6 +1122,8 @@ WARNING_PREFLIGHT_PLUGIN = _selector("WarningPreflightPlugin")
 AUXILIARY_ONLY_PREFLIGHT_PLUGIN = _selector("AuxiliaryOnlyPreflightPlugin")
 SILENT_SURFACE_PLUGIN = _selector("SilentSurfacePlugin")
 UNLISTED_KEY_PLUGIN = _selector("UnlistedKeyPlugin")
+REACHABLE_KEY_PLUGIN = _selector("ReachableKeyPlugin")
+RULED_OUT_KEY_PLUGIN = _selector("RuledOutKeyPlugin")
 INDEXED_KEY_PLUGIN = _selector("IndexedKeyPlugin")
 NAMED_KEY_PLUGIN = _selector("NamedKeyPlugin")
 OPEN_DOCUMENT_PLUGIN = _selector("OpenDocumentPlugin")

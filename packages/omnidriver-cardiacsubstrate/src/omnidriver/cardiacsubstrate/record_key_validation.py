@@ -7,9 +7,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omnidriver.openfoam.case_rules import match_dynamic_entry
+from omnidriver.core.plugin_interface import KeyPartition
+from omnidriver.openfoam.case_rules import held_leaves, match_dynamic_entry
 from omnidriver.openfoam.record_key_validation import (
-    CataloguedDocument, listed_entry, make_validator, narrow_to_selectors,
+    CataloguedDocument, listed_entry, make_validator, partition_by_case,
 )
 
 from .catalogs.inputs import CATALOG
@@ -55,25 +56,21 @@ record_key_validator = make_validator(
 
 
 def record_key_catalog(case_root: Path) -> "tuple[dict[str, Any], ...]":
-    """Every utility-dictionary key ``record_key_validator`` accepts; the OpenFOAM layer lists the rest."""
-    del case_root
+    """Every utility-dictionary key ``record_key_validator`` accepts in the documents the case at ``case_root``
+    holds; the OpenFOAM layer lists the rest."""
     return tuple(
         listed_entry(document, key, entry)
-        for document, by_key in _ENTRIES_BY_DOCUMENT.items()
+        for document, by_key in _ENTRIES_BY_DOCUMENT.items() if (Path(case_root) / document).is_file()
         for key, entry in by_key.items()
     )
 
 
-#: cardiacSubstrateFOAM's records fix no selector their keys depend on.
-RECORD_SELECTORS: "dict[str, tuple[str, ...]]" = {}
-
-
-def applicable_record_keys(keys: "tuple[dict[str, Any], ...]", case_root: Path) -> "tuple[dict[str, Any], ...]":
-    """``keys`` less those the case's selectors rule out (none are named)."""
-    return narrow_to_selectors(
-        keys, case_root, selectors=RECORD_SELECTORS,
-        entries={
-            document: {entry.driver_path: entry for entry in by_key.values()}
-            for document, by_key in _ENTRIES_BY_DOCUMENT.items()
-        },
-    )
+def partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartition:
+    """``partition`` with each held document's keys sorted by the case's own state: reachable by what a study writes
+    to switch them on, or active."""
+    for document, by_key in _ENTRIES_BY_DOCUMENT.items():
+        partition = partition_by_case(
+            partition, document=document, context=held_leaves(Path(case_root) / document),
+            entries={entry.driver_path: entry for entry in by_key.values()},
+        )
+    return partition
