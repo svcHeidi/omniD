@@ -2,7 +2,8 @@ from typing import Final, Any
 from omnidriver.core.contracts.dictionary import DictEntry, build_group
 from omnidriver.openfoam.scheme_tables import ODE_TABLE, openfoam_table_entry
 
-from .ionic_model_catalog import BATCHED_MODELS, IONIC_MODEL_CATALOG
+from .active_tension_catalog import ACTIVE_TENSION_MODEL_CATALOG
+from .ionic_model_catalog import BATCHED_MODELS, IONIC_MODEL_CATALOG, IONIC_VARIABLE_SPELLING
 from .numerics import BATCHED_INTEGRATOR, SOLUTION_ALGORITHM, TIME_COUPLING_SCHEME
 
 HETEROGENEITY_MODELS: tuple[str, ...] = (
@@ -23,6 +24,27 @@ ODE_SOLVER_MODELS: tuple[str, ...] = tuple(
 #: The names the ``ionicModel`` runtime-selection table registers: the menu of
 #: ``ionicModel`` and of ``singleCellIonicModel`` in ``prePacingProperties``.
 IONIC_MODEL_MENU: Final[tuple[str, ...]] = ('AlievPanfilov', 'BuenoOrovio', 'Courtemanche', 'Fabbri', 'Gaur', 'Grandi', 'PerisYague', 'Stewart', 'TNNP', 'ToRORd_dynCl', 'Trovato', 'TWorld', 'bathBidomainFDAManufactured', 'bidomainFDAManufactured', 'monodomainFDAManufactured', 'AlievPanfilovcompactBatched', 'BuenoOroviocompactBatched', 'CourtemanchecompactBatched', 'FabbricompactBatched', 'GaurcompactBatched', 'GrandicompactBatched', 'PerisYaguecompactBatched', 'StewartcompactBatched', 'TNNPcompactBatched', 'ToRORd_dynClcompactBatched', 'TrovatocompactBatched', 'TWorldcompactBatched')
+
+#: The names each ionic model's ``outputVariables.ionic`` lists may hold.
+IONIC_OUTPUT_VARIABLES: Final[dict[str, tuple[str, ...]]] = {
+    name: entry.output_variables for name, entry in IONIC_MODEL_CATALOG.items()
+}
+
+#: The active-tension models each ionic model can drive. Only Cai is judged: every ionic model supplies Vm, from a
+#: Vm state or, for AlievPanfilov and BuenoOrovio, through ``ioVmTransform``, which the ionic catalogue does not record.
+ACTIVE_TENSION_MODELS_BY_IONIC_MODEL: Final[dict[str, tuple[str, ...]]] = {
+    name: tuple(
+        model for model, active in ACTIVE_TENSION_MODEL_CATALOG.items()
+        if active.drive_signal != "Cai" or entry.supplies_cai
+    )
+    for name, entry in IONIC_MODEL_CATALOG.items()
+}
+
+_IONIC_OUTPUT_CONSTRAINT = (
+    "Each name is one the selected ionicModel offers (ionic_models: its states, algebraic variables, RATES_<state>, "
+    "and Vm), compared as ionicVariableCompatibility::canonicalName does: in lower case, without _, - or spaces, "
+    "less a leading AV."
+)
 
 ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
     "top_level": build_group(
@@ -159,6 +181,9 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description="List of ionic variables exported to volumetric fields or trace output.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/genericWriter/ionicModelIO.C', 'src/genericWriter/ionicVariableCompatibility.C'),
             value_kind='word_list',
+            menu_when={"ionicModel": IONIC_OUTPUT_VARIABLES},
+            menu_spelling=IONIC_VARIABLE_SPELLING,
+            constraints=(_IONIC_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.ionic.debug',
@@ -166,6 +191,9 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description="List of ionic variables exported to volumetric fields or trace output.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/genericWriter/ionicModelIO.C'),
             value_kind='word_list',
+            menu_when={"ionicModel": IONIC_OUTPUT_VARIABLES},
+            menu_spelling=IONIC_VARIABLE_SPELLING,
+            constraints=(_IONIC_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.activeTension.export',
@@ -1914,7 +1942,12 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.C', 'src/electroModels/myocardiumModels/singleCellSolver/singleCellSolver.C'),
             value_kind='enum',
             enum_values=('NashPanfilov', 'LandNiederer', 'LandNiedererTWorld', 'NashPanfilovBatched', 'LandNiedererBatched', 'LandNiedererTWorldBatched', 'ManufacturedElectromechanics'),
-            constraints=('Only applicable for singleCellSolver.',),
+            constraints=(
+                'Only applicable for singleCellSolver.',
+                'A model whose drive_signal (active_tension_models) is Cai needs an ionicModel with a Cai state '
+                '(ionicModel::hasSignal).',
+            ),
+            menu_when={"ionicModel": ACTIVE_TENSION_MODELS_BY_IONIC_MODEL},
             applicable_when={"myocardiumSolver": "singleCellSolver"},
         ),
         DictEntry(

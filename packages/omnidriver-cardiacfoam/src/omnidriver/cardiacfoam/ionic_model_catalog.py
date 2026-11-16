@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
+from omnidriver.core.contracts.dictionary import Spelling
+
 @dataclass(frozen=True)
 class IonicModelEntry:
     """Metadata for a single ionic model."""
@@ -102,6 +104,24 @@ class IonicModelEntry:
 
     approximate_tissue_labels: tuple[str, ...] = ()
     """Extra runtime-accepted labels implemented only through overrides or scaling."""
+
+    @property
+    def output_variables(self) -> tuple[str, ...]:
+        """The names ``outputVariables.ionic`` may list: the states, the algebraic variables, ``RATES_<state>`` and
+        ``Vm``, the list ``ionicVariableCompatibility::variableNames`` reports as valid."""
+        return (*self.states, *self.algebraic, *(f"RATES_{state}" for state in self.states), "Vm")
+
+    @property
+    def supplies_cai(self) -> bool:
+        """Whether the model gives an active-tension model the Cai signal: ``findCaiStateIndex`` finds a state."""
+        return any(
+            "cai" in name or name == "intracellularcalcium" for name in map(IONIC_VARIABLE_SPELLING, self.states)
+        )
+
+
+#: The spelling ``ionicVariableCompatibility::canonicalName`` compares variable names in, so that ``AV_INa`` and
+#: ``ina`` name one variable.
+IONIC_VARIABLE_SPELLING: Final = Spelling(fold_case=True, ignore="_- ", prefix="av")
 
 
 IONIC_MODEL_CATALOG: Final[dict[str, IonicModelEntry]] = {

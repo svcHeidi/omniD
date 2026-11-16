@@ -40,10 +40,14 @@ enforces; none is new. The last section is about the mesh.
   relations (`applicable_when`, `required_when`, `forbidden_when`,
   `mutually_exclusive_with`, `co_required_with`, `required_one_of`), its enum
   menus (the names the supplied C++'s selection table registers, else the
-  catalogue's menu and the literals the C++ compares the value against) and
-  cardiacFOAM's cross-field rules, over `electroProperties`,
-  `prePacingProperties` and `system/controlDict`. A break refuses the plan or
-  the sweep case by name, quoting the rule: `tissue` outside its menu, say.
+  catalogue's menu and the literals the C++ compares the value against), the
+  menus another key's value selects (`menu_when`) and cardiacFOAM's
+  cross-field rules, over `electroProperties`, `prePacingProperties` and
+  `system/controlDict`. A break refuses the plan or the sweep case by name,
+  quoting the rule: `tissue` outside its menu, say. Changing `ionicModel`
+  changes the menus of `outputVariables.ionic.export`/`debug` (the model's
+  variables) and of `activeTensionModel` (a Cai-driven model needs a model with
+  a Cai state), so a study that switches it sets those keys too.
   Read the `menu` and `description` of an entry before choosing a value.
 - **Named segments.** A `<name>` segment in a listed key (for example
   `ecgDomains.<name>.ecgSolver`) is a name the case chooses. Where the

@@ -33,6 +33,9 @@ class ActiveTensionModelEntry:
     description: str
     """Human-readable description."""
 
+    drive_signal: str
+    """The ionic-model signal the model needs, ``Vm`` or ``Cai``: what its C++ ``requirements()`` sets."""
+
     notes: str = ""
     """Additional notes or warnings."""
 
@@ -42,6 +45,7 @@ class ActiveTensionModelEntry:
 
 ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
     "NashPanfilov": ActiveTensionModelEntry(
+        drive_signal="Vm",
         states=("Ta",),
         algebraic=("AV_u", "AV_e"),
         constants=("AC_Vp", "AC_Vr", "AC_Vth", "AC_e0", "AC_kTa", "AC_a"),
@@ -51,6 +55,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         aliases=("Nash-Panfilov", "phenomenological active stress"),
     ),
     "NashPanfilovBatched": ActiveTensionModelEntry(
+        drive_signal="Vm",
         states=("Ta",),
         algebraic=("AV_u", "AV_e"),
         constants=("AC_Vp", "AC_Vr", "AC_Vth", "AC_e0", "AC_kTa", "AC_a"),
@@ -60,6 +65,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         aliases=("Nash-Panfilov GPU",),
     ),
     "LandNiederer": ActiveTensionModelEntry(
+        drive_signal="Cai",
         states=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
         algebraic=(
             "AV_XU", "AV_gamma_rate", "AV_gamma_rate_w", "AV_xb_uw", "AV_xb_ws",
@@ -92,6 +98,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         aliases=("Land-Niederer", "Land2017"),
     ),
     "LandNiedererBatched": ActiveTensionModelEntry(
+        drive_signal="Cai",
         states=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
         algebraic=(
             "AV_XU", "AV_gamma_rate", "AV_gamma_rate_w", "AV_xb_uw", "AV_xb_ws",
@@ -118,6 +125,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         aliases=("Land-Niederer GPU", "Land2017 GPU"),
     ),
     "LandNiedererTWorld": ActiveTensionModelEntry(
+        drive_signal="Cai",
         states=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
         algebraic=(
             "AV_XU", "AV_gamma_rate", "AV_gamma_rate_w", "AV_xb_uw", "AV_xb_ws",
@@ -146,6 +154,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         aliases=("Land-Niederer TWorld", "TWorld contraction subsystem"),
     ),
     "LandNiedererTWorldBatched": ActiveTensionModelEntry(
+        drive_signal="Cai",
         states=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
         algebraic=(
             "AV_XU", "AV_gamma_rate", "AV_gamma_rate_w", "AV_xb_uw", "AV_xb_ws",
@@ -172,6 +181,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         aliases=("Land-Niederer TWorld GPU", "TWorld contraction subsystem GPU"),
     ),
     "ManufacturedElectromechanics": ActiveTensionModelEntry(
+        drive_signal="Vm",
         states=("Ta",),
         algebraic=("AV_Vm", "AV_lambda", "AV_voltageActivation", "AV_lengthFactor"),
         constants=("AC_Tmax", "AC_V0", "AC_gamma"),
