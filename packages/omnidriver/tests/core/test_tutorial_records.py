@@ -1224,7 +1224,6 @@ def test_describe_entry_previews_a_tutorial_record_instead_of_refusing(tmp_path)
         driver_context=context,
     )
     assert described["entry"] == {"entry_name": "toyTutorial", "entry_path": record.native_case_relpath}
-    assert described["records"] == ["toyTutorial"]
     preview = described["record_preview"]
     by_document = {p["document"]: p for p in preview["patches"]}
     assert by_document["constant/physics.json"]["value"] == "modelBeta"

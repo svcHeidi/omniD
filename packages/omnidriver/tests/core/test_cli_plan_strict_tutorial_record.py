@@ -34,7 +34,7 @@ def test_plan_strict_over_a_tutorial_record_advertises_a_working_run_document_co
     payload = json.loads(capsys.readouterr().out)
     assert payload["status"] == "ok"
 
-    command = payload["launch"]["command"]
+    command = payload["run_document"]["launch"]["command"]
     assert "--run-document" in command, command
     assert "--strict" not in command
     assert "--entry" not in command

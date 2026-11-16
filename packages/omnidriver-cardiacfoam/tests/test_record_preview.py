@@ -114,17 +114,20 @@ def test_commit_record_case_writes_a_real_case_via_the_real_renderer(tmp_path):
     assert re.search(r"endTime\s+11\.5;", (tmp_path / "staged" / "system" / "controlDict").read_text())
 
 
-def test_describe_and_a_strict_plan_carry_the_capability_manifest(tmp_path):
-    from omnidriver.core.introspection import describe_entry
+def test_describe_carries_the_capability_manifest_and_a_strict_plan_its_run_document(tmp_path):
+    from omnidriver.core.introspection import describe_stack
     from omnidriver.core.strict_planning import strict_plan
 
     context = _stack()
-    overrides = {"cases_root": str(TUTORIALS)}
-    manifest = describe_entry("singleCell", overrides=overrides, driver_context=context)["capability_manifest"]
+    manifest = describe_stack(context)["capability_manifest"]
     assert "cardiacFoam" in manifest["allowed_commands"]["plugin"]
     assert "region0" in manifest["samplable_fields"]
-    report = strict_plan("singleCell", overrides=overrides, driver_context=context, scratch_root=str(tmp_path / "scratch")).to_json()
-    assert "cardiacFoam" in report["capability_manifest"]["allowed_commands"]["plugin"]
+    report = strict_plan(
+        "singleCell", overrides={"cases_root": str(TUTORIALS)}, driver_context=context,
+        scratch_root=str(tmp_path / "scratch"),
+    ).to_json()
+    assert "capability_manifest" not in report
+    assert report["run_document"]["workflowDag"]["steps"]
 
 
 def test_apply_edits_the_staged_cases_own_dictionaries_through_the_real_renderer(tmp_path):

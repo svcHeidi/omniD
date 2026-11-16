@@ -156,7 +156,7 @@ def test_the_cli_plans_under_a_supplied_scratch_dir(tmp_path, capsys):
     ])
     assert exit_code == 0, capsys.readouterr().out
     payload = json.loads(capsys.readouterr().out)
-    assert Path(payload["launch"]["case_root"]).resolve().is_relative_to(scratch.resolve())
+    assert Path(payload["run_document"]["launch"]["caseRoot"]).resolve().is_relative_to(scratch.resolve())
     assert _tree(cases_root) == before
 
 

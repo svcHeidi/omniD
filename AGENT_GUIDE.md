@@ -1223,7 +1223,7 @@ expression of other parameters is a string under its own key
    source supplied, or a stack with no C++): an empty list would read as "all
    catalogued". (`omnidriver.plugins` is the entry-point group name, not a
    package path.)
-6. **What commands may a workflow step run, and what fields may a function object sample?** Read the `capability_manifest` block emitted by both `describe --entry <name>` and `plan --strict --entry <name>` (and `describe_entry(...)` / `strict_plan(...).to_json()` programmatically). It is the authoritative, machine-readable accept-surface: `allowed_commands` (`core`, `environment`, `plugin`, `case_scripts`, `utilities`) mirrors the command allowlist, beside the applications the loaded environment installs, and `samplable_fields` lists the field names the stack reports for no resolved model,
+6. **What commands may a workflow step run, and what fields may a function object sample?** Read the `capability_manifest` block of plain `describe` (and `describe_stack(...)` programmatically); `describe --entry` and `plan --strict` do not repeat it, and a plan's `run_document` carries the plan itself. It is the authoritative, machine-readable accept-surface: `allowed_commands` (`core`, `environment`, `plugin`, `case_scripts`, `utilities`) mirrors the command allowlist, beside the applications the loaded environment installs, and `samplable_fields` lists the field names the stack reports for no resolved model,
 keyed by region. A plan's `unknown_sampled_field` check judges against the
 resolved model's fields. **Both blocks are plugin-dependent.** For cardiacFOAM
 a single-region case's fields are under OpenFOAM's `region0`; read the keys

@@ -96,18 +96,12 @@ class StrictPlanReport:
             "command_diagnostics": [asdict(d) for d in self.command_diagnostics],
             "environment_diagnostics": [asdict(d) for d in self.environment_diagnostics],
             "plugin_diagnostics": [asdict(d) for d in self.plugin_diagnostics],
-            "launch": self.launch,
-            "workflow_dag": self.workflow_dag,
-            "workflow_state": self.workflow_state.to_json() if self.workflow_state else None,
-            "expected_artifacts": [_artifact_to_json(a) for a in self.expected_artifacts],
             "run_document": self.run_document.to_json() if self.run_document else None,
-            "capability_manifest": self.capability_manifest,
             "configuration_evidence": list(self.configuration_evidence),
             "configuration_evidence_policy": self.configuration_evidence_policy,
             "configuration_diagnostics": [
                 asdict(diagnostic) for diagnostic in self.configuration_diagnostics
             ],
-            "plugin": self.plugin,
         }
 
 
