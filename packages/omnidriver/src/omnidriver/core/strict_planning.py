@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
-from dataclasses import asdict, dataclass, field, is_dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
@@ -56,11 +56,9 @@ class StrictPlanReport:
     workflow_state: WorkflowRunState | None = None
     expected_artifacts: tuple[DataArtifact, ...] = ()
     run_document: RunDocument | None = None
-    capability_manifest: dict[str, Any] = field(default_factory=dict)
     configuration_evidence: tuple[dict[str, Any], ...] = ()
     configuration_evidence_policy: str = "strict"
     configuration_diagnostics: tuple[StrictDiagnostic, ...] = ()
-    plugin: dict[str, str] = field(default_factory=dict)
 
     def errors(self) -> list[StrictDiagnostic]:
         """Every error-level diagnostic the plan carries."""
@@ -102,19 +100,6 @@ class StrictPlanReport:
                 asdict(diagnostic) for diagnostic in self.configuration_diagnostics
             ],
         }
-
-
-def _jsonable(value: Any) -> Any:
-    """Convert plugin capability metadata into a report-safe value."""
-    if is_dataclass(value):
-        return _jsonable(asdict(value))
-    if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
-    if isinstance(value, set):
-        return sorted(_jsonable(item) for item in value)
-    return value
 
 
 def _workflow_diagnostic_to_strict(diagnostic: WorkflowDiagnostic) -> StrictDiagnostic:
@@ -412,11 +397,6 @@ def _strict_plan_for_spec(
         + plugin_diagnostics
         + configuration_diagnostics
     )
-    from .capability_manifest import capability_manifest as stack_manifest
-
-    raw_capability_manifest = stack_manifest(driver_context)
-    raw_capability_manifest["plugin_identity"] = driver_context.identity.to_json()
-    capability_manifest = _jsonable(raw_capability_manifest)
     all_diagnostics = plan_diagnostics + env_diagnostics
     failed = has_error(plan_diagnostics)
     blocked = has_error(env_diagnostics)
@@ -451,9 +431,7 @@ def _strict_plan_for_spec(
         workflow_state=workflow_state,
         expected_artifacts=artifacts,
         run_document=run_document,
-        capability_manifest=capability_manifest,
         configuration_evidence=configuration_evidence,
         configuration_evidence_policy=configuration_evidence_policy,
         configuration_diagnostics=configuration_diagnostics,
-        plugin=driver_context.identity.to_json(),
     )
