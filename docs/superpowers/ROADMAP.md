@@ -311,6 +311,19 @@ built from other source.
    - openCARP's generated RK4 blocks read an uninitialised `t`
      (`GlobalData_t t = t + dt/2;`), harmless unless a rate names `t`; with N
      and O's defects, whether to report them upstream.
+4b. **Batched ionic models overrun their support buffer, owner's call**
+   (`docs/solver-learning/cardiacfoam-batched-hot-path.md`):
+   - `batchedIonicModel`'s default per-cell `evaluateHotPathState` passes the
+     support buffer as the algebraic array, so `CourtemanchecompactBatched`,
+     `PerisYaguecompactBatched`, `GaurcompactBatched` and `GrandicompactBatched`
+     corrupt the heap and abort with no message;
+   - the drafted one-line fix applies to native `main` but is not built; the
+     rebuild into `~/OpenFOAM` waits for the owner;
+   - `singleCell/setup/sweep_ionic_model_tissue.json` also has 10 rows the
+     plan now refuses. They export `cai`, which 8 calcium-less models lack and
+     Courtemanche and PerisYague spell `calcium_Cai`. The 8 calcium-less models
+     also need an active-tension model other than `LandNiedererTWorld`, a
+     physics choice.
 5. **The Niederer campaign on a cluster**, from `benchmarks/niederer2011/`
    (its README, studies and pre-registered requests); the cluster scripts are
    the cluster's own. Use `check --checks C13` for
