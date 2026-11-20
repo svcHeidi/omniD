@@ -103,3 +103,25 @@ def test_switching_the_ionic_model_with_its_dependent_keys_plans_clean(tmp_path)
         COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.export": [],
     })
     assert report.status == "ok", [d.message for d in report.plugin_diagnostics if d.level == "error"]
+
+
+def test_switching_the_active_tension_model_refuses_the_outputs_it_leaves_stale(tmp_path):
+    # The native case exports LandNiedererTWorld's AV_Ta; NashPanfilov's tension is the state Ta, and the
+    # active-tension writer matches names exactly, so `ta` names nothing either.
+    with pytest.raises(TutorialRecordError) as exc:
+        _plan("singleCell", tmp_path, {
+            COEFFS + "singleCellSolverCoeffs.activeTensionModel": "NashPanfilov",
+            COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.debug": ["ta"],
+        })
+    refused = {d.field: d.message for d in exc.value.diagnostics}
+    export = refused["singleCellSolverCoeffs.outputVariables.activeTension.export"]
+    assert "'AV_Ta'" in export and "activeTensionModel=NashPanfilov" in export
+    assert "'ta'" in refused["singleCellSolverCoeffs.outputVariables.activeTension.debug"]
+
+
+def test_switching_the_active_tension_model_with_its_outputs_plans_clean(tmp_path):
+    report = _plan("singleCell", tmp_path, {
+        COEFFS + "singleCellSolverCoeffs.activeTensionModel": "NashPanfilov",
+        COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.export": ["Ta", "AV_u", "RATES_Ta"],
+    })
+    assert report.status == "ok", [d.message for d in report.plugin_diagnostics if d.level == "error"]

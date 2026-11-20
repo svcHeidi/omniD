@@ -99,6 +99,10 @@ class TestDictEntryCatalog(unittest.TestCase):
             {"NashPanfilov", "NashPanfilovBatched", "LandNiedererBatched", "LandNiedererTWorldBatched"},
         )
 
+    def test_each_recommended_export_is_a_name_the_model_offers(self):
+        for name, model in ACTIVE_TENSION_MODEL_CATALOG.items():
+            self.assertLessEqual(set(model.recommended_exports), set(model.output_variables), name)
+
 
 class TestConductionSystemSchemaContract(unittest.TestCase):
     """Verifies that the conduction_system group uses the keys the C++ code actually reads."""

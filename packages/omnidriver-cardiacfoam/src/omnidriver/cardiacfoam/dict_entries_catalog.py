@@ -40,10 +40,20 @@ ACTIVE_TENSION_MODELS_BY_IONIC_MODEL: Final[dict[str, tuple[str, ...]]] = {
     for name, entry in IONIC_MODEL_CATALOG.items()
 }
 
+#: The names each active-tension model's ``outputVariables.activeTension`` lists may hold.
+ACTIVE_TENSION_OUTPUT_VARIABLES: Final[dict[str, tuple[str, ...]]] = {
+    name: entry.output_variables for name, entry in ACTIVE_TENSION_MODEL_CATALOG.items()
+}
+
 _IONIC_OUTPUT_CONSTRAINT = (
     "Each name is one the selected ionicModel offers (ionic_models: its states, algebraic variables, RATES_<state>, "
     "and Vm), compared as ionicVariableCompatibility::canonicalName does: in lower case, without _, - or spaces, "
     "less a leading AV."
+)
+
+_ACTIVE_TENSION_OUTPUT_CONSTRAINT = (
+    "Each name is one the selected activeTensionModel offers (active_tension_models: its states, algebraic "
+    "variables and RATES_<state>), spelled exactly: activeTensionIO compares names as written."
 )
 
 ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
@@ -199,15 +209,19 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.activeTension.export',
             phases=frozenset({'solver'}),
             description='Active-tension variables exported to fields or traces.',
-            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H',),
+            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H', 'src/genericWriter/activeTensionIO.C'),
             value_kind='word_list',
+            menu_when={"$ELECTRO_MODEL_COEFFS.activeTensionModel": ACTIVE_TENSION_OUTPUT_VARIABLES},
+            constraints=(_ACTIVE_TENSION_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.activeTension.debug',
             phases=frozenset({'solver'}),
             description='Active-tension variables printed in debug output.',
-            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H',),
+            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H', 'src/genericWriter/activeTensionIO.C'),
             value_kind='word_list',
+            menu_when={"$ELECTRO_MODEL_COEFFS.activeTensionModel": ACTIVE_TENSION_OUTPUT_VARIABLES},
+            constraints=(_ACTIVE_TENSION_OUTPUT_CONSTRAINT,),
         ),
         ),
     ),
@@ -1971,7 +1985,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.initialStates.<state_name>',
-            description="Per-state initial-value override for the selected active-tension model. Flat sibling of activeTensionModel inside <solver>Coeffs -- 'initialStates { <state_name> <value>; ... }' directly at that level. <state_name> must be exactly a name from that model's 'states' list in active_tension_catalog.py (e.g. LandNiederer: Ca_TRPN, TmBlocked, XW, XS, ZETAS, ZETAW).",
+            description="Per-state initial-value override for the selected active-tension model. Flat sibling of activeTensionModel inside <solver>Coeffs -- 'initialStates { <state_name> <value>; ... }' directly at that level. <state_name> must be exactly a name from that model's 'states' list in active_tension_catalog.py (e.g. LandNiederer: XS, XW, TRPN, TmBlocked, ZETAS, ZETAW, Cd).",
             source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
             notes="Unknown state names are silently ignored (dict.found(name) check), not a fatal error.",
             value_kind='scalar',

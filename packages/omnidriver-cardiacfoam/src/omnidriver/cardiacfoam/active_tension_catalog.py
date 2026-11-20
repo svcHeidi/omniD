@@ -1,6 +1,7 @@
 """Static catalogue of active tension models: the variables each exposes, so an agent can plan output without running the solver.
 
-Names are extracted from the C++ source."""
+The names are those each model's ``io*Names()`` accessors return; ``scripts/regenerate-model-catalogs.py --check``
+compares them with a supplied C++ source."""
 
 from __future__ import annotations
 
@@ -24,9 +25,6 @@ class ActiveTensionModelEntry:
     constants: tuple[str, ...]
     """Constant parameters."""
 
-    rates: tuple[str, ...]
-    """Rate variables (derivatives of states)."""
-
     recommended_exports: tuple[str, ...]
     """Minimum useful export set."""
 
@@ -42,14 +40,19 @@ class ActiveTensionModelEntry:
     aliases: tuple[str, ...] = ()
     """Alternative names for this model."""
 
+    @property
+    def output_variables(self) -> tuple[str, ...]:
+        """The names ``outputVariables.activeTension`` may list: the states, the algebraic variables and
+        ``RATES_<state>``, spelled exactly, as ``activeTensionIO`` matches them."""
+        return (*self.states, *self.algebraic, *(f"RATES_{state}" for state in self.states))
+
 
 ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
     "NashPanfilov": ActiveTensionModelEntry(
         drive_signal="Vm",
         states=("Ta",),
         algebraic=("AV_u", "AV_e"),
-        constants=("AC_Vp", "AC_Vr", "AC_Vth", "AC_e0", "AC_kTa", "AC_a"),
-        rates=("Ta",),
+        constants=("AC_Vp", "AC_Vr", "AC_Vth", "AC_e0", "AC_kTa"),
         recommended_exports=("Ta",),
         description="Nash-Panfilov active tension model (2004).",
         aliases=("Nash-Panfilov", "phenomenological active stress"),
@@ -58,35 +61,29 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         drive_signal="Vm",
         states=("Ta",),
         algebraic=("AV_u", "AV_e"),
-        constants=("AC_Vp", "AC_Vr", "AC_Vth", "AC_e0", "AC_kTa", "AC_a"),
-        rates=("Ta",),
+        constants=("AC_Vp", "AC_Vr", "AC_Vth", "AC_e0", "AC_kTa"),
         recommended_exports=("Ta",),
         description="Nash-Panfilov active tension model (2004) - GPU batched implementation.",
         aliases=("Nash-Panfilov GPU",),
     ),
     "LandNiederer": ActiveTensionModelEntry(
         drive_signal="Cai",
-        states=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
+        states=("XS", "XW", "TRPN", "TmBlocked", "ZETAS", "ZETAW", "Cd"),
         algebraic=(
             "AV_XU", "AV_gamma_rate", "AV_gamma_rate_w", "AV_xb_uw", "AV_xb_ws",
-            "AV_xb_su", "AV_xb_wu", "AV_xb_su_gamma", "AV_xb_wu_gamma", "AV_Ta",
-            "AV_d_Ca_TRPN", "AV_Cai", "AV_lambda", "AV_lambda_rate", "AV_Lfac",
-            "AV_ca50",
+            "AV_xb_su", "AV_xb_wu", "AV_xb_su_gamma", "AV_xb_wu_gamma", "AV_ca50",
+            "AV_Lfac", "AV_dCd_dt", "AV_Fd", "AV_F1", "AV_Ta", "AV_Tp", "AV_T",
+            "AV_Cai", "AV_lambda", "AV_lambda_rate",
         ),
-        # 21 user-facing (dict-overridable) parameters; 12 further derived
-        # constants (AC_A, AC_XSSS, AC_XWSS, AC_fPKA_TnI, AC_k_uw, AC_k_ws,
-        # AC_k_wu, AC_k_su, AC_cds, AC_cdw, AC_ktm_block, AC_PKAForceMultiplier)
-        # are computed in initConsts and are not set via the case dict.
         constants=(
-            "AC_TOT_A", "AC_TRPN_n", "AC_Tref", "AC_beta_0", "AC_beta_1", "AC_dr",
-            "AC_fracTnIpo", "AC_contraction_gamma", "AC_gamma_wu", "AC_koff",
-            "AC_ktm_unblock", "AC_lambda_max", "AC_lambda_min", "AC_mu", "AC_nperm",
-            "AC_nu", "AC_perm50", "AC_phi", "AC_wfrac", "AC_fMyBPC_PKA", "AC_fTnI_PKA",
+            "AC_perm50", "AC_TRPN_n", "AC_koff", "AC_dr", "AC_wfrac", "AC_TOT_A",
+            "AC_ktm_unblock", "AC_beta_1", "AC_beta_0", "AC_gamma", "AC_gamma_wu",
+            "AC_phi", "AC_nperm", "AC_ca50_ref", "AC_Tref", "AC_nu", "AC_mu",
+            "AC_par_k", "AC_b", "AC_eta_l", "AC_eta_s", "AC_passive_a",
         ),
-        rates=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
-        recommended_exports=("Ta",),
+        recommended_exports=("AV_Ta",),
         description=(
-            "Land-Niederer myofilament contraction model (2017): 6-state "
+            "Land-Niederer myofilament contraction model (2017): 7-state "
             "crossbridge/tropomyosin system driven by intracellular Ca and "
             "sarcomere stretch."
         ),
@@ -99,21 +96,20 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
     ),
     "LandNiedererBatched": ActiveTensionModelEntry(
         drive_signal="Cai",
-        states=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
+        states=("XS", "XW", "TRPN", "TmBlocked", "ZETAS", "ZETAW", "Cd"),
         algebraic=(
             "AV_XU", "AV_gamma_rate", "AV_gamma_rate_w", "AV_xb_uw", "AV_xb_ws",
-            "AV_xb_su", "AV_xb_wu", "AV_xb_su_gamma", "AV_xb_wu_gamma", "AV_Ta",
-            "AV_d_Ca_TRPN", "AV_Cai", "AV_lambda", "AV_lambda_rate", "AV_Lfac",
-            "AV_ca50",
+            "AV_xb_su", "AV_xb_wu", "AV_xb_su_gamma", "AV_xb_wu_gamma", "AV_ca50",
+            "AV_Lfac", "AV_dCd_dt", "AV_Fd", "AV_F1", "AV_Ta", "AV_Tp", "AV_T",
+            "AV_Cai", "AV_lambda", "AV_lambda_rate",
         ),
         constants=(
-            "AC_TOT_A", "AC_TRPN_n", "AC_Tref", "AC_beta_0", "AC_beta_1", "AC_dr",
-            "AC_fracTnIpo", "AC_contraction_gamma", "AC_gamma_wu", "AC_koff",
-            "AC_ktm_unblock", "AC_lambda_max", "AC_lambda_min", "AC_mu", "AC_nperm",
-            "AC_nu", "AC_perm50", "AC_phi", "AC_wfrac", "AC_fMyBPC_PKA", "AC_fTnI_PKA",
+            "AC_perm50", "AC_TRPN_n", "AC_koff", "AC_dr", "AC_wfrac", "AC_TOT_A",
+            "AC_ktm_unblock", "AC_beta_1", "AC_beta_0", "AC_gamma", "AC_gamma_wu",
+            "AC_phi", "AC_nperm", "AC_ca50_ref", "AC_Tref", "AC_nu", "AC_mu",
+            "AC_par_k", "AC_b", "AC_eta_l", "AC_eta_s", "AC_passive_a",
         ),
-        rates=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
-        recommended_exports=("Ta",),
+        recommended_exports=("AV_Ta",),
         description=(
             "Land-Niederer myofilament contraction model (2017) - GPU batched "
             "implementation."
@@ -139,16 +135,14 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
             "AC_ktm_unblock", "AC_lambda_max", "AC_lambda_min", "AC_mu", "AC_nperm",
             "AC_nu", "AC_perm50", "AC_phi", "AC_wfrac", "AC_fMyBPC_PKA", "AC_fTnI_PKA",
         ),
-        rates=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
-        recommended_exports=("Ta",),
+        recommended_exports=("AV_Ta",),
         description=(
             "T-World 2025 six-state Land-style contraction subsystem, driven by "
             "intracellular calcium and sarcomere stretch."
         ),
         notes=(
-            "The source exposes the same 21 user-facing constants and six state "
-            "variables as LandNiederer. Twelve derived constants are deliberately "
-            "omitted because the constructor recomputes them after overrides. "
+            "Twelve derived constants are deliberately omitted because the "
+            "constructor recomputes them after overrides. "
             "Requires Cai and lambda; preconditioningTime defaults to 1000 ms."
         ),
         aliases=("Land-Niederer TWorld", "TWorld contraction subsystem"),
@@ -168,8 +162,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
             "AC_ktm_unblock", "AC_lambda_max", "AC_lambda_min", "AC_mu", "AC_nperm",
             "AC_nu", "AC_perm50", "AC_phi", "AC_wfrac", "AC_fMyBPC_PKA", "AC_fTnI_PKA",
         ),
-        rates=("Ca_TRPN", "TmBlocked", "XW", "XS", "ZETAS", "ZETAW"),
-        recommended_exports=("Ta",),
+        recommended_exports=("AV_Ta",),
         description=(
             "GPU-batched T-World 2025 six-state Land-style contraction subsystem."
         ),
@@ -183,9 +176,8 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
     "ManufacturedElectromechanics": ActiveTensionModelEntry(
         drive_signal="Vm",
         states=("Ta",),
-        algebraic=("AV_Vm", "AV_lambda", "AV_voltageActivation", "AV_lengthFactor"),
-        constants=("AC_Tmax", "AC_V0", "AC_gamma"),
-        rates=("Ta",),
+        algebraic=("Vm", "lambda", "voltageActivation", "lengthFactor"),
+        constants=("Tmax", "V0", "gamma"),
         recommended_exports=("Ta",),
         description="Manufactured active-tension model for electromechanics verification.",
         notes="Verification-only model used by the total-Lagrangian electromechanics MMS.",

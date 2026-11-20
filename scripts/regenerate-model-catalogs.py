@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Regenerate the `states`, `algebraic` and `constants` tuples in ionic_model_catalog.py from each model's `*_Names.H` header.
+"""Compare cardiacFOAM's model catalogues with a supplied C++ source.
 
-Other catalogue fields are left untouched; `--check` reports drift without writing.
+The `states`, `algebraic` and `constants` tuples of ionic_model_catalog.py are regenerated from each model's
+`*_Names.H` header; other fields are left untouched. The active-tension catalogue is compared with each model's
+`io*Names()` accessors (its states and algebraic names exactly, its constants as a subset, since it omits the derived
+ones) and its drift is reported for a hand edit, never rewritten. `--check` writes nothing and exits non-zero on any
+drift.
 """
 
 from __future__ import annotations
@@ -12,10 +16,12 @@ import re
 import sys
 from pathlib import Path
 
+from omnidriver.cardiacfoam.active_tension_catalog import ACTIVE_TENSION_MODEL_CATALOG
 from omnidriver.cardiacfoam.names_parser import (
     EXCLUDED_FROM_HEADER_SYNC,
     ParsedNames,
     find_names_header,
+    parse_active_tension_names,
     parse_names_header,
 )
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
@@ -32,6 +38,7 @@ CATALOG_PATH = (
 _MAPPING = CardiacFoamPlugin.get_profile().cxx_mapping
 _SOURCE_ROOT = _MAPPING.source_root(os.environ)
 IONIC_MODELS_DIR = (_SOURCE_ROOT or Path(f"${_MAPPING.source_root_variable}")) / "ionicModels"
+ACTIVE_TENSION_MODELS_DIR = IONIC_MODELS_DIR.parent / "activeTensionModels"
 
 
 def _format_tuple(items: tuple[str, ...]) -> str:
@@ -82,18 +89,35 @@ def collect_models() -> list[tuple[str, Path]]:
     return out
 
 
+def active_tension_drift() -> list[str]:
+    """Each way the active-tension catalogue differs from the models' ``io*Names()`` accessors."""
+    parsed = parse_active_tension_names(ACTIVE_TENSION_MODELS_DIR)
+    drift = [
+        f"{name}: only in the {'C++' if name in parsed else 'catalogue'}"
+        for name in sorted(set(parsed) ^ set(ACTIVE_TENSION_MODEL_CATALOG))
+    ]
+    for name in sorted(set(parsed) & set(ACTIVE_TENSION_MODEL_CATALOG)):
+        entry, names = ACTIVE_TENSION_MODEL_CATALOG[name], parsed[name]
+        for kind in ("states", "algebraic"):
+            if getattr(entry, kind) != getattr(names, kind):
+                drift.append(f"{name}: {kind} {getattr(entry, kind)}, the C++ {getattr(names, kind)}")
+        if unread := sorted(set(entry.constants) - set(names.constants)):
+            drift.append(f"{name}: constants the C++ does not have: {unread}")
+    return drift
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Exit non-zero if the catalogue would change; do not write.",
+        help="Write nothing; exit non-zero if either catalogue differs from the C++.",
     )
     args = parser.parse_args()
 
-    if not IONIC_MODELS_DIR.is_dir():
+    if not (IONIC_MODELS_DIR.is_dir() and ACTIVE_TENSION_MODELS_DIR.is_dir()):
         print(
-            f"No C++ source at {IONIC_MODELS_DIR}: set "
+            f"No C++ source at {IONIC_MODELS_DIR.parent}: set "
             f"{_MAPPING.source_root_variable} to the native tutorials tree "
             f"(the source is ${_MAPPING.source_root_variable}/{_MAPPING.source_root_relative}).",
             file=sys.stderr,
@@ -126,24 +150,28 @@ def main() -> int:
         )
         return 2
 
+    drift = active_tension_drift()
+    if drift:
+        print(
+            "active_tension_catalog.py differs from the io*Names() accessors; edit it by hand:\n  "
+            + "\n  ".join(drift),
+            file=sys.stderr,
+        )
+
     if text == original:
         if not args.check:
             print("ionic_model_catalog.py: already in sync, no changes.")
-        return 0
-
-    if args.check:
+    elif args.check:
         print(
             "ionic_model_catalog.py is OUT OF SYNC with *_Names.H headers.\n"
-            "Run: python scripts/"
-            "regenerate-ionic-catalog.py",
+            "Run: python scripts/regenerate-model-catalogs.py",
             file=sys.stderr,
         )
         return 1
-
-    CATALOG_PATH.write_text(text, encoding="utf-8")
-    print(f"updated {CATALOG_PATH.relative_to(REPO_ROOT)}")
-    return 0
-
+    else:
+        CATALOG_PATH.write_text(text, encoding="utf-8")
+        print(f"updated {CATALOG_PATH.relative_to(REPO_ROOT)}")
+    return 1 if drift else 0
 
 if __name__ == "__main__":
     sys.exit(main())

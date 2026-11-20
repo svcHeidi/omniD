@@ -47,7 +47,9 @@ enforces; none is new. The last section is about the mesh.
   quoting the rule: `tissue` outside its menu, say. Changing `ionicModel`
   changes the menus of `outputVariables.ionic.export`/`debug` (the model's
   variables) and of `activeTensionModel` (a Cai-driven model needs a model with
-  a Cai state), so a study that switches it sets those keys too.
+  a Cai state), and changing `activeTensionModel` changes the menus of
+  `outputVariables.activeTension.export`/`debug` (that model's variables,
+  spelled exactly), so a study that switches either sets those keys too.
   Read the `menu` and `description` of an entry before choosing a value.
 - **Named segments.** A `<name>` segment in a listed key (for example
   `ecgDomains.<name>.ecgSolver`) is a name the case chooses. Where the

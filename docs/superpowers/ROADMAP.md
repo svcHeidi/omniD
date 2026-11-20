@@ -324,6 +324,13 @@ built from other source.
      Courtemanche and PerisYague spell `calcium_Cai`. The 8 calcium-less models
      also need an active-tension model other than `LandNiedererTWorld`, a
      physics choice.
+4c. **Active-tension constant overrides are not judged.** An entry under
+   `<solver>Coeffs.constants` that the selected `activeTensionModel` lacks is
+   silently ignored by the solver (`dict.found`), and the plan does not refuse
+   it either. The catalogue's constants now match each model's
+   `ioConstantNames()` (`scripts/regenerate-model-catalogs.py --check`, run by
+   hand against a supplied source), so a plan could refuse the name. That
+   check is for a `<name>` placeholder, which `menu_when` does not judge.
 5. **The Niederer campaign on a cluster**, from `benchmarks/niederer2011/`
    (its README, studies and pre-registered requests); the cluster scripts are
    the cluster's own. Use `check --checks C13` for

@@ -607,7 +607,7 @@ def rule_diagnostics(
                 if stray := _off_menu(value, menu, entry.menu_spelling):
                     near = sorted({match for item in stray for match in get_close_matches(item, menu, n=3)})
                     violated(
-                        concrete, f"{concrete} holds {', '.join(map(repr, stray))}, which {selector}={selected} does not "
+                        concrete, f"{concrete} holds {', '.join(map(repr, stray))}, which {slot_key(selector)}={selected} does not "
                         "offer" + (f"; did you mean {', '.join(map(repr, near))}?" if near else ".")
                         + f" Its menu: {', '.join(menu)}.",
                         {"menu_when": {selector: {selected: list(menu)}}},
