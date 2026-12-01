@@ -1,7 +1,6 @@
 # Learning openCARP: the evidence log
 
-**Method:** [`method.md`](method.md). **Design it feeds:**
-`docs/superpowers/specs/2026-09-25-solver-conformance-and-opencarp-design.md` §7, §9.
+**Method:** [`method.md`](method.md).
 **Machine:** macOS arm64, the owner's workstation. **Started:** 2026-09-25.
 
 Every entry records the command and what it printed (abridged). Secrets that
@@ -156,8 +155,7 @@ session scratchpad, never in the native tree.
 - **G5:** `run.py`'s example flow passes `-dt`, `-tend` and `-mass_lumping` on
   the command line. They are ordinary `.par` parameters, so omniD writes them
   into the staged `nversion.par`, keeping one source of values: the case.
-- **G8, the benchmarker's step-2 proof (2026-09-26, spec `2026-09-26-results-as-quantities-design.md`
-  Task 6):** `test_an_agent_compares_dx_500_with_dx_250_at_the_paper_points`
+- **G8, the benchmarker's step-2 proof (2026-09-26):** `test_an_agent_compares_dx_500_with_dx_250_at_the_paper_points`
   runs `niedererNVersion` at dx 500 and dx 250 (dt 50 µs, tend 150 ms) through
   `sweep-run`, reads all nine of `benchmarks/niederer2011.json`'s resolved
   points (P1-P9) through the LAT reader (artifact `record.solve.2`, format

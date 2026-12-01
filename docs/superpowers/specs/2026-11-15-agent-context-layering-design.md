@@ -12,7 +12,7 @@ printed; tokens ≈ bytes/4):
 | stack, record | `describe --entry` | composition |
 |---|---|---|
 | cardiacFOAM `singleCell` | 317 KB (~80k tokens) | `record_surface.keys` 193 KB: all 212 keys, 184 of them electroProperties; `capability_manifest` 35 KB, of which `utility_manifests` 30 KB (identical to plain `describe`); guidance 10 KB; case README 7 KB |
-| cardiacSubstrateFOAM `idealizedHeart` | 144 KB (~36k tokens) | `keys` 95 KB: the same 85 keys for all three records, 32 of them (22 KB) in dictionaries this case does not hold; `capability_manifest` 24 KB, of which `utility_manifests` 17 KB |
+| cond2cardiacFOAM `idealizedHeart` | 144 KB (~36k tokens) | `keys` 95 KB: the same 85 keys for all three records, 32 of them (22 KB) in dictionaries this case does not hold; `capability_manifest` 24 KB, of which `utility_manifests` 17 KB |
 | either stack, `plan --strict` | ~77 KB | `capability_manifest` again (19–35 KB); `workflow_dag`, `workflow_state`, `launch`, `expected_artifacts`, `plugin` printed at the top level and again inside `run_document`; `plugin_identity` three times |
 
 Three causes:
@@ -20,7 +20,7 @@ Three causes:
 - **No filter by case.** `describe` narrows keys only by cardiacFOAM's
   `myocardiumSolver` (`RECORD_SELECTORS`, through
   `record_key_validation.narrow_to_selectors` and `case_rules.applicable_given`),
-  which drops 19 of 212. cardiacSubstrateFOAM declares no selector and lists every
+  which drops 19 of 212. cond2cardiacFOAM declares no selector and lists every
   document's keys, including those of dictionaries its case does not hold.
 - **Every key at full weight.** A key entry carries `description`,
   `menu_attributes`, `source_refs`, `notes` and the relations, whether or not
@@ -52,7 +52,7 @@ deterministic. The agent's job is to reason from its task to a precise request.
   commands do not repeat it.
 - `plan` prints its verdict and a pointer to `run_document.json`, not a second
   copy of the run document.
-- cardiacFOAM and cardiacSubstrateFOAM get the case filter the same way, from
+- cardiacFOAM and cond2cardiacFOAM get the case filter the same way, from
   the OpenFOAM layer (CLAUDE.md "One reality").
 - A runner is pointed at the `AGENT_GUIDE.md` sections each step needs, and is
   told that a native repository's C++ is read by `omnidriver scan`, not by the agent.
@@ -75,7 +75,7 @@ from 212 keys at 193 KB to 66 active keys at about 12 KB in light form, and the 
   sectioning them waits for the measurement.
 - openCARP and TorchCor get the light form and the deduplication through core.
   No case filter is written for them; they declare none.
-- `catalog` stays the full-detail tier. Its only change is cardiacSubstrateFOAM
+- `catalog` stays the full-detail tier. Its only change is cond2cardiacFOAM
   dropping documents the case does not hold (§1).
 
 ## Anti-goals
@@ -171,7 +171,7 @@ The work has failed, even if every test is green, if:
   (my call, for "one reality"):
   - `get_record_key_catalog`, and so `catalog --entry`, lists only the
     documents the case holds, as cardiacFOAM already does.
-  - cardiacSubstrateFOAM changes to match. Its `catalog --entry
+  - cond2cardiacFOAM changes to match. Its `catalog --entry
     idealizedHeart` stops listing `generatePurkinjeTreeDict` and
     `setPurkinjeMorphometryDict`, which belong to other records' workflows.
   - This is the only change to `catalog` output.
@@ -202,7 +202,7 @@ The key accounting invariant: active + reachable + ruled out = the stack's
 - **Plugins:**
   - cardiacFOAM supplies `RECORD_SELECTORS` and its virtual-presence context
     builder.
-  - cardiacSubstrateFOAM supplies none. It gets the "documents the case holds"
+  - cond2cardiacFOAM supplies none. It gets the "documents the case holds"
     rule from the layer, and drops its own listing of absent documents.
 
 ### 3. Deduplication
@@ -278,7 +278,7 @@ These are pytest guards, each failing on the break it names:
 
 ### Byte measurement (2026-11-16)
 
-Method: bytes are `wc -c` of each command's redirected stdout (decimal KB below). Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cardiacSubstrateFOAM plans came back `blocked` before and after because no OpenFOAM environment was supplied; the `plan --strict` column for that stack is the printed JSON of a blocked plan, not of a ready one, so its -54% must not be read as a ready plan's output. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
+Method: bytes are `wc -c` of each command's redirected stdout (decimal KB below). Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cond2cardiacFOAM plans came back `blocked` before and after because no OpenFOAM environment was supplied; the `plan --strict` column for that stack is the printed JSON of a blocked plan, not of a ready one, so its -54% must not be read as a ready plan's output. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
 
 The `describe --entry` after numbers were re-taken after the final-review fixes (block groups keep their outside conditions, the `system/`, `physicsProperties` and `prePacingProperties` keys carry the case's value); the `catalog --entry` and `plan --strict` columns are from the first measurement, as those fixes do not change what they print.
 
@@ -306,7 +306,7 @@ The `describe --entry` after numbers were re-taken after the final-review fixes 
 
 Plain `describe`: 42,273 → 54,068 (+28%).
 
-**cardiacSubstrateFOAM**
+**cond2cardiacFOAM**
 
 | record | `describe --entry` | `catalog --entry` | `plan --strict` |
 |---|---|---|---|
@@ -318,8 +318,8 @@ Plain `describe`: 42,273 → 54,068 (+28%).
 Plain `describe`: 22,190 → 29,451 (+33%).
 
 - **Target not met.** `describe --entry singleCell` prints 43,083 bytes against the 40,000-byte target (316,756 before, -86%). It is 3,083 bytes over. By top-level field, `record_surface` carries nearly all of it: `keys` (61 active keys, about 15.8 KB as printed, now with the `controlDict`, `fvSchemes` and `physicsProperties` values), `guidance` (10.5 KB), `case_documentation` (6.7 KB), `reachable` (14 groups, 5.0 KB), `axes` (261 B) and `ruled_out` (19 keys, 188 B). `record_preview` and `entry` are 414 B together. The remaining ~4 KB is JSON structure and indentation (nesting adds whitespace at each level). Guidance and the case README, left whole by the non-goals, are 17 KB of the 42 KB.
-- **Plain `describe` grew** (cardiacFOAM 42,273 → 54,068; cardiacSubstrateFOAM 22,190 → 29,451) by construction: plain `describe` now holds the stack-level content once, `capability_manifest` (35,158 B compact: `utility_manifests` 30,002, `plugin_identity` 2,900, `allowed_commands` 1,996, `samplable_fields` 172) and `plugin_catalogs` (2,574 B compact), which the record-level commands no longer repeat; the before output held only `utility_manifests`.
-- **`catalog --entry` is unchanged for cardiacFOAM** (it is the full-detail tier, +17 bytes) and shrinks for cardiacSubstrateFOAM only by the documents its case does not hold (-12% in total, from -28% for `idealizedHeart` to -1% for `idealizedHeartPigTransmural`, whose case holds nearly every document).
+- **Plain `describe` grew** (cardiacFOAM 42,273 → 54,068; cond2cardiacFOAM 22,190 → 29,451) by construction: plain `describe` now holds the stack-level content once, `capability_manifest` (35,158 B compact: `utility_manifests` 30,002, `plugin_identity` 2,900, `allowed_commands` 1,996, `samplable_fields` 172) and `plugin_catalogs` (2,574 B compact), which the record-level commands no longer repeat; the before output held only `utility_manifests`.
+- **`catalog --entry` is unchanged for cardiacFOAM** (it is the full-detail tier, +17 bytes) and shrinks for cond2cardiacFOAM only by the documents its case does not hold (-12% in total, from -28% for `idealizedHeart` to -1% for `idealizedHeartPigTransmural`, whose case holds nearly every document).
 - **Active-key counts for cardiacFOAM `singleCell`, after:** 61 active keys, 14 reachable groups, 19 keys ruled out (the spec estimated 66 active).
 
 ### What the first baseline showed (2026-11-16, Sonnet, 3 trials, omniD `f1e3c537`)

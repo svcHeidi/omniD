@@ -27,8 +27,7 @@ inputs or outputs are visible.
 
 ## Adding a New cardiacFoam Tutorial
 
-Every cardiacFoam tutorial is a **tutorial record**
-(`docs/superpowers/specs/2026-09-24-tutorials-are-pointers-design.md`), a
+Every cardiacFoam tutorial is a **tutorial record**, a
 thin declarative pointer at a native case plus its studies, not Python that
 builds cases. Electromechanics has no tutorial record yet (see the electromechanics note in `AGENT_GUIDE.md`).
 
@@ -56,7 +55,7 @@ solvers do not need to read this section.
 
 A plugin is a stack of providers: a Python class implementing `SolverPlugin`
 (`omnidriver/core/plugin_interface.py`), layered on any environment it
-`requires:` in its profile (cardiacFOAM and cardiacSubstrateFOAM on the OpenFOAM layer;
+`requires:` in its profile (cardiacFOAM and cond2cardiacFOAM on the OpenFOAM layer;
 openCARP stands alone).
 
 **Only the identity is required:** `plugin_name`, `plugin_id` (reverse-DNS,

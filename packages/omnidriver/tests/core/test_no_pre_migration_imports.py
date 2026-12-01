@@ -44,7 +44,7 @@ def test_the_scan_root_resolves() -> None:
         "omnidriver",
         "omnidriver-agents",
         "omnidriver-cardiacfoam",
-        "omnidriver-cardiacsubstrate",
+        "omnidriver-cond2cardiac",
         "omnidriver-opencarp",
         "omnidriver-openfoam",
         "omnidriver-torchcor",
