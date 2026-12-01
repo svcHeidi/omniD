@@ -107,7 +107,7 @@ git worktree add ../omnidriver-context -b feat/agent-context-layering main
 cd ../omnidriver-context
 uv venv --python 3.11 /tmp/odctx && VIRTUAL_ENV=/tmp/odctx uv pip install -q \
   -e "packages/omnidriver[post]" -e packages/omnidriver-openfoam -e packages/omnidriver-cardiacfoam \
-  -e packages/omnidriver-cardiacsubstrate -e packages/omnidriver-opencarp -e packages/omnidriver-torchcor \
+  -e packages/omnidriver-cond2cardiac -e packages/omnidriver-opencarp -e packages/omnidriver-torchcor \
   -e packages/omnidriver-agents -e "packages/omnidriver-verifier[symbolic]" pytest
 /tmp/odctx/bin/python -m pytest packages/ -q -m "not slow"
 ```
@@ -156,7 +156,7 @@ Expected: 0 failed.
 - Modify:
   - `packages/omnidriver-cardiacfoam/src/omnidriver/cardiacfoam/cardiacfoam_plugin.py`
     and its `record_key_validation.py`
-  - `packages/omnidriver-cardiacsubstrate/src/omnidriver/cardiacsubstrate/plugin.py`
+  - `packages/omnidriver-cond2cardiac/src/omnidriver/cond2cardiac/plugin.py`
     and its `record_key_validation.py`
   - In each, `applicable_record_keys` becomes `partition_record_keys`.
 - Test:
@@ -239,7 +239,7 @@ class KeyPartition:
   - cardiacFOAM's `partition_record_keys` calls `partition_by_case(...,
     document=ELECTRO_DOCUMENT, entries=_ELECTRO_ENTRIES_BY_PATH,
     selectors=("myocardiumSolver",))`. The `RECORD_SELECTORS` dict goes.
-  - cardiacSubstrateFOAM returns its partition unchanged. It declares no
+  - cond2cardiacFOAM returns its partition unchanged. It declares no
     selector, so it implements nothing yet; delete its method.
   - Port the two cardiacFOAM tests. The kept/gone assertions now read
     `partition.active` and `partition.ruled_out`.
@@ -264,7 +264,7 @@ class KeyPartition:
   `packages/omnidriver-cardiacfoam/src/omnidriver/cardiacfoam/record_key_validation.py`
   (`partition_record_keys` passes the context)
 - Modify:
-  `packages/omnidriver-cardiacsubstrate/src/omnidriver/cardiacsubstrate/record_key_validation.py`.
+  `packages/omnidriver-cond2cardiac/src/omnidriver/cond2cardiac/record_key_validation.py`.
   `record_key_catalog(case_root)` lists only the documents the case holds.
 - Test:
   - `packages/omnidriver-openfoam/tests/test_partition_by_case.py`: create.
@@ -272,7 +272,7 @@ class KeyPartition:
   - `packages/omnidriver-cardiacfoam/tests/test_record_key_catalog.py`:
     tests on the real `singleCell` and `restitutionCurves_s1s2Protocol`
     fixtures.
-  - `packages/omnidriver-cardiacsubstrate/tests/test_record_key_validation.py`.
+  - `packages/omnidriver-cond2cardiac/tests/test_record_key_validation.py`.
     `test_the_catalogue_lists_every_key_the_validator_accepts` now writes
     every document into `tmp_path` first.
 
@@ -356,16 +356,16 @@ def judge_entry(entry: Any, context: Mapping[str, Any]) -> EntryJudgement: ...
       entry's unmet predicates include `myocardiumSolver`.
     - `test_every_catalogued_key_is_in_exactly_one_tier` and
       `test_the_partition_is_deterministic`, as in Task 2, on this real case.
-  - **cardiacSubstrateFOAM, on a `tmp_path` case holding
+  - **cond2cardiacFOAM, on a `tmp_path` case holding
     `system/setCardiacConductivityDict` and `system/controlDict`:**
     `test_the_catalogue_lists_only_the_documents_the_case_holds`. It asserts
     that no listed key's document is `system/generatePurkinjeTreeDict`.
 - [ ] **Step 5:** Run them. Expected: FAIL.
-- [ ] **Step 6: Implement the cardiacFOAM and cardiacSubstrateFOAM parts** in
+- [ ] **Step 6: Implement the cardiacFOAM and cond2cardiacFOAM parts** in
   the Interfaces block.
   - cardiacFOAM's `partition_record_keys` reads `electro_rule_context(case_root)`
     and passes `context` and `virtual_sources=VIRTUAL_KEY_SOURCES`.
-  - cardiacSubstrateFOAM implements `partition_record_keys` again. For each
+  - cond2cardiacFOAM implements `partition_record_keys` again. For each
     document in `_ENTRIES_BY_DOCUMENT` that the case holds, it calls
     `partition_by_case(..., context=case_rules.read_leaves(path))`, so its
     six keys with `applicable_when` are judged the same way ("one reality").
@@ -463,7 +463,7 @@ def judge_entry(entry: Any, context: Mapping[str, Any]) -> EntryJudgement: ...
 - [ ] **Step 2: Measure bytes, as the spec's problem table did.**
   - Measure `describe`, `describe --entry`, `catalog --entry` and `plan
     --strict` for every record of cardiacFOAM (`~/cardiacFoam-main-be9f4e10`)
-    and of cardiacSubstrateFOAM (`~/cardiacSubstrateFOAM`).
+    and of cond2cardiacFOAM (`~/cardiacSubstrateFOAM`).
   - Record the before and after numbers in the spec. Before is the venv
     `~/omnid-agent-trials/venv-before`; after is the worktree's venv.
   - Expected: `describe --entry singleCell` is under 40 KB.

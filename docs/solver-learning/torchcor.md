@@ -1,7 +1,6 @@
 # Learning TorchCor: the evidence log
 
-**Method:** [`method.md`](method.md). **Design it feeds:**
-`docs/superpowers/specs/2026-10-09-torchcor-plugin-design.md`.
+**Method:** [`method.md`](method.md).
 **Machine:** Apple M4 Pro, 24 GB, macOS, no CUDA. **Started:** 2026-10-09.
 
 TorchCor is a Python API on PyTorch, not a binary. "The solver" below is the

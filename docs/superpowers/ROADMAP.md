@@ -7,11 +7,11 @@ owner's decisions sit with the work they settle.
 
 | repository | remote | notes |
 |---|---|---|
-| omniD (`svcHeidi/omniD`) | `main` = `origin/main` | The only long-lived branch. It follows cardiacFOAM `main` through PR #77 (records at the tutorials grouped by equation, Niederer under `tutorials/benchmarks/`; `catalog --uncatalogued` and `--unread` report nothing, and every record plans strict) and cardiacSubstrateFOAM `main`. The follow-up to cardiacFOAM's open PR #62 (lead-field ECG, the root `torso`/`torsoCoupling`/`ecgDomains` layout) waits on its own branch until #62 merges. Local-only and ignored: `.venv`, caches, `.claude/`, `.superpowers/` (agent reports) |
+| omniD (`svcHeidi/omniD`) | `main` = `origin/main` | The only long-lived branch. It follows cardiacFOAM `main` through PR #77 (records at the tutorials grouped by equation, Niederer under `tutorials/benchmarks/`; `catalog --uncatalogued` and `--unread` report nothing, and every record plans strict) and cond2cardiacFOAM `main`. The follow-up to cardiacFOAM's open PR #62 (lead-field ECG, the root `torso`/`torsoCoupling`/`ecgDomains` layout) waits on its own branch until #62 merges. Local-only and ignored: `.venv`, caches, `.claude/`, `.superpowers/` (agent reports) |
 | cardiacFOAM (`solids4foam/cardiacFoam`) | `main` | PRs #59, #63–#67 and #69–#77 are merged (#65 adds the strict key check; #66 the ionic and active-tension templates and `pvjDelay`; #67 the PVJ continuum reference and the `cosine` kernel; #69 the radial eikonal verifier and the coupler's `seedProfile`; #77 groups `tutorials/manufacturedSolutions/` by equation and moves Niederer to `tutorials/benchmarks/`). PR #62 (lead-field ECG) is open and conflicts with `main`; `feat/follow62-lead-field` needs a rebase onto the #77 paths when it lands. v0.1 is not tagged yet; omniD relates to cardiacFOAM by version and PR, never by commit |
-| cardiacSubstrateFOAM (`svcHeidi/cardiacSubstrateFOAM`) | `main` | Carries the repository layout omniD follows (`applications/utilities/`, `applications/scripts/`, `tutorials/idealizedHeart/`), the `csub` utility names and PRs #2 to #7, which omniD follows; #6 adds an OpenFOAM build and regression CI on every pull request. PR #8 (a HeartViz README section) is closed unmerged on the owner's decision; PR #9 (docs only) added an outputs table to `docs/architecture.md`, naming the tool that writes each field, face set, seed and tree. The owner's checkout matches `origin/main` |
+| cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main` | Carries the repository layout omniD follows (`applications/utilities/`, `applications/scripts/`, `tutorials/idealizedHeart/`), the `c2c` utility names and PRs #2 to #7, which omniD follows; #6 adds an OpenFOAM build and regression CI on every pull request. PR #8 (a HeartViz README section) is closed unmerged on the owner's decision; PR #9 (docs only) added an outputs table to `docs/architecture.md`, naming the tool that writes each field, face set, seed and tree. The owner's checkout matches `origin/main` |
 
-Pass 2 (`plans/2026-10-01-pass2-convergence.md`) is complete.
+Pass 2 is complete.
 
 ## 2. What omnidriver is now
 
@@ -22,7 +22,7 @@ Pass 2 (`plans/2026-10-01-pass2-convergence.md`) is complete.
   tutorials, C++ source and scripts. omnidriver reads it from `--repo`, or
   from the repository of a supplied cases root. It never searches for one, and
   a cases root or a scratch root has no default.
-- **Four solvers of three shapes.** cardiacFOAM and cardiacSubstrateFOAM (OpenFOAM,
+- **Four solvers of three shapes.** cardiacFOAM and cond2cardiacFOAM (OpenFOAM,
   finite volume, sharing the OpenFOAM layer), openCARP (a binary with `.par`
   files, finite elements) and TorchCor (a PyTorch API with no input file, a
   runner in its own venv, no MPI). cardiacFOAM, openCARP and TorchCor run the
@@ -164,7 +164,7 @@ recorded from with the supplied repository by digest (`stale_build`), and a
 run that fails on a key the scanned source never reads says the binary was
 built from other source.
 
-## 4. cardiacSubstrateFOAM: exactly where it stands
+## 4. cond2cardiacFOAM: exactly where it stands
 
 - **Records:** three, `idealizedHeart`, `idealizedHeartEndocardial` and
   `idealizedHeartPigTransmural`, on the `idealizedHeart` variants `humanSlab`,
@@ -176,7 +176,7 @@ built from other source.
   `main`: with a `sheetField` the output is unchanged; without one it writes
   `dt·I + (df − dt)·f⊗f`, checked at every cell of the idealized heart
   (`tutorials/idealizedHeart/humanSlab/regression/fibreOnlyConductivityTest.sh`).
-- **Results are not in the repository.** cardiacSubstrateFOAM holds the methods; the
+- **Results are not in the repository.** cond2cardiacFOAM holds the methods; the
   validation results on local anatomies are in the owner's git-ignored
   `local/`, beside the git-ignored `cases/` and
   `tutorials/idealizedBivEllipsoid/`.
@@ -213,11 +213,11 @@ built from other source.
    - *Units across solvers.* Each axis states the unit of its value in its own
      solver's unit; whether sweeps should be stated in SI across solvers is
      open. It includes the electrode seam: cardiacFOAM reads electrode
-     positions in metres, and cardiacSubstrateFOAM's
+     positions in metres, and cond2cardiacFOAM's
      `applications/scripts/electrode_positions.py` takes a caller-declared unit
      and converts nothing, so a millimetre case gives a pseudo-ECG a factor of
      1000 off.
-   - *Bounds and menus the catalogue lacks.* cardiacSubstrateFOAM's range bounds depend
+   - *Bounds and menus the catalogue lacks.* cond2cardiacFOAM's range bounds depend
      on the mesh; openCARP's ionic-model menu could come from
      `bench --list-imps`.
    - *`compare`.* `--scaffold` to write a request, non-sweep runs, and
@@ -293,8 +293,7 @@ built from other source.
      sphere;
    - the half-open stimulus window;
    - an iterated bidirectional coupling (both sides implicit, the same
-     current), deferred by the owner: the design and its cost are in
-     `docs/superpowers/reports/pvj-outer-loop-assessment.md`;
+     current), deferred by the owner;
    - on the bath-bidomain branch only: its reaction/diffusion split skips the
      SBDF2 `VmRate` and `Iion` refresh that `advance()` does.
 4a. **Verifier findings, owner's calls** (`cardiacfoam.md` AB, `opencarp.md`
@@ -356,8 +355,7 @@ built from other source.
    - Open: dx 0.1 on all three; TorchCor on a GPU (no CUDA here); TorchCor's
      F2-F4, F6-F8 (`torchcor.md`; F6, whether `et = 0.2` upstream is a typo,
      is for its author).
-7. **The agent harness's first experiment** (`packages/omnidriver-agents`,
-   plan `plans/2026-10-09-agent-harness.md` Task 9). It needs a one-time login
+7. **The agent harness's first experiment** (`packages/omnidriver-agents`). It needs a one-time login
    in a clean home (`HOME=<agent home> claude`, then `/login`), then the
    isolation probe, then the openCARP N-version task: Opus, Sonnet and Haiku,
    `omnid` against `bare`, three trials each. The runner role is the query
@@ -387,8 +385,7 @@ built from other source.
    1.16e-3 and never reaches 1e-6. A run with the stimulus at 5 ms took 786 s
    instead of 42 s; the results were unaffected.
 9. **Later:**
-   - one run using cardiacSubstrateFOAM and cardiacFOAM steps
-     (`specs/2026-09-18-cross-adapter-workflow-design.md`);
+   - one run using cond2cardiacFOAM and cardiacFOAM steps;
    - region-aware key validation;
    - the licence. There is no `LICENSE`, and `CITATION.cff` states none;
    - held as notes:
@@ -435,10 +432,10 @@ built from other source.
 6. **Native, not edited by omniD:** #59's `dryrun` authorship; the
    eikonal-domain warning of unconstrained regions; eight silent selectors;
    cardiacFOAM's `source = "."`; the eikonalECG `electrodes` default;
-   cardiacSubstrateFOAM's conventions (RunFunctions, `lib.sh`); the electroHeart
-   Purkinje provenance; the `solids4foam` fork branch; deleting cardiacSubstrateFOAM's
+   cond2cardiacFOAM's conventions (RunFunctions, `lib.sh`); the electroHeart
+   Purkinje provenance; the `solids4foam` fork branch; deleting cond2cardiacFOAM's
    native `refine1Dgraph` manifest now that omniD's has landed
-   (`csub1DgraphToFoam` and `csubVtkUnstructuredToFoam` keep theirs, since
+   (`c2c1DgraphToFoam` and `c2cVtkUnstructuredToFoam` keep theirs, since
    omniD declares neither).
 7. **The guidance the OpenFOAM layer serves.** The layer implements no
    `get_agent_guidance`, so the paragraph on its `controlDict` and `fvSchemes`

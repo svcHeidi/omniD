@@ -22,7 +22,7 @@ _PACKAGES = (
     "omnidriver",
     "omnidriver-openfoam",
     "omnidriver-cardiacfoam",
-    "omnidriver-cardiacsubstrate",
+    "omnidriver-cond2cardiac",
     "omnidriver-opencarp",
     "omnidriver-torchcor",
 )
@@ -110,11 +110,11 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
 
         assert files("omnidriver.opencarp").joinpath("opencarp_parameters.json").is_file()
 
-        assert "cardiacsubstrate" in discover_plugins()
+        assert "cond2cardiac" in discover_plugins()
         # Same migration as the cardiacFoam assertion above.
-        assert load_plugin_context("cardiacsubstrate").identity.to_json()["providers"][-1]["id"] == "org.omnidriver.cardiacsubstrate"
-        assert load_plugin_context("cardiacsubstrate").stack.call("get_case_runtime_conventions").generated_directory_names
-        assert "blockMesh" in load_plugin_context("cardiacsubstrate").stack.call("get_environment_commands")
+        assert load_plugin_context("cond2cardiac").identity.to_json()["providers"][-1]["id"] == "org.omnidriver.cond2cardiac"
+        assert load_plugin_context("cond2cardiac").stack.call("get_case_runtime_conventions").generated_directory_names
+        assert "blockMesh" in load_plugin_context("cond2cardiac").stack.call("get_environment_commands")
 
         # Core has no path-name default. In a neutral staging call, these are
         # authored inputs, even though the OpenFOAM adapter declares one of
@@ -163,14 +163,14 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
         == "org.cardiacfoam"
     )
 
-    cardiacsubstrate_describe = _run(
+    cond2cardiac_describe = _run(
         [
             str(python),
             "-m",
             "omnidriver",
             "describe",
             "--plugin",
-            "cardiacsubstrate",
+            "cond2cardiac",
             "--entry",
             "idealizedHeart",
             "--cases-root",
@@ -179,16 +179,16 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
         cwd=probe_root,
         env=clean_environment,
     )
-    cardiacsubstrate_payload = json.loads(cardiacsubstrate_describe)
-    assert cardiacsubstrate_payload["entry"]["entry_name"] == "idealizedHeart"
-    cardiacsubstrate_stack = json.loads(
+    cond2cardiac_payload = json.loads(cond2cardiac_describe)
+    assert cond2cardiac_payload["entry"]["entry_name"] == "idealizedHeart"
+    cond2cardiac_stack = json.loads(
         _run(
-            [str(python), "-m", "omnidriver", "describe", "--plugin", "cardiacsubstrate"],
+            [str(python), "-m", "omnidriver", "describe", "--plugin", "cond2cardiac"],
             cwd=probe_root,
             env=clean_environment,
         )
     )
     assert (
-        cardiacsubstrate_stack["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
-        == "org.omnidriver.cardiacsubstrate"
+        cond2cardiac_stack["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
+        == "org.omnidriver.cond2cardiac"
     )
