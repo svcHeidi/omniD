@@ -463,7 +463,7 @@ def judge_entry(entry: Any, context: Mapping[str, Any]) -> EntryJudgement: ...
 - [ ] **Step 2: Measure bytes, as the spec's problem table did.**
   - Measure `describe`, `describe --entry`, `catalog --entry` and `plan
     --strict` for every record of cardiacFOAM (`~/cardiacFoam-main-be9f4e10`)
-    and of cond2cardiacFOAM (`~/cardiacSubstrateFOAM`).
+    and of cond2cardiacFOAM (`~/cond2cardiacFOAM`).
   - Record the before and after numbers in the spec. Before is the venv
     `~/omnid-agent-trials/venv-before`; after is the worktree's venv.
   - Expected: `describe --entry singleCell` is under 40 KB.
