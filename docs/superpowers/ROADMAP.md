@@ -7,8 +7,8 @@ owner's decisions sit with the work they settle.
 
 | repository | remote | notes |
 |---|---|---|
-| omniD (`svcHeidi/omniD`) | `main` = `origin/main` | The only long-lived branch. It follows cardiacFOAM `main` through PR #77 (records at the tutorials grouped by equation, Niederer under `tutorials/benchmarks/`; `catalog --uncatalogued` and `--unread` report nothing, and every record plans strict) and cond2cardiacFOAM `main`. The follow-up to cardiacFOAM's open PR #62 (lead-field ECG, the root `torso`/`torsoCoupling`/`ecgDomains` layout) waits on its own branch until #62 merges. Local-only and ignored: `.venv`, caches, `.claude/`, `.superpowers/` (agent reports) |
-| cardiacFOAM (`solids4foam/cardiacFoam`) | `main` | PRs #59, #63–#67 and #69–#77 are merged (#65 adds the strict key check; #66 the ionic and active-tension templates and `pvjDelay`; #67 the PVJ continuum reference and the `cosine` kernel; #69 the radial eikonal verifier and the coupler's `seedProfile`; #77 groups `tutorials/manufacturedSolutions/` by equation and moves Niederer to `tutorials/benchmarks/`). PR #62 (lead-field ECG) is open and conflicts with `main`; `feat/follow62-lead-field` needs a rebase onto the #77 paths when it lands. v0.1 is not tagged yet; omniD relates to cardiacFOAM by version and PR, never by commit |
+| omniD (`svcHeidi/omniD`) | `main` = `origin/main` | The only long-lived branch. It follows cardiacFOAM `main` through PR #77 (records at the tutorials grouped by equation, Niederer under `tutorials/benchmarks/`; `catalog --uncatalogued` and `--unread` report nothing, and every record plans strict, except `niederer2011` since cardiacFOAM PR #88 split Niederer into three sibling tutorials: see `plans/2026-12-02-cardiacfoam-tutorial-alignment.md`) and cond2cardiacFOAM `main`. The follow-up to cardiacFOAM's open PR #62 (lead-field ECG, the root `torso`/`torsoCoupling`/`ecgDomains` layout) waits on its own branch until #62 merges. Local-only and ignored: `.venv`, caches, `.claude/`, `.superpowers/` (agent reports) |
+| cardiacFOAM (`solids4foam/cardiacFoam`) | `main` | PRs #59, #63–#67 and #69–#77 are merged (#65 adds the strict key check; #66 the ionic and active-tension templates and `pvjDelay`; #67 the PVJ continuum reference and the `cosine` kernel; #69 the radial eikonal verifier and the coupler's `seedProfile`; #77 groups `tutorials/manufacturedSolutions/` by equation and moves Niederer to `tutorials/benchmarks/`). PR #62 (lead-field ECG) is open and conflicts with `main`; `feat/follow62-lead-field` needs a rebase onto the #77 paths when it lands. v0.1 is not tagged yet; omniD relates to cardiacFOAM by version and PR, never by commit. PR #88 splits `tutorials/benchmarks/NiedererEtAl2011verification/` into `monodomain/`, `bidomain/` and `eikonal/`; omniD does not follow it yet |
 | cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main` | Carries the repository layout omniD follows (`applications/utilities/`, `applications/scripts/`, `tutorials/idealizedHeart/`), the `c2c` utility names and PRs #2 to #7, which omniD follows; #6 adds an OpenFOAM build and regression CI on every pull request. PR #8 (a HeartViz README section) is closed unmerged on the owner's decision; PR #9 (docs only) added an outputs table to `docs/architecture.md`, naming the tool that writes each field, face set, seed and tree. The owner's checkout matches `origin/main` |
 
 Pass 2 is complete.
@@ -441,3 +441,12 @@ built from other source.
    `get_agent_guidance`, so the paragraph on its `controlDict` and `fvSchemes`
    catalogue is repeated, word for word, in both cardiac `guidance.md` files.
    Implementing the member in the layer would state it once.
+8. **cardiacFOAM PR #88 and the record gaps.** The `niederer2011` record names a
+   path that no longer holds a case, so its plan fails; the fix is one path plus
+   the passages and tests that repeat it. Three sweep entries cardiacFOAM
+   names have no record (`niederer2011Bidomain`, `manufacturedLeadFieldECG`,
+   `manufacturedLeadFieldECGShell`), and 19 tutorials have none. The break, the
+   gaps and four decisions (the bidomain record, an eikonal record, which
+   tutorials deserve a record, a guard check) are in
+   `plans/2026-12-02-cardiacfoam-tutorial-alignment.md`. Not started; to be
+   discussed with the owner first.
