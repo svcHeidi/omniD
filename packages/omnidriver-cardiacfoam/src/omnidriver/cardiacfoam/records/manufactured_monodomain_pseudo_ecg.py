@@ -7,7 +7,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omnidriver.core.tutorial_records import AxisContract, AxisPatch, AxisResult, TutorialRecord, TutorialRecordError
+from omnidriver.core.tutorial_records import (
+    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
+)
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
 from .manufactured_solution_axes import (
@@ -95,9 +97,28 @@ AXES = (
 #: from the resolved case rather than the step.
 _SOLVE_OUTPUTS = (WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat")
 
+
+def _electro(key: str) -> str:
+    return f"{ELECTRO_PROPERTIES}:{key}"
+
+
+#: The tissue verifier is either field's, since the ``field`` axis switches it; the dimension is no part of the
+#: signature, since the ``dimension`` axis switches it.
+SIGNATURE = CaseSignature(
+    selections={
+        _electro("myocardiumSolver"): "monodomainSolver",
+        _electro("monodomainSolverCoeffs.ionicModel"): "monodomainFDAManufactured",
+        _electro("monodomainSolverCoeffs.verificationModel.type"): tuple(verifier for _, verifier, _ in _FIELDS.values()),
+        _electro("ecgDomains.ECG.ecgSolver"): "pseudoECG",
+        _electro("ecgDomains.ECG.verificationModel.type"): "manufacturedPseudoECGVerifier",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="manufacturedMonodomainPseudoECG",
     native_case_relpath="manufacturedSolutions/monodomain/cube",
+    signature=SIGNATURE,
     axes=AXES,
     derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN),),
     workflow_steps=(

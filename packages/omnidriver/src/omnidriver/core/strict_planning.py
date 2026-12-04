@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from .plugin_interface import DriverContext
 
 
+from .case_signature import case_resolution_note, resolve_record_case
 from .environment_connection import load_environment
 from .runtime.artifacts import predict_data_artifacts
 from .runtime.execution_context import resolve_execution_context
@@ -250,6 +251,7 @@ def strict_plan(
             "root to discover); supply --cases-root or OMNIDRIVER_CASES_ROOT"
         )
     cases_root = Path(cases_root_value)
+    record, case_resolution = resolve_record_case(record, cases_root, driver_context=driver_context)
     study_by_source = {
         "base": {key: value for key, value in incoming_overrides.items() if key != "cases_root"},
         "sweep": {},
@@ -273,6 +275,7 @@ def strict_plan(
             study_by_source=study_by_source,
             driver_context=driver_context,
             inputs=inputs,
+            case_resolution=case_resolution,
         )
     except PermissionError as exc:
         raise TutorialRecordError(
@@ -387,9 +390,10 @@ def _strict_plan_for_spec(
         command_diagnostics=command_diagnostics,
         environment_diagnostics=env_diagnostics,
     )
+    case_resolution = (spec.metadata or {}).get("case_resolution")
     study_notes = tuple(
         StrictDiagnostic(**note) for note in (spec.metadata or {}).get("study_notes", ())
-    )
+    ) + (case_resolution_note(case_resolution) if case_resolution else ())
     plan_diagnostics = (
         workflow_diagnostics
         + command_diagnostics
@@ -419,6 +423,7 @@ def _strict_plan_for_spec(
         resolved_entry={
             "entry_name": spec.metadata.get("entry_name", entry),
             "entry_path": spec.metadata.get("entry_path"),
+            **({"case_resolution": case_resolution} if case_resolution else {}),
         },
         readiness_score=readiness_score,
         simulation_audit=simulation_audit,

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
+from .case_signature import resolve_record_case
 from .repository import source_prefix
 from .runtime.record_surface import ANY_KEY, key_pattern, lists_key, record_key_partition
 from .tutorial_records import TutorialRecordError, lookup_record
@@ -157,7 +158,9 @@ def catalog_query(
     """``omnidriver catalog --entry``: the record's catalogue entries, narrowed by ``document``/``key``, or by
     ``group`` to one reachable group's keys (``describe`` names each group). An unknown ``group`` is refused
     (``TutorialRecordError``) with the record's group names."""
-    record = lookup_record(entry, driver_context=driver_context)
+    record, _resolution = resolve_record_case(
+        lookup_record(entry, driver_context=driver_context), Path(cases_root), driver_context=driver_context,
+    )
     native_case_root = Path(cases_root) / record.native_case_relpath
     cxx = cxx_evidence(driver_context, os.environ)
     values = (cxx or {}).get("selector_values", {})

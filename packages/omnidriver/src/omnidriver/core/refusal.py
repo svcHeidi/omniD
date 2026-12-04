@@ -15,6 +15,10 @@ from typing import Any, Sequence
 CODES: dict[str, str] = {
     "usage": "a command-line flag or argument is wrong or missing",
     "unknown_record": "no record of the stack has the --entry name",
+    "record_case_differs": "the case at a record's hinted path declares other physics than the record's signature",
+    "record_case_not_found": "no case under the cases root matches the record's signature",
+    "record_case_ambiguous": "several cases under the cases root match the record's signature",
+    "record_case_unreadable": "the record declares a case signature and the stack has no reader or comparator for its files",
     "unknown_key": "a study key the solver's catalogue does not declare and its C++ does not read there",
     "unknown_document": "a study key names a document the solver does not read",
     "catalog_rule": "a study value breaks its catalogue entry's rule (refusals[].detail.rule)",

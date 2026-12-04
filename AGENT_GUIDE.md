@@ -1152,6 +1152,10 @@ expression of other parameters is a string under its own key
 |---|---|
 | `usage` | a command-line flag or argument is wrong or missing |
 | `unknown_record` | no record of the stack has the --entry name |
+| `record_case_differs` | the case at a record's hinted path declares other physics than the record's signature |
+| `record_case_not_found` | no case under the cases root matches the record's signature |
+| `record_case_ambiguous` | several cases under the cases root match the record's signature |
+| `record_case_unreadable` | the record declares a case signature and the stack has no reader or comparator for its files |
 | `unknown_key` | a study key the solver's catalogue does not declare and its C++ does not read there |
 | `unknown_document` | a study key names a document the solver does not read |
 | `catalog_rule` | a study value breaks its catalogue entry's rule (refusals[].detail.rule) |
@@ -1202,9 +1206,15 @@ expression of other parameters is a string under its own key
 
 1. **What does this stack offer?** `omnidriver describe --repo <tree>` (or
    `--plugin <id>`), with no `--entry`, lists `records` (name, native case,
-   axes, inputs, `serial_only`), the repository's `scripts`, and
-   `installed_plugins`, the ids `--plugin` takes. An unknown `--plugin` is
-   refused with the same list.
+   `case_signature`, axes, inputs, `serial_only`), the repository's `scripts`,
+   and `installed_plugins`, the ids `--plugin` takes. An unknown `--plugin` is
+   refused with the same list. A record with a `case_signature` (the model
+   selections its case's files make, and whether it carries the regression
+   script) finds its case by physics under the cases root; its native case
+   path is a hint. `describe --entry`, `plan` and `check` say how it was found
+   in `case_resolution` (`by`: `hint`, `signature` with the `hint` it replaced,
+   or `path` for a record with no signature); a plan of a moved case carries
+   the info diagnostic `record_case_found_by_signature`.
 2. **What may I set in this record?** `describe --entry <record>`:
    `record_surface.keys` lists the keys active in the record's case in light
    form (`document`, `key`, `value_kind`, `unit`, `menu`, `default`,

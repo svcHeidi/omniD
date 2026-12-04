@@ -1,6 +1,7 @@
 """What describe tells an agent about a tutorial record, the same for every solver (C10)."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -167,7 +168,9 @@ def record_readers(record, stack) -> list[dict[str, Any]]:
 def _catalog_call(record, native_case_root: Path, stack) -> list[str]:
     # A record the stack does not register under its name (a case folder's ad hoc record) is reached by its folder.
     registered = {name.casefold(): listed for name, listed in stack.call("get_tutorial_records").items()}
-    if registered.get(record.name.casefold()) == record:
+    listed = registered.get(record.name.casefold())
+    # A registered record arrives here with its case resolved, so its path may differ from the one it lists.
+    if listed is not None and dataclasses.replace(record, native_case_relpath=listed.native_case_relpath) == listed:
         return ["catalog", "--entry", record.name]
     return ["catalog", "--case", str(native_case_root)]
 

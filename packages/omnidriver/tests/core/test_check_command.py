@@ -198,7 +198,7 @@ def test_a_regression_runs_on_the_records_declared_inputs_as_a_run_stages_them(t
 def test_the_regression_script_is_where_the_stacks_case_file_rule_puts_it(tmp_path):
     from types import SimpleNamespace
 
-    from omnidriver.conformance.report import regression_script
+    from omnidriver.core.case_signature import regression_script
 
     native, script = _native_with_script(tmp_path, "true\n")
     profile = SimpleNamespace(case_files=[
