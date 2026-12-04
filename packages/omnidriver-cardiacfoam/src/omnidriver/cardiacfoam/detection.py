@@ -75,6 +75,18 @@ def electro_properties_has_block(
     return hasattr(value, "keys")
 
 
+def coeffs_has_block(
+    electro_properties_path: Path,
+    block_name: str,
+) -> bool:
+    """Return True if the active ``<solver>Coeffs`` block declares the OpenFOAM block ``block_name``."""
+    try:
+        value = _coeffs_scope(electro_properties_path)[block_name]
+    except (KeyError, ValueError):
+        return False
+    return hasattr(value, "keys")
+
+
 def detect_verification_model_type(
     electro_properties_path: Path,
 ) -> str | None:

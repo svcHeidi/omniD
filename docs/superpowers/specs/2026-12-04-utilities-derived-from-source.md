@@ -43,10 +43,12 @@ Most manifest fields restate the C++:
 
 - **A `{time}` segment** in an output marks it as written per time directory.
 - **Other keys are the solver's business.** omniD neither reads nor refuses them; they are not reported.
-- **A malformed field omniD reads is refused by name:**
+- **A malformed field omniD reads is that utility's problem alone:**
   - a wrong type;
   - an output path that is absolute or escapes the case;
   - a `name` that differs from the `EXE` rule.
+
+  `describe` lists the utility with its derived command line and a `manifest_problem` naming the field, and leaves it out of `allowed_commands.utilities`. A step that runs it is refused (`utility_manifest_malformed`). Every other command of the repository proceeds, and a manifest is read only when the repository's utilities are consulted.
 - **Location:** the manifest is the `utility.manifest.toml` in the utility's folder, the one that holds its `Make/`. Nothing is searched for beyond `utility_sources`.
 
 ### Consumers

@@ -44,15 +44,33 @@ def test_the_solver_is_the_only_command_credited_with_a_runs_artifacts() -> None
     assert _CTX.stack.call("get_auxiliary_commands") == frozenset()
 
 
-def test_a_wrongly_described_utility_refuses_the_repository_by_name(tmp_path, capsys, monkeypatch) -> None:
+_BROKEN = {"sweepCurrents": 'name = "sweepCurrent"\ndescription = "d"\n'}
+_MISNAMED = "'name' is 'sweepCurrent'; the Make/files EXE rule beside it builds 'sweepCurrents'"
+
+
+def test_describe_lists_a_wrongly_described_utility_with_what_is_wrong_with_it(tmp_path, capsys, monkeypatch) -> None:
     import json
 
     from omnidriver.cli import main
 
     monkeypatch.delenv(CardiacFoamPlugin.get_profile().cxx_mapping.source_root_variable, raising=False)
-    root = with_utilities(
-        _CTX, tmp_path, "sweepCurrents", manifests={"sweepCurrents": 'name = "sweepCurrent"\ndescription = "d"\n'},
-    ).repository.root
-    assert main(["describe", "--repo", str(root)]) == 1
-    error = json.loads(capsys.readouterr().out)["error"]
-    assert "'name' is 'sweepCurrent'; the Make/files EXE rule beside it builds 'sweepCurrents'" in error
+    root = with_utilities(_CTX, tmp_path, "sweepCurrents", "listCellModelsVariables", manifests=_BROKEN).repository.root
+    assert main(["describe", "--repo", str(root)]) == 0
+    manifest = json.loads(capsys.readouterr().out)["capability_manifest"]
+    assert _MISNAMED in manifest["utilities"]["sweepCurrents"]["manifest_problem"]
+    assert "command_line" in manifest["utilities"]["sweepCurrents"]
+    assert "manifest_problem" not in manifest["utilities"]["listCellModelsVariables"]
+    assert manifest["allowed_commands"]["utilities"] == ["listCellModelsVariables"]
+
+
+def test_a_step_runs_the_other_utilities_of_a_repository_with_a_wrongly_described_one(tmp_path) -> None:
+    context = with_utilities(_CTX, tmp_path, "sweepCurrents", "listCellModelsVariables", manifests=_BROKEN)
+    assert validate_workflow_commands(_dag("listCellModelsVariables"), driver_context=context) == ()
+    assert validate_workflow_commands(_dag("cardiacFoam"), driver_context=context) == ()
+
+
+def test_a_step_that_runs_a_wrongly_described_utility_is_refused_by_name(tmp_path) -> None:
+    context = with_utilities(_CTX, tmp_path, "sweepCurrents", manifests=_BROKEN)
+    (refusal,) = validate_workflow_commands(_dag("sweepCurrents"), driver_context=context)
+    assert refusal.code == "utility_manifest_malformed"
+    assert "'sweepCurrents'" in refusal.message and _MISNAMED in refusal.message

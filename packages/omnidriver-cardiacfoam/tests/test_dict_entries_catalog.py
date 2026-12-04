@@ -331,11 +331,18 @@ class TestElectroPropertiesPresenceScans(unittest.TestCase):
         from omnidriver.cardiacfoam.detection import electro_properties_has_block
         path = self._write(
             "myocardiumSolver monodomainSolver;\n"
-            "conductionNetworkDomains { purk { } }\n"
+            "ecgDomains { myECG { } }\n"
         )
-        self.assertTrue(
-            electro_properties_has_block(path, "conductionNetworkDomains")
+        self.assertTrue(electro_properties_has_block(path, "ecgDomains"))
+
+    def test_a_tutorials_conduction_network_is_in_the_coeffs_block_not_at_the_top(self) -> None:
+        from omnidriver.cardiacfoam.detection import coeffs_has_block, electro_properties_has_block
+        tutorial = (
+            Path(__file__).parent / "fixtures" / "case_signature" / "coupled1D3DCube" / "electroProperties"
         )
+        self.assertTrue(coeffs_has_block(tutorial, "conductionNetworkDomains"))
+        self.assertFalse(electro_properties_has_block(tutorial, "conductionNetworkDomains"))
+        self.assertFalse(coeffs_has_block(tutorial, "ecgDomains"))
 
     def test_has_block_ignores_substring_matches(self) -> None:
         from omnidriver.cardiacfoam.detection import electro_properties_has_block

@@ -27,7 +27,9 @@ def build_capability_manifest(
     ``allowed_commands`` names exactly what a workflow DAG step may invoke,
     besides an application the execution environment has installed, and
     ``utilities`` describes each utility of the supplied repository (``None``
-    when no repository was supplied, which ``utilities_note`` says);
+    when no repository was supplied, which ``utilities_note`` says), one whose
+    manifest is malformed with its ``manifest_problem`` and not among the
+    allowed commands;
     ``samplable_fields`` names the fields a function object may sample for the
     resolved model, split by region (the stack's ``get_samplable_fields``). A
     caller with nothing resolved passes ``None`` and gets
@@ -42,7 +44,7 @@ def build_capability_manifest(
             "environment": sorted(environment_commands),
             "plugin": sorted(plugin_commands),
             "case_scripts": sorted(case_script_commands),
-            "utilities": sorted(utilities or {}),
+            "utilities": sorted(name for name, utility in (utilities or {}).items() if not utility.manifest_problem),
         },
         "utilities": {name: utility.to_json() for name, utility in sorted((utilities or {}).items())},
         **({} if utilities is not None else {"utilities_note": NO_REPOSITORY}),

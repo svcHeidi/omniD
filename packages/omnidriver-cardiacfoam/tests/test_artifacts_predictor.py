@@ -3,9 +3,12 @@ ECG, Purkinje, verification and active-tension block declare, and the utility st
 from __future__ import annotations
 
 import fnmatch
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 from omnidriver.cardiacfoam.artifacts_predictor import _predict_verification, predict_cardiac_artifacts
 from omnidriver.core.plugin_interface import load_plugin_context
@@ -525,40 +528,8 @@ class TestPredictorECG(unittest.TestCase):
 
 
 class TestPredictorPurkinje(unittest.TestCase):
-    """When conductionNetworkDomains is declared, the predictor must add the Purkinje time-series and VTK series artifacts."""
-
-    def test_purkinje_artifacts_emitted_when_block_present(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            case_root = Path(temp) / "case"
-            case_root.mkdir()
-            (case_root / "constant").mkdir(parents=True, exist_ok=True)
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver monodomainSolver;\n"
-                "monodomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "}\n"
-                "conductionNetworkDomains\n{\n"
-                "    purk\n    {\n"
-                "        purkinjeGraphModelCoeffs\n        {\n"
-                "            conductionSystemSolver monodomain1DSolver;\n"
-                "            graphFile purkinjeGraph;\n"
-                "        }\n"
-                "    }\n"
-                "}\n"
-            )
-            spec = _make_spec(case_root)
-            artifacts = predict_data_artifacts(case_root, spec)
-            ids = {a.artifact_id for a in artifacts}
-            self.assertIn("purkinje_network_time_series", ids)
-            self.assertIn("purkinje_network_vtk_series", ids)
-            vtk = next(
-                a for a in artifacts
-                if a.artifact_id == "purkinje_network_vtk_series"
-            )
-            self.assertEqual(
-                vtk.path_pattern,
-                "postProcessing/purkinjeNetworkVTK/purkinjeNetwork_*.vtk",
-            )
+    """The conduction network's outputs are predicted from the block the solver reads, inside ``<solver>Coeffs``; the
+    case files that declare one are the tutorials' own, in ``test_a_tutorials_conduction_network_is_predicted``."""
 
     def test_no_purkinje_when_block_absent(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -944,3 +915,28 @@ def test_the_eikonal_verifier_summary_is_its_own_file_not_the_ecgs(tmp_path):
 
     artifacts = _predict_verification(case_root)
     assert artifacts[0].path_pattern == "postProcessing/manufacturedEikonalActivationTime.dat"
+
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+# Each declares ``conductionNetworkDomains`` inside its ``<solver>Coeffs``, as the solver reads it.
+_PURKINJE_TUTORIAL_FILES = (
+    pytest.param(_FIXTURES / "case_signature" / "coupled1D3DCube" / "electroProperties", id="coupled1D3DCube"),
+    pytest.param(
+        _FIXTURES / "tutorials" / "electrophysiologyProtocols" / "purkinjeRestitution2D" / "constant"
+        / "electroProperties.antegrade",
+        id="purkinjeRestitution2D",
+    ),
+)
+
+
+@pytest.mark.parametrize("tutorial_file", _PURKINJE_TUTORIAL_FILES)
+def test_a_tutorials_conduction_network_is_predicted(tmp_path, tutorial_file):
+    constant = tmp_path / "constant"
+    constant.mkdir()
+    shutil.copy(tutorial_file, constant / "electroProperties")
+
+    artifacts = {a.artifact_id: a for a in predict_data_artifacts(tmp_path, _make_spec(tmp_path))}
+
+    assert artifacts["purkinje_network_time_series"].path_pattern == "postProcessing/purkinjeNetwork.dat"
+    assert artifacts["purkinje_network_vtk_series"].path_pattern == "postProcessing/purkinjeNetworkVTK/purkinjeNetwork_*.vtk"

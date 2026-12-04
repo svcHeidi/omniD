@@ -1253,8 +1253,12 @@ expression of other parameters is a string under its own key
    OpenFOAM's headers add) and, when the solver wrote a `utility.manifest.toml`
    beside its `Make/`, its description, purpose, example and `outputs`. A step
    may run any of them; an output a step does not declare is predicted as
-   optional, with no reader. Without `--repo` none is listed
-   (`utilities_note`). Core names no solver's utilities.
+   optional, with no reader. A utility whose manifest is malformed is still
+   listed, with the command line its C++ declares and a `manifest_problem` that
+   names what is wrong; it is not among `allowed_commands.utilities`, and a step
+   that runs it is refused (`utility_manifest_malformed`). No other command is
+   affected. Without `--repo` none is listed (`utilities_note`). Core names no
+   solver's utilities.
 5. **What does the C++ read that the catalogue lacks?** `omnidriver catalog --repo <tree> --uncatalogued`
    (see "The C++ scan" above). It fails by name when nothing was scanned (no C++
    source supplied, or a stack with no C++): an empty list would read as "all
