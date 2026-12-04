@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
+    AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
+from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import allrun_time_controls, number_cells_axis
 from .routes import block_mesh_step
 
@@ -120,9 +120,24 @@ _GRAPH_VERIFIER_OUTPUTS = (
     "postProcessing/purkinjeNetworkVTK/*",
 )
 
+#: The coupled and graph-only variants are two routes through one case, so there is one signature.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "monodomainSolver",
+        electro_slot("monodomainSolverCoeffs.ionicModel"): "monodomainFDAManufactured",
+        electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedFDAMonodomainVerifier",
+        electro_slot(".".join(_PURKINJE_GRAPH_MODEL_COEFFS + ("conductionSystemSolver",))): "monodomain1DSolver",
+        electro_slot("monodomainSolverCoeffs.domainCouplings.couplingA.verificationModel.type"): (
+            "coupled1D3DMonodomainVerifier"
+        ),
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="manufacturedMonodomain1D3D",
     native_case_relpath="manufacturedSolutions/monodomain/coupled1D3DCube",
+    signature=SIGNATURE,
     axes=AXES,
     workflow_steps=(
         block_mesh_step(

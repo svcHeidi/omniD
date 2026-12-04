@@ -16,7 +16,7 @@ from omnidriver.core.tutorial_records import (
 from omnidriver.openfoam.dictionary_reader import read_foam_entry
 from omnidriver.openfoam.literals import parse_scalar_list_literal, parse_vector3_list_literal
 
-from .cable_axes import cable_dx_axis
+from .cable_axes import MONODOMAIN_CABLE_CASE, MONODOMAIN_CABLE_SIGNATURE, cable_dx_axis
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
 from .routes import block_mesh_step, redistribute_restart_state_step, solve_step
 
@@ -189,7 +189,8 @@ AXES = (
 
 RECORD = TutorialRecord(
     name="cable1DRestitution",
-    native_case_relpath="electrophysiologyProtocols/cableProtocol/monodomain1DCableCV",
+    native_case_relpath=MONODOMAIN_CABLE_CASE,
+    signature=MONODOMAIN_CABLE_SIGNATURE,
     axes=AXES,
     workflow_steps=(
         block_mesh_step(("system/blockMeshDict", _CONTROL_DICT_DOCUMENT)),

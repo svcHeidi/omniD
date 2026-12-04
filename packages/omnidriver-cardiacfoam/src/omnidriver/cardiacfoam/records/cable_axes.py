@@ -1,15 +1,27 @@
-"""The ``dx`` axis ``cable1DRestitution`` and ``cable1DCVConvergence`` share, on
-``electrophysiologyProtocols/cableProtocol/monodomain1DCableCV``.
+"""What the cable records share: the ``dx`` axis, and, for ``cable1DRestitution`` and ``cable1DCVConvergence``, the
+monodomain cable case they run (``electrophysiologyProtocols/cableProtocol/monodomain1DCableCV``) and its signature.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from omnidriver.core.tutorial_records import CaseSignature
 from omnidriver.openfoam.axes import block_mesh_resolution_axis
 from omnidriver.openfoam.case_planning import cell_counts_from_dx
 
+from .case_outputs import electro_slot
+
 BLOCK_MESH_DICT_DOCUMENT = "system/blockMeshDict"
+
+MONODOMAIN_CABLE_CASE = "electrophysiologyProtocols/cableProtocol/monodomain1DCableCV"
+
+#: The cable's own ionic model and tissue, which the case's studies restate rather than switch through an axis.
+MONODOMAIN_CABLE_SIGNATURE = CaseSignature(selections={
+    electro_slot("myocardiumSolver"): "monodomainSolver",
+    electro_slot("monodomainSolverCoeffs.ionicModel"): "Stewart",
+    electro_slot("monodomainSolverCoeffs.tissue"): "myocyte",
+})
 
 
 def _dx_to_hex_cell_counts(

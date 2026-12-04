@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, TutorialRecord, TutorialRecordError, WorkflowStep,
+    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
+from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, dimension_axis, number_cells_axis, tet_number_cells_axis,
 )
@@ -130,9 +130,21 @@ _WRITE_CELL_CENTRES_STEP = WorkflowStep(
     # path for a time-varying instance), and staging drops it regardless.
 )
 
+#: The ``dimension`` axis removes the ECG domain below 3D, so the signature reads the case as it stands.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "eikonalSolver",
+        electro_slot("eikonalSolverCoeffs.verificationModel.type"): "manufacturedEikonalVerifier",
+        electro_slot("ecgDomains.ECG.ecgSolver"): "eikonalECG",
+        electro_slot("ecgDomains.ECG.verificationModel.type"): "manufacturedEikonalECGVerifier",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="manufacturedEikonalECG",
     native_case_relpath="manufacturedSolutions/eikonal/cube",
+    signature=SIGNATURE,
     axes=AXES,
     workflow_steps=(
         _MESH_STEP, _SOLVE_STEP, *gmsh_route(_TET_TEMPLATE_RELPATH, _TET_MESH, "internal", allrun_n=_ALLRUN_N),

@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
-from omnidriver.core.tutorial_records import TutorialRecord
+from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord
 from omnidriver.openfoam.axes import block_mesh_resolution_axis
 
-from .case_outputs import ELECTRO_PROPERTIES
+from .case_outputs import ELECTRO_PROPERTIES, electro_slot
 from .ionic_model_axis import ionic_model_axis
 from .routes import block_mesh_step, solve_step
 from .s1_s2_protocol_axis import s1_s2_protocol_axis
@@ -73,9 +73,20 @@ AXES = (
 #: No ``constant/electroProperties.withDefaultValues``: ``singleCellSolver``
 #: overrides ``electroModel::end`` without calling it.
 
+#: The ``ionicModel`` axis switches the ionic model, and its studies set the tissue, so neither is in the signature;
+#: the ODE integrator tells this case from the other single-cell ones.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "singleCellSolver",
+        electro_slot("singleCellSolverCoeffs.solver"): "Euler",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="restitutionCurves",
     native_case_relpath="electrophysiologyProtocols/restitutionCurves_s1s2Protocol",
+    signature=SIGNATURE,
     axes=AXES,
     workflow_steps=(
         block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT, "system/controlDict")),

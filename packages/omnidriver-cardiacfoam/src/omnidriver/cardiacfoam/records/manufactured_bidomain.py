@@ -3,9 +3,9 @@ Native case: ``manufacturedSolutions/bidomain/cube``; hex and tet routes."""
 
 from __future__ import annotations
 
-from omnidriver.core.tutorial_records import TutorialRecord
+from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
+from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, number_cells_axis, tet_number_cells_axis,
 )
@@ -39,9 +39,20 @@ AXES = (
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
 )
 
+#: The dimension is no part of the signature: the ``dimension`` axis switches it.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "bidomainSolver",
+        electro_slot("bidomainSolverCoeffs.ionicModel"): "bidomainFDAManufactured",
+        electro_slot("bidomainSolverCoeffs.verificationModel.type"): "manufacturedFDABidomainVerifier",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="manufacturedBidomain",
     native_case_relpath="manufacturedSolutions/bidomain/cube",
+    signature=SIGNATURE,
     axes=AXES,
     derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN),),
     workflow_steps=(
