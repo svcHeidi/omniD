@@ -12,15 +12,14 @@ from omnidriver.torchcor import catalog
 from omnidriver.torchcor.catalog import Catalog, CatalogError, describe, runner_digest
 
 DESCRIBED = json.loads((FIXTURES / "describe.json").read_text())
+CASE = json.loads((FIXTURES / "case.json").read_text())
 
 
 def test_the_catalogue_is_built_from_the_runners_describe():
     built = Catalog.from_describe(DESCRIBED)
-    assert built.keys["conductivity_S_per_m.et"]["kind"] == "scalar"
-    assert built.keys["device"]["menu"] == ["cpu"]
-    assert "TenTusscherPanfilov" in built.ionic_models
-    assert built.ionic_models["TenTusscherPanfilov"]["options"]["cell_type"]["menu"] == ["ENDO", "EPI", "MCELL"]
-    assert "V_init" in built.ionic_models["TenTusscherPanfilov"]["init"]
+    assert built.keys == DESCRIBED["keys"] and built.ionic_models == DESCRIBED["ionic_models"]
+    model = built.ionic_models[CASE["ionic_model"]]
+    assert {"options", "init"} <= set(model)
 
 
 def _interpreter(directory: Path) -> dict[str, str]:
@@ -102,10 +101,15 @@ def test_the_key_catalogue_lists_every_key_and_the_cases_own_model_fields(tmp_pa
     case.mkdir()
     (case / "case.json").write_text((FIXTURES / "case.json").read_text())
     entries = {e["key"]: e for e in TorchCorPlugin().get_record_key_catalog(case, driver_context=context_of(root))}
+    model = DESCRIBED["ionic_models"][CASE["ionic_model"]]
     assert {e["document"] for e in entries.values()} == {"case.json"}
-    assert entries["chi_per_mm"]["value_kind"] == "scalar"
-    assert entries["ionic_options.cell_type"]["menu"] == ["ENDO", "EPI", "MCELL"]
-    assert entries["ionic_init.V_init"]["value_kind"] == "scalar" and entries["ionic_init.V_init"]["default"] == -86.2
+    assert set(entries) == (
+        set(DESCRIBED["keys"]) | {f"ionic_options.{name}" for name in model["options"]}
+        | {f"ionic_init.{name}" for name in model["init"]}
+    )
+    assert entries["chi_per_mm"]["value_kind"] == DESCRIBED["keys"]["chi_per_mm"]["kind"]
+    assert entries["ionic_options.cell_type"]["menu"] == model["options"]["cell_type"]["menu"]
+    assert entries["ionic_init.V_init"]["default"] == model["init"]["V_init"]["default"]
     assert entries["dx_mm"]["source_refs"] == [f"{root / 'scripts' / 'run_case.py'} --describe"]
 
 

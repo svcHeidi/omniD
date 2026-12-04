@@ -1,6 +1,6 @@
 """Build the catalog by asking the installed binary.
 
-+Help lists every parameter with its type; +Help <name> gives the detail and needs a concrete index (``stim[0]...``, not ``stim[Int]...``). Build identity comes from -buildinfo's tag and hash lines only, since its repository line embeds a CI token."""
++Help lists every parameter with its type; +Help <name> gives the detail and needs a concrete index (``stim[0]...``, not ``stim[Int]...``). The catalog is keyed by the release version -buildinfo's tag line names; its repository line embeds a CI token and is never read."""
 from __future__ import annotations
 
 import re
@@ -108,9 +108,9 @@ def build_identity(binary: str, env: Mapping[str, str] | None) -> dict[str, str]
     from .environment import buildinfo_identity
 
     identity = buildinfo_identity(_run(binary, ["-buildinfo"], env))
-    if identity is None or None in identity.values():
-        raise CatalogError("-buildinfo printed no tag/hash; is DYLD_LIBRARY_PATH set?")
-    return {"tag": identity["tag"], "hash": identity["commit"]}
+    if identity is None or identity["tag"] is None:
+        raise CatalogError("-buildinfo printed no release tag; is DYLD_LIBRARY_PATH set?")
+    return {"version": identity["tag"]}
 
 
 def build_catalog(binary: str = "openCARP", env: Mapping[str, str] | None = None) -> dict[str, Any]:

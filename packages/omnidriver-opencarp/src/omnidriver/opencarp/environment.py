@@ -22,9 +22,9 @@ AUXILIARY_COMMANDS = frozenset({"mesher", "igbextract", "igbhead"})
 # a CI token. Core's workflow_runner.redact_step_logs replaces every match
 # whole, so the pattern matches only the credential part of that URL.
 REDACTION_PATTERNS = (r"(?<=://)[^/\s@]+(?=@)",)
-# ``-buildinfo``'s tag line, e.g. ``*** GIT tag:            v18.1`` (v18.1).
-_GIT_TAG = re.compile(r"GIT tag:\s*(\S+)")
-_GIT_HASH = re.compile(r"GIT hash:\s*(\S+)")
+# ``-buildinfo``'s tag and hash lines, e.g. ``*** GIT tag:            v18.1``; a value is on its own line.
+_GIT_TAG = re.compile(r"GIT tag:[ \t]*(\S+)")
+_GIT_HASH = re.compile(r"GIT hash:[ \t]*(\S+)")
 
 
 def buildinfo_identity(buildinfo: str) -> dict[str, str | None] | None:
@@ -78,16 +78,28 @@ def opencarp_environment_diagnostics(
 
 
 def _version_diagnostics(buildinfo: str) -> tuple[StrictDiagnostic, ...]:
-    """A warning when the binary's tag or hash is not the build the committed catalogue was generated from."""
-    found = buildinfo_identity(buildinfo) or {}
-    expected = load_catalog().identity
-    if (found.get("tag"), found.get("commit")) == (expected.get("tag"), expected.get("hash")):
+    """A warning when the binary does not report the release the committed catalogue is keyed by."""
+    found = (buildinfo_identity(buildinfo) or {}).get("tag")
+    expected = load_catalog().identity["version"]
+    if found == expected:
         return ()
-    # Only the tag and hash are quoted: -buildinfo's repository line embeds a CI token.
+    # Only the tag is quoted: -buildinfo's repository line embeds a CI token.
+    reported = f"GIT tag {found!r}" if found else "no GIT tag"
     return (StrictDiagnostic(
         level="warning", code="opencarp_version_mismatch",
-        message=f"openCARP on PATH reports GIT tag {found.get('tag')!r} hash {found.get('commit')!r}, but the "
-                f"committed parameter catalogue was generated from {expected.get('tag')!r} hash "
-                f"{expected.get('hash')!r}; keys, menus and bounds are validated against that build, so "
-                "regenerate the catalogue (scripts/generate-opencarp-catalog.py) for this one",
+        message=f"openCARP on PATH reports {reported}, but the committed parameter catalogue is openCARP "
+                f"{expected!r}'s; keys, menus and bounds are validated against that release, so regenerate "
+                "the catalogue (scripts/generate-opencarp-catalog.py) from this binary",
+        detail={"binary": found, "catalogue": expected},
     ),)
+
+
+def catalogue_version_note() -> StrictDiagnostic:
+    """The release whose parameter catalogue a plan judged keys, menus, bounds and units against."""
+    version = load_catalog().identity["version"]
+    return StrictDiagnostic(
+        level="info", code="opencarp_catalogue_version",
+        message=f"keys, menus, bounds and units are judged against openCARP {version}'s parameter catalogue; "
+                "a binary reporting another release is warned about as opencarp_version_mismatch",
+        detail={"catalogue": version},
+    )
