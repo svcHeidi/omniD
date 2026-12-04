@@ -10,15 +10,16 @@ from pathlib import Path
 from omnidriver.cardiacfoam.artifacts_predictor import _predict_verification, predict_cardiac_artifacts
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime.artifacts import predict_data_artifacts as _predict
+from utility_tree import with_utilities
 from omnidriver.core.runtime.models import (
     DataArtifact,
     TutorialSpec,
 )
 
 
-def predict_data_artifacts(case_root, spec):
+def predict_data_artifacts(case_root, spec, *, driver_context=None):
     """What the stack predicts beyond the driver's own state and log records."""
-    predicted = _predict(case_root, spec, driver_context=load_plugin_context("cardiacfoam"))
+    predicted = _predict(case_root, spec, driver_context=driver_context or load_plugin_context("cardiacfoam"))
     return tuple(a for a in predicted if a.produced_by != "omnidriver")
 
 
@@ -618,10 +619,12 @@ class TestPredictorVerification(unittest.TestCase):
 
 
 class TestPredictorComposesUtilityProduces(unittest.TestCase):
-    """When a spec's workflow_dag declares utility steps, the predictor merges every matching utility's `produces` entries into its output."""
+    """When a spec's workflow_dag runs a utility of the supplied repository, the predictor adds the outputs its
+    manifest names."""
 
     def test_workflow_dag_utility_step_contributes_produces(self) -> None:
-        """A monodomain spec whose workflow_dag includes `setTorsoOrganConductivityField` (a real utility) must carry that utility's produces entries in the predicted set."""
+        """A monodomain spec whose workflow_dag runs `setTorsoOrganConductivityField` carries the output its
+        manifest names, optional and with no format."""
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
@@ -631,8 +634,13 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
                 ionic_model="TNNP",
             )
             spec = _make_spec(case_root)
-            # Inject a workflow_dag step naming a real utility from
-            # UTILITY_CATALOG. setTorsoOrganConductivityField declares produces.
+            context = with_utilities(
+                load_plugin_context("cardiacfoam"), Path(temp) / "repository", "setTorsoOrganConductivityField",
+                manifests={"setTorsoOrganConductivityField": (
+                    'name = "setTorsoOrganConductivityField"\ndescription = "d"\n'
+                    'outputs = ["0/bodyAndOrgansConductivity"]\n'
+                )},
+            )
             spec_with_dag = TutorialSpec(
                 name=spec.name,
                 case_root=spec.case_root,
@@ -651,23 +659,15 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
                 },
             )
 
-            artifacts = predict_data_artifacts(case_root, spec_with_dag)
-            ids = {a.artifact_id for a in artifacts}
-            # The setTorsoOrganConductivityField manifest declares produces
-            # entries — at least one should appear. The exact artifact_id
-            # depends on the manifest; produced_by is stable.
-            produced_by_utility = [
-                a for a in artifacts
-                if a.produced_by == "setTorsoOrganConductivityField"
-            ]
-            self.assertGreater(
-                len(produced_by_utility), 0,
-                f"expected at least one produces entry from "
-                f"setTorsoOrganConductivityField; got ids: {ids}",
+            artifacts = predict_data_artifacts(case_root, spec_with_dag, driver_context=context)
+            self.assertEqual(
+                [(a.path_pattern, a.format, a.optional) for a in artifacts
+                 if a.produced_by == "setTorsoOrganConductivityField"],
+                [("0/bodyAndOrgansConductivity", "file", True)],
             )
 
     def test_unknown_utility_in_dag_is_silently_skipped(self) -> None:
-        """If workflow_dag mentions a command that isn't in UTILITY_CATALOG (e.g. `blockMesh`, which is an OpenFOAM built-in, not a cardiacFoam utility), the predictor proceeds without error."""
+        """If workflow_dag mentions a command the supplied repository does not build (e.g. `blockMesh`, which is an OpenFOAM built-in, not a cardiacFoam utility), the predictor proceeds without error."""
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()

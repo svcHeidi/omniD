@@ -32,7 +32,6 @@ prints it) before touching a coordinate field.
 | `plugin.py` / `plugin.yaml` | The provider and its profile |
 | `records/` | The tutorial records |
 | `catalogs/inputs.py` | The catalogue of the utilities' dictionary keys |
-| `utilities/<name>/utility.manifest.toml` | Each native utility's flags, arguments, inputs and outputs |
 | `catalogs/support_boundary.py` | What the adapter does not support yet |
 | `guidance.md` | Packaged agent guidance |
 

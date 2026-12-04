@@ -18,8 +18,8 @@ records what they read and wrote.
   `0/apicobasal`). The endocardial and pig-transmural variants end in
   `generatePurkinjeTree`.
 - No record runs `refine1Dgraph` or the Purkinje graph hand-off to
-  cardiacFOAM, and no manifest declares cond2cardiacFOAM's graph conversion
-  utilities (`c2c1DgraphToFoam`, `c2cVtkUnstructuredToFoam`).
+  cardiacFOAM, nor cond2cardiacFOAM's graph conversion utilities
+  (`c2c1DgraphToFoam`, `c2cVtkUnstructuredToFoam`).
 
 ## Study keys
 
@@ -73,8 +73,9 @@ infer one from field names, and never convert one into the other's spelling.
   `setPurkinjeMorphometry`, its classes and weights, with the segment names in
   `src/purkinjeMorphometry/purkinje_morphometry_segment_names.json`. The
   endocardial face sets `setCardiacAnatomy` and `generatePurkinjeTree` both
-  build are `src/endocardialSurfaces/README.md`. A record step's outputs are
-  the utility manifest's, so they follow it.
+  build are `src/endocardialSurfaces/README.md`. A record step declares the
+  outputs it always writes; one written only under some settings is not
+  declared.
 
 ## Helper scripts
 
@@ -96,8 +97,9 @@ proposal, never a scientific acceptance, and not permission to change a case.
 - A helper script goes in the repository's `applications/scripts/`, with a
   docstring or `--help` whose first line says what it does; omniD reads it from
   there and keeps no catalogue of it.
-- A utility is declared by one `utilities/<name>/utility.manifest.toml`; the
-  directory name is the utility's name.
+- A utility is one the repository builds (its `Make/files`); `describe --repo`
+  lists each with the command line read from its C++, and the description and
+  outputs of the `utility.manifest.toml` beside its `Make/`, when it has one.
 - Native C++ behaviour, field conventions, units and supported combinations
   need source evidence or an explicit domain decision. Record a pending reader
   or an unresolved interpretation rather than inferring it from a Python

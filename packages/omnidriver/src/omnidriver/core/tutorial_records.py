@@ -365,8 +365,9 @@ class WorkflowStep:
     becomes the record's expected artifacts and ``consumes`` the step's DAG
     ``consumes``, which provenance fingerprints. A bare ``str``, ``""``, ``"."``
     and ``{``/``}`` are refused: a ``produces`` path becomes an artifact
-    ``path_pattern`` that core ``str.format``-s. A utility manifest's
-    ``produces`` is unioned with the step's own. An entry may be a
+    ``path_pattern`` that core ``str.format``-s. An output a repository
+    utility's description names and the step does not is predicted as
+    optional beside the step's own. An entry may be a
     :class:`ProducedPath`; a plain path means :data:`PLAIN_FILE_FORMAT`.
 
     A ``parallel_only`` step runs only when the run is parallel, after the

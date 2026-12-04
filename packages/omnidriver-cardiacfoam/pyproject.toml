@@ -50,5 +50,4 @@ include = ["omnidriver*"]
     "dict_key_allowlist.json",
     "physics_layout.json",
     "guidance.md",
-    "utilities/*/utility.manifest.toml",
 ]

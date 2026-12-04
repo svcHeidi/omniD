@@ -246,10 +246,12 @@ class OpenFOAMEnvironmentPlugin:
 
         return catalog_report
 
-    def get_utility_manifest_scanner(self):
-        from .utility_scanner import utility_manifest_report
+    def get_utilities(self, *, repository) -> dict:
+        """Each program a ``Make/files`` of the supplied repository builds, described from its C++ and its
+        ``utility.manifest.toml``, for every OpenFOAM-based solver alike."""
+        from .utility_scanner import repository_utilities
 
-        return utility_manifest_report
+        return repository_utilities(repository.root)
 
     def get_case_runtime_conventions(self):
         return openfoam_case_runtime_conventions()

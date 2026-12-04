@@ -86,31 +86,37 @@ def test_a_refusal_names_the_step_once():
     assert str(excinfo.value).count("workflow step 'solve'") == 1
 
 
-def test_a_step_keeps_its_utility_manifest_produces_beside_its_own():
-    """A step's declared ``produces`` is unioned with its command's utility-manifest ``produces``, never a replacement."""
-    from omnidriver.core.runtime.workflow import normalize_workflow_dag
+def test_a_utilitys_predicted_outputs_go_to_the_step_that_runs_it(tmp_path):
+    """An unclaimed artifact a repository utility is predicted to write is the step's that runs it, beside the
+    step's own, never the last solver step's."""
+    import dataclasses
 
+    from omnidriver.core.plugin_interface import driver_context
+    from omnidriver.core.repository import Repository
+    from omnidriver.core.runtime.models import DataArtifact
+    from omnidriver.core.runtime.workflow import normalize_workflow_dag
+    from omnidriver.core.utility_catalog import Utility
+    from plugins.toy import ToyProvider
+
+    class WithUtility(ToyProvider):
+        def get_utilities(self, *, repository):
+            return {"u": Utility(name="u", outputs=("u.csv",))}
+
+    context = dataclasses.replace(
+        driver_context(WithUtility(solver_commands={"s"}), source="test"),
+        repository=Repository(root=tmp_path, plugin="toy", tutorials=tmp_path, source=tmp_path, scripts=tmp_path),
+    )
+    predicted = DataArtifact(artifact_id="utility.u.0", path_pattern="u.csv", format="file", produced_by="u", optional=True)
     dag, _diagnostics = normalize_workflow_dag(
         {"steps": [
             {"id": "solve", "command": "s"},
             {"id": "post", "command": "u", "depends_on": ["solve"], "produces": ["record.post.0"]},
         ]},
-        utility_produces={"u": ("u.metrics", "u.series")},
-        driver_context=None,
+        expected_artifacts=(predicted,), driver_context=context,
     )
     by_id = {step["id"]: step for step in dag["steps"]}
-    assert by_id["post"]["produces"] == ["record.post.0", "u.metrics", "u.series"]
+    assert by_id["post"]["produces"] == ["record.post.0", "utility.u.0"]
     assert by_id["solve"]["produces"] == []
-
-
-def test_a_step_without_its_own_produces_still_takes_the_manifest():
-    from omnidriver.core.runtime.workflow import normalize_workflow_dag
-
-    dag, _diagnostics = normalize_workflow_dag(
-        {"steps": [{"id": "post", "command": "u"}]},
-        utility_produces={"u": ("u.metrics",)}, driver_context=None,
-    )
-    assert dag["steps"][0]["produces"] == ["u.metrics"]
 
 
 # ---------------------------------------------------------------------------

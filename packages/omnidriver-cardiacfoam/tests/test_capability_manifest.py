@@ -20,7 +20,6 @@ build_capability_manifest = functools.partial(
     build_capability_manifest,
     environment_commands=openfoam_runtime_commands(),
     plugin_commands=CARDIAC_AUTHORIZED_COMMANDS,
-    utility_manifests=CardiacFoamPlugin().get_utility_manifests(),
     case_script_commands=frozenset(
         openfoam_case_runtime_conventions().case_script_commands
     ),
@@ -136,22 +135,27 @@ def test_unknown_model_is_not_an_error():
     assert "Vm" in manifest["samplable_fields"]["region0"]
 
 
-def test_describe_lists_each_allowed_utilitys_flags_arguments_and_outputs():
-    manifest = build_capability_manifest()["utility_manifests"]
-    restart = manifest["setIonicRestartState"]
-    assert [(flag["name"], flag["default"]) for flag in restart["flags"]][0] == ("-dict", "system/setIonicRestartStateDict")
-    assert restart["produces"][0]["path_pattern"] == "{instance}/"
-    assert {item["path_pattern"] for item in manifest["setManufacturedFields"]["produces"]} == {
-        "0/Conductivity", "0/ConductivityIntracellular", "0/ConductivityExtracellular",
-    }
-    assert "heartBoundaryLeakage" not in manifest, "it writes nothing to the case, so no step may be credited with it"
-
-
-def test_describe_lists_the_utility_manifests_the_capability_manifest_holds():
+def test_describe_lists_each_utility_of_the_supplied_repository_as_the_capability_manifest_holds_it(tmp_path):
     from omnidriver.core.capability_manifest import capability_manifest
     from omnidriver.core.introspection import _serialize, describe_stack
+    from utility_tree import with_utilities
 
-    context = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test")
-    listed = describe_stack(context)["capability_manifest"]["utility_manifests"]
-    assert listed == _serialize(capability_manifest(context)["utility_manifests"])
-    assert listed["setIonicRestartState"]["flags"][0]["name"] == "-dict"
+    context = with_utilities(
+        _CTX, tmp_path, "setTorsoOrganConductivityField", "wallGradientProbe",
+        manifests={"setTorsoOrganConductivityField": (
+            'name = "setTorsoOrganConductivityField"\ndescription = "d"\noutputs = ["0/bodyAndOrgansConductivity"]\n'
+        )},
+    )
+    listed = describe_stack(context)["capability_manifest"]
+    assert listed["utilities"] == _serialize(capability_manifest(context)["utilities"])
+    assert listed["allowed_commands"]["utilities"] == ["setTorsoOrganConductivityField", "wallGradientProbe"]
+    assert listed["utilities"]["setTorsoOrganConductivityField"]["outputs"] == ["0/bodyAndOrgansConductivity"]
+    assert listed["utilities"]["wallGradientProbe"]["description"] == "", "a utility with no manifest is still listed"
+
+
+def test_without_a_repository_describe_lists_no_utility_and_says_why():
+    from omnidriver.core.introspection import describe_stack
+
+    listed = describe_stack(_CTX)["capability_manifest"]
+    assert (listed["utilities"], listed["allowed_commands"]["utilities"]) == ({}, [])
+    assert "no repository was supplied" in listed["utilities_note"]
