@@ -198,8 +198,3 @@ class CardiacFoamPlugin:
 
         return solver_commands()
 
-    def get_utility_manifests(self) -> dict:
-        """This plugin's ``utility.manifest.toml`` sidecars, by command name."""
-        from omnidriver.core.utility_catalog import load_utility_manifests
-
-        return dict(load_utility_manifests(Path(__file__).parent / "utilities"))

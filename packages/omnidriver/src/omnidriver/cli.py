@@ -35,7 +35,7 @@ from omnidriver.core.provider_identity import stack_identity_mismatch
 from omnidriver.core.specs.paths import (
     SCRATCH_ENV_VAR, ScratchRootNotSupplied, default_sweep_output_dir, resolve_scratch_root,
 )
-from omnidriver.core.strict_planning import _utility_produces_by_command, strict_plan
+from omnidriver.core.strict_planning import strict_plan
 from .core.runtime.run_document_exec import build_execution_inputs, load_run_document, _allowed_runs_root
 from .core.runtime.fresh import ensure_fresh_output_dir
 from .core.runtime.attempt_lease import (
@@ -370,7 +370,6 @@ def _context_from_run_document(args, driver_context) -> _ExecutionContext | None
     execution_env = load_environment(driver_context, args.environment_source)
     inputs, diagnostics = build_execution_inputs(
         run_doc,
-        utility_produces=_utility_produces_by_command(driver_context),
         driver_context=driver_context,
         execution_env=execution_env,
     )
@@ -400,7 +399,6 @@ def _context_from_run_document(args, driver_context) -> _ExecutionContext | None
         current_document = load_run_document(args.run_document)
         current_inputs, current_diagnostics = build_execution_inputs(
             current_document,
-            utility_produces=_utility_produces_by_command(driver_context),
             driver_context=driver_context,
             execution_env=execution_env,
         )
@@ -1307,6 +1305,12 @@ def _select_stack(parser: argparse.ArgumentParser, args):
                 )
             os.environ[mapping.source_root_variable] = str(repository.tutorials)
         context = dataclasses.replace(context, repository=repository)
+        from omnidriver.core.utility_catalog import repository_utilities
+
+        try:
+            repository_utilities(context)
+        except ValueError as exc:
+            parser.error(f"a utility of {repository.root} is described wrongly: {exc}")
     return context, repository
 
 

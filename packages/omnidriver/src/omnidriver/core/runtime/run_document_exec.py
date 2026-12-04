@@ -85,7 +85,6 @@ def _allowed_runs_root() -> Path | None:
 def build_execution_inputs(
     run_doc: RunDocument,
     *,
-    utility_produces: dict[str, tuple[str, ...]] | None = None,
     driver_context: "DriverContext",
     execution_env: Mapping[str, str] | None = None,
 ) -> tuple[RunDocumentExecutionInputs | None, tuple[StrictDiagnostic, ...]]:
@@ -140,7 +139,6 @@ def build_execution_inputs(
     dag, wf_diagnostics = normalize_workflow_dag(
         run_doc.workflowDag,
         expected_artifacts=workflow_output_artifacts(expected_artifacts),
-        utility_produces=utility_produces,
         driver_context=driver_context,
     )
     for d in wf_diagnostics:

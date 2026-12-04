@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 from .plugin_profile import EnvironmentConnection, SuppliedVariable
 from .runtime import mpi
 from .runtime.host_facts import host_facts
+from .utility_catalog import repository_utilities
 
 if TYPE_CHECKING:
     from .plugin_interface import DriverContext
@@ -190,7 +191,10 @@ def environment_report(driver_context: "DriverContext", environ: Mapping[str, st
 
     stack = driver_context.stack
     solvers = sorted(stack.call("get_solver_commands"))
-    others = sorted((stack.call("get_auxiliary_commands") | stack.call("get_environment_commands")) - set(solvers))
+    others = sorted(
+        (stack.call("get_auxiliary_commands") | stack.call("get_environment_commands") | set(repository_utilities(driver_context)))
+        - set(solvers)
+    )
     report["commands"] = {
         command: shutil.which(command, path=applied.get("PATH"))
         for command in (*solvers, *others)

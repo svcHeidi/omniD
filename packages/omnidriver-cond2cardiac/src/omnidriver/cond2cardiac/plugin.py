@@ -1,4 +1,4 @@
-"""cond2cardiacFOAM as a provider over the OpenFOAM layer: its records, catalogues and utilities."""
+"""cond2cardiacFOAM as a provider over the OpenFOAM layer: its records and catalogues."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from typing import Any
 
 from omnidriver.core.contracts.dictionary_catalog import DictionaryCatalog
 from omnidriver.core.plugin_profile import load_plugin_profile
-from omnidriver.core.utility_catalog import load_utility_manifests
 
 from .catalogs.inputs import CATALOG
 from .catalogs.support_boundary import SUPPORT_BOUNDARY
@@ -57,20 +56,21 @@ class Cond2CardiacPlugin:
             mapping=self.get_profile().cxx_mapping, catalogue=CATALOG,
         )
 
-    def get_utility_manifests(self) -> dict[str, Any]:
-        return dict(load_utility_manifests(Path(__file__).parent / "utilities"))
-
     def get_named_catalogs(self) -> dict[str, Any]:
         # Caller annotations must not mutate declarations seen by later agents.
         return deepcopy({"cond2cardiac_support_boundary": SUPPORT_BOUNDARY})
 
     def get_generated_output_globs(self, case_root: Path, resolved_case: dict[str, Any]) -> tuple[str, ...]:
-        """What cond2cardiacFOAM's utilities write, from their manifests: each writes a new field or set, never an input
-        in place. A consuming DAG step still takes precedence, so ``0/Conductivity`` stays an input to
+        """What cond2cardiacFOAM's utilities write, as its records' steps declare it, and what they write only under
+        some settings: each writes a new field or set, never an input in place. A consuming DAG step still takes precedence, so ``0/Conductivity`` stays an input to
         ``setPurkinjeSlab`` after the preceding utility has generated it."""
+        from .records.idealized_heart import WRITTEN_UNDER_SOME_SETTINGS
+
         del case_root, resolved_case
         return tuple(sorted({
-            produced.path_pattern for manifest in self.get_utility_manifests().values() for produced in manifest.produces
+            *(path for record in self.get_tutorial_records().values() for step in record.workflow_steps
+              for path in step.produces),
+            *WRITTEN_UNDER_SOME_SETTINGS,
         }))
 
     # -- Tutorial records -----------------------------------------------------

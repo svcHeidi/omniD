@@ -1,21 +1,29 @@
-"""A utility's manifest compared with the C++ that declares its command line.
+"""The utilities a supplied OpenFOAM repository builds, each described from its source: one reader for every
+OpenFOAM-based solver.
 
-Each utility is found by the ``Make/files`` whose ``EXE`` rule builds it, in a supplied repository; nothing is searched
-for beyond it. Three literal forms are read: ``argList::addOption``/``addBoolOption``, ``args.getOrDefault<T>`` and
-``argList::addArgument``/``validArgs.append``. What they disagree on is reported like the dictionary scan, and never
-fails a plan.
+A utility is found by the ``Make/files`` whose ``EXE`` rule builds it; nothing is searched for beyond it. Its command
+line is read from its C++ (``argList::addOption``/``addBoolOption``, ``args.getOrDefault<T>`` and
+``argList::addArgument``/``validArgs.append``, and the options OpenFOAM's headers add). Its prose and the files it
+writes are the solver's ``utility.manifest.toml`` beside its ``Make``, when there is one.
 """
 
 from __future__ import annotations
 
 import re
+import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any
+from functools import lru_cache
+from pathlib import Path, PurePosixPath
+from types import MappingProxyType
+from typing import Any, NamedTuple
+
+from omnidriver.core.utility_catalog import Utility
 
 from .build_products import _EXE_RULE, _walk
 from .dict_keys_scanner import _close, _default_value, _literal, _split_args, _strip_comments
+
+MANIFEST = "utility.manifest.toml"
 
 _OPTION = re.compile(r"\bargList\s*::\s*add(?P<bool>Bool)?Option\s*\(")
 _ARGUMENT = re.compile(r"\bargList\s*::\s*(?:addArgument\s*\(|validArgs\s*\.\s*append\s*\()")
@@ -23,9 +31,9 @@ _DEFAULT = re.compile(r"\bargs\s*\.\s*getOrDefault\s*<[^;()]*?>\s*\(")
 _INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', re.MULTILINE)
 _SOURCE_LINE = re.compile(r"^\s*([^\s=#]+\.C)\s*$", re.MULTILINE)
 _SOURCE_SUFFIXES = (".C", ".H")
+_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
 
-#: Options an OpenFOAM header or call adds to a utility's command line. They satisfy a manifest flag, and are standard
-#: OpenFOAM, so a manifest need not list them.
+#: Options an OpenFOAM header or call adds to a utility's command line.
 _STANDARD_OPTIONS = {
     "addRegionOption.H": ("region",),
     "addAllRegionsOption.H": ("allRegions",),
@@ -34,24 +42,53 @@ _STANDARD_OPTIONS = {
     "timeSelector::addOptions": ("time", "latestTime", "noZero", "constant", "noConstant", "withZero"),
 }
 
+#: The manifest's text fields omniD reads; every other key but ``name`` and ``outputs`` is the solver's, neither read
+#: nor refused.
+_TEXT_FIELDS = ("description", "purpose", "example")
+
+
+class UtilitySource(NamedTuple):
+    """The folder holding a utility's ``Make``, and the C++ files it compiles and keeps beside it."""
+
+    folder: Path
+    sources: tuple[Path, ...]
+
 
 @dataclass(frozen=True)
 class UtilityCommandLine:
-    """What a utility's C++ declares: each option with where, each ``args.getOrDefault`` default, its positional
-    arguments in order, and the standard options its headers add."""
+    """What a utility's C++ declares: each option with where (``switches`` are those taking no value), each
+    ``args.getOrDefault`` default, its positional arguments in order, and the standard options its headers add."""
 
     name: str
     options: dict[str, str] = field(default_factory=dict)
+    switches: frozenset[str] = frozenset()
     defaults: dict[str, tuple[str, str]] = field(default_factory=dict)
     arguments: tuple[str, ...] = ()
     standard: frozenset[str] = frozenset()
 
+    def to_json(self) -> dict[str, Any]:
+        def default(option: str) -> object:
+            # A number keeps the C++'s own spelling (-1, not -1.0); an expression the scan cannot read is its text.
+            text = self.defaults.get(option, ("", ""))[0].strip()
+            value = _default_value(text, cxx=True) if text else None
+            return text if value is None or isinstance(value, float) else value
 
-def utility_sources(repository_root: Path) -> dict[str, tuple[Path, ...]]:
-    """Each utility a ``Make/files`` under ``repository_root`` builds into an application folder, with the C++ files it
-    compiles (the ``Make/files`` lines) and the headers and sources beside that ``Make``."""
-    found: dict[str, tuple[Path, ...]] = {}
-    for make_files in (path for path in _walk(Path(repository_root)) if path.name == "files" and path.parent.name == "Make"):
+        return {
+            "options": [
+                {"name": f"-{option}", "takes_value": option not in self.switches, "default": default(option),
+                 "source": where}
+                for option, where in sorted(self.options.items())
+            ],
+            "standard_options": sorted(f"-{option}" for option in self.standard),
+            "arguments": list(self.arguments),
+        }
+
+
+def utility_sources(repository_root: Path) -> dict[str, UtilitySource]:
+    """Each utility a ``Make/files`` under ``repository_root`` builds into an application folder, with the folder that
+    holds its ``Make``, the C++ files it compiles (the ``Make/files`` lines) and the headers and sources beside it."""
+    found: dict[str, UtilitySource] = {}
+    for make_files in (path for path in _walk(Path(repository_root).resolve()) if path.name == "files" and path.parent.name == "Make"):
         text = make_files.read_text(errors="replace")
         names = [name for _, name in _EXE_RULE.findall(text)]
         if not names:
@@ -61,7 +98,7 @@ def utility_sources(repository_root: Path) -> dict[str, tuple[Path, ...]]:
         beside = sorted(path for path in folder.iterdir() if path.suffix in _SOURCE_SUFFIXES)
         sources = tuple(dict.fromkeys(path for path in (*listed, *beside) if path.is_file()))
         for name in names:
-            found.setdefault(name, sources)
+            found.setdefault(name, UtilitySource(folder, sources))
     return found
 
 
@@ -73,6 +110,7 @@ def _first_literal(text: str, open_at: int) -> tuple[list[str], int]:
 def read_command_line(name: str, sources: Iterable[Path], *, root: Path) -> UtilityCommandLine:
     """``name``'s command line as its ``sources`` declare it; a ``source`` is named relative to ``root``."""
     options: dict[str, str] = {}
+    switches: set[str] = set()
     defaults: dict[str, tuple[str, str]] = {}
     arguments: list[str] = []
     standard: set[str] = set()
@@ -91,8 +129,10 @@ def read_command_line(name: str, sources: Iterable[Path], *, root: Path) -> Util
         for match in _OPTION.finditer(text):
             args, _ = _first_literal(text, match.end() - 1)
             option = _literal(args[0]) if args else None
-            if option is not None:
-                options.setdefault(option, at(match.start()))
+            if option is not None and option not in options:
+                options[option] = at(match.start())
+                if match.group("bool"):
+                    switches.add(option)
         for match in _ARGUMENT.finditer(text):
             args, _ = _first_literal(text, match.end() - 1)
             argument = _literal(args[0]) if args else None
@@ -104,54 +144,67 @@ def read_command_line(name: str, sources: Iterable[Path], *, root: Path) -> Util
             if option is not None and len(args) == 2:
                 defaults.setdefault(option, (args[1], at(match.start())))
     return UtilityCommandLine(
-        name=name, options=options, defaults=defaults, arguments=tuple(arguments), standard=frozenset(standard),
+        name=name, options=options, switches=frozenset(switches), defaults=defaults, arguments=tuple(arguments),
+        standard=frozenset(standard),
     )
 
 
-def compare_manifest(manifest: Any, command_line: UtilityCommandLine) -> list[dict[str, Any]]:
-    """The manifest against what the C++ declares: an option it lacks (``uncatalogued``), a flag the C++ never declares
-    (``unread``), and a default or positional count the two state differently (``disagreement``)."""
-    flags = {flag.name.lstrip("-"): flag for flag in manifest.flags}
-    declared = set(command_line.options) | command_line.standard
-    found: list[dict[str, Any]] = []
-    for option, where in sorted(command_line.options.items()):
-        if option not in flags:
-            found.append({"kind": "uncatalogued", "flag": f"-{option}", "source": where})
-    for option in sorted(set(flags) - declared):
-        found.append({"kind": "unread", "flag": f"-{option}", "note": "the manifest lists it; the C++ declares no such option"})
-    for option, (text, where) in sorted(command_line.defaults.items()):
-        flag = flags.get(option)
-        scanned = _default_value(text, cxx=True)
-        # An empty word is the C++'s "not given", not a value the manifest should state.
-        if flag is None or scanned is None or scanned == "":
-            continue
-        stated = _default_value(flag.default, cxx=False) if flag.default is not None else None
-        if stated != scanned:
-            found.append({
-                "kind": "disagreement", "flag": f"-{option}", "source": where,
-                "note": f"the manifest's default is {flag.default!r}; the C++ defaults it to {text.strip()}",
-            })
-    if command_line.arguments and len(command_line.arguments) != len(manifest.positional_args):
-        found.append({
-            "kind": "disagreement", "flag": None,
-            "note": (
-                f"the manifest lists {len(manifest.positional_args)} positional arguments; the C++ declares "
-                f"{len(command_line.arguments)} ({', '.join(command_line.arguments)})"
-            ),
-        })
-    return [{"utility": manifest.name, **item} for item in found]
+def _output(path: Path, value: object) -> str:
+    """A manifest output as a case-relative path pattern: a ``{time}`` segment becomes the instance placeholder."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{path}: each 'outputs' entry must be a non-empty string, got {value!r}")
+    pure = PurePosixPath(value)
+    if pure.is_absolute() or ".." in pure.parts:
+        raise ValueError(f"{path}: output {value!r} must stay inside the case: it is absolute or climbs out of it")
+    parts = ["{instance}" if part == "{time}" else part for part in value.split("/")]
+    for part in parts:
+        if part != "{instance}" and _PLACEHOLDER.search(part):
+            raise ValueError(
+                f"{path}: output {value!r} has a placeholder other than a whole {{time}} segment, which omniD cannot expand"
+            )
+    return "/".join(parts)
 
 
-def utility_manifest_report(
-    repository_root: Path, manifests: Mapping[str, Any], *, utilities: Iterable[str] | None = None,
-) -> dict[str, Any]:
-    """Each manifest, or each of ``utilities``, compared with the C++ its repository builds it from; a utility the
-    repository does not build is listed under ``not_built``, uncompared."""
-    root = Path(repository_root).resolve()
-    sources = utility_sources(root)
-    names = sorted(manifests if utilities is None else set(utilities) & set(manifests))
-    findings: list[dict[str, Any]] = []
-    for name in names:
-        if name in sources:
-            findings += compare_manifest(manifests[name], read_command_line(name, sources[name], root=root))
-    return {"findings": findings, "not_built": [name for name in names if name not in sources]}
+def read_manifest(path: Path, *, name: str) -> dict[str, Any]:
+    """The fields of the solver's ``utility.manifest.toml`` at ``path`` that omniD reads, as :class:`Utility` keyword
+    arguments; every other key is left alone. A field of the wrong type, an output outside the case, or a ``name`` other
+    than the ``EXE`` rule's is refused by name (``ValueError``)."""
+    try:
+        raw = tomllib.loads(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"{path}: cannot read the utility manifest: {exc}") from exc
+    if raw.get("name") != name:
+        raise ValueError(f"{path}: 'name' is {raw.get('name')!r}; the Make/files EXE rule beside it builds {name!r}")
+    if not isinstance(raw.get("description"), str):
+        raise ValueError(f"{path}: 'description' is required and must be a string")
+    if "\n" in raw["description"].strip():
+        raise ValueError(f"{path}: 'description' must be one line")
+    fields: dict[str, Any] = {}
+    for key in _TEXT_FIELDS:
+        if key in raw and not isinstance(raw[key], str):
+            raise ValueError(f"{path}: {key!r} must be a string, got {type(raw[key]).__name__}")
+        fields[key] = raw.get(key, "").strip()
+    outputs = raw.get("outputs", [])
+    if not isinstance(outputs, list):
+        raise ValueError(f"{path}: 'outputs' must be a list of paths, got {type(outputs).__name__}")
+    fields["outputs"] = tuple(dict.fromkeys(_output(path, value) for value in outputs))
+    return fields
+
+
+@lru_cache(maxsize=None)
+def _repository_utilities(root: Path) -> Mapping[str, Utility]:
+    found: dict[str, Utility] = {}
+    for name, (folder, sources) in sorted(utility_sources(root).items()):
+        manifest = folder / MANIFEST
+        found[name] = Utility(
+            name=name,
+            command_line=read_command_line(name, sources, root=root).to_json(),
+            **(read_manifest(manifest, name=name) if manifest.is_file() else {}),
+        )
+    return MappingProxyType(found)
+
+
+def repository_utilities(repository_root: Path) -> dict[str, Utility]:
+    """Every utility the repository at ``repository_root`` builds, by name, described from its source; read once per
+    root."""
+    return dict(_repository_utilities(Path(repository_root).resolve()))

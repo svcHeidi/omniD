@@ -306,9 +306,9 @@ omnidriver step --repo <cardiacFOAM> --run-document run.json --step solve   # si
 2. Checks the document's plugin identity against the selected stack.
 3. Re-normalizes the supplied `workflowDag` and enforces the **command
    allowlist**: each step's command must be a known OpenFOAM/driver core
-   command, a recognized case script (`Allrun`-family), an entry in the
-   active plugin's utility manifests (`get_utility_manifests()`, declaring
-   `produces`), or an executable installed under the loaded environment's
+   command, a recognized case script (`Allrun`-family), a utility the
+   supplied repository builds (`get_utilities`; none without `--repo`), or an
+   executable installed under the loaded environment's
    `$FOAM_APPBIN`/`$FOAM_USER_APPBIN` (any core OpenFOAM app or your own
    compiled utility). Arbitrary non-OpenFOAM commands are rejected before
    anything runs. The installed applications are looked up in the
@@ -1032,15 +1032,7 @@ describe it and add it to the catalogue. A suggested entry's `source_refs`
 are relative to the repository when the scanned root is its declared
 `source` (`repository.source_prefix`), and to the scanned root otherwise.
 
-Both commands also compare each utility manifest with the command line its
-C++ declares (the utility found by its `Make/files`; its `addOption`,
-`addBoolOption`, `addArgument` and `getOrDefault` literals), under
-`utility_manifests`: `compared`, then either `reason` (no manifests, no
-scanner, or no `--repo`) or `findings` and `not_built`. `--uncatalogued` lists
-an option the manifest lacks (`uncatalogued`) and a default or positional
-count stated differently (`disagreement`); `--unread` a flag the C++ never
-declares. A strict plan reports the same for each utility its DAG runs, and
-none of it fails a plan. Each plugin's
+None of the scan fails a plan. Each plugin's
 `dict_key_allowlist.json` records what the scan cannot establish:
 `unseen_reads` (catalogued keys read outside the source, such as by
 OpenFOAM's `Foam::Time`, or through a non-literal key) and, for
@@ -1255,10 +1247,14 @@ expression of other parameters is a string under its own key
    the catalog in full and `--item TNNP` one model: its states, compatible
    solvers and tissues, recommended exports.
 4. **What utilities may a step run?** Plain `describe`
-   lists `capability_manifest.utility_manifests`: each allowed utility's purpose, inputs, flags
-   with their defaults, positional arguments and `produces`. A manifest with
-   no `produces` authorises no step (`utility_without_produces`). Core names no
-   solver's utilities.
+   lists `capability_manifest.utilities`: each utility the supplied repository
+   builds (found by its `Make/files`), with the command line its C++ declares
+   (options with their defaults, positional arguments, the standard options
+   OpenFOAM's headers add) and, when the solver wrote a `utility.manifest.toml`
+   beside its `Make/`, its description, purpose, example and `outputs`. A step
+   may run any of them; an output a step does not declare is predicted as
+   optional, with no reader. Without `--repo` none is listed
+   (`utilities_note`). Core names no solver's utilities.
 5. **What does the C++ read that the catalogue lacks?** `omnidriver catalog --repo <tree> --uncatalogued`
    (see "The C++ scan" above). It fails by name when nothing was scanned (no C++
    source supplied, or a stack with no C++): an empty list would read as "all
@@ -1528,7 +1524,7 @@ If your agent depends on any of these, expect failure and consider a workaround 
 - `omnidriver/core/contracts/dictionary.py` — `DictEntry`, the catalogue entry (core)
 - `omnidriver/cardiacfoam/dict_entries_catalog.py`, `omnidriver/cardiacfoam/common_dict_entries.py` — every dict key with its constraints (`omnidriver.plugins` is the entry-point group name, not a package)
 - `omnidriver/cardiacfoam/ionic_model_catalog.py` — every ionic model
-- `omnidriver/core/utility_catalog.py` — utility manifest schema and `load_utility_manifests()`; roots come from the active plugin, not an ambient catalog
+- `omnidriver/core/utility_catalog.py` — `Utility`, a repository utility as the stack describes it, and `repository_utilities()`; `omnidriver/openfoam/utility_scanner.py` reads them from a supplied OpenFOAM repository
 - `omnidriver/cardiacfoam/solver_coupling.py` — cross-domain coupler rules
 - `omnidriver/core/strict_planning.py` — strict preflight report and RunDocument v3 assembly
 - `omnidriver/core/runtime/run_model.py` — RunDocument v3 model (any other version is refused)

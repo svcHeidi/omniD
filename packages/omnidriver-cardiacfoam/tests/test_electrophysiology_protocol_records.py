@@ -14,6 +14,7 @@ from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from utility_tree import with_utilities
 
 TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 PROTOCOLS = TUTORIALS / "electrophysiologyProtocols"
@@ -22,9 +23,11 @@ NEW_RECORDS = ("cable1DEikonalCV", "ionicHeterogeneity", "rotorInstability")
 
 
 def _plan(record: str, tmp_path, study: dict | None = None):
+    # The probe record runs a utility, which only a supplied repository authorizes.
+    context = with_utilities(load_plugin_context("cardiacfoam"), tmp_path / "repository", "ionicHeterogeneityProbe")
     return strict_plan(
         record, overrides={"cases_root": str(TUTORIALS), **(study or {})},
-        scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
+        scratch_root=tmp_path / "scratch", driver_context=context,
     )
 
 
@@ -79,6 +82,6 @@ def test_a_solving_record_predicts_the_solvers_fields_in_serial_and_in_parallel(
 
 
 def test_the_utility_only_record_predicts_no_solver_field(tmp_path):
-    ids = {a.artifact_id for a in _plan("ionicHeterogeneity", tmp_path).expected_artifacts}
-    assert "single_cell_trace" not in ids
-    assert "ionic_heterogeneity_ap_metrics" in ids
+    artifacts = _plan("ionicHeterogeneity", tmp_path).expected_artifacts
+    assert "single_cell_trace" not in {a.artifact_id for a in artifacts}
+    assert "postProcessing/ionicHeterogeneityProbe/AP_metrics.csv" in {a.path_pattern for a in artifacts}

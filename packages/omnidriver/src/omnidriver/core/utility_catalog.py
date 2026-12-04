@@ -1,394 +1,53 @@
-"""Utility manifest catalog: loads ``utility.manifest.toml`` sidecars from a plugin-supplied utilities root.
+"""A solver utility as the stack describes it from the supplied repository.
 
-Core names no solver's utilities; the dataclasses below define the schema."""
+Core reads a utility's name and its outputs; its description and command line are passed through to the agent
+unread."""
 
 from __future__ import annotations
 
-import tomllib
-from collections.abc import Mapping
-from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
-from types import MappingProxyType
-from typing import Final
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from .runtime.models import _validate_path_pattern
 
-MANIFEST_FILENAME: Final[str] = "utility.manifest.toml"
+if TYPE_CHECKING:
+    from .plugin_interface import DriverContext
 
-ALLOWED_CATEGORIES: Final[frozenset[str]] = frozenset(
-    {
-        "mesh",
-        "field-setup",
-        "post-processing",
-        "io-conversion",
-        "verification",
-        "parametric-sweep",
-    }
-)
-
-_REQUIRED_FIELDS: Final[frozenset[str]] = frozenset({"name", "description", "category"})
-
-_KNOWN_FIELDS: Final[frozenset[str]] = frozenset(
-    {
-        "name",
-        "description",
-        "purpose",
-        "inputs",
-        "requires_mesh",
-        "flags",
-        "example",
-        "category",
-        "positional_args",
-        "produces",
-    }
-)
-
-_KNOWN_FLAG_FIELDS: Final[frozenset[str]] = frozenset(
-    {"name", "description", "takes_value", "argument_kind", "required", "default"}
-)
-
-_KNOWN_POSITIONAL_ARG_FIELDS: Final[frozenset[str]] = frozenset(
-    {"name", "argument_kind", "description"}
-)
-
-_KNOWN_PRODUCES_FIELDS: Final[frozenset[str]] = frozenset(
-    {
-        "artifact_id",
-        "path_pattern",
-        "format",
-        "description",
-        "produced_by",
-        "variables",
-        "optional",
-        "instance_indexed",
-    }
-)
+#: Why a stack lists no utility when no repository was supplied; ``describe`` and a refused command say it.
+NO_REPOSITORY = "no repository was supplied (--repo), so none of its utilities is listed or authorized"
 
 
 @dataclass(frozen=True)
-class PositionalArg:
-    """Metadata for a single positional argument of a utility."""
+class Utility:
+    """A program the supplied repository builds.
 
-    name: str
-    """Argument name, e.g. 'vtk_file'."""
-
-    argument_kind: str
-    """Plugin-chosen, non-empty. Not validated against a closed set."""
-
-    description: str
-    """What the argument represents."""
-
-
-@dataclass(frozen=True)
-class UtilityFlag:
-    """Metadata for a single CLI flag exposed by a utility."""
-
-    name: str
-    """Flag name, e.g. '-noScale'."""
-
-    description: str
-    """What the flag does."""
-
-    takes_value: bool = False
-    """Whether the flag accepts a follow-on argument."""
-
-    argument_kind: str = ""
-    """Plugin-chosen; empty means not specified. Not validated against a
-    closed set."""
-
-    required: bool = False
-    """Whether the flag is mandatory."""
-
-    default: str | None = None
-    """Default value as a string, or None if not specified."""
-
-
-@dataclass(frozen=True)
-class ProducesEntry:
-    """Structured output declaration for a utility."""
-
-    artifact_id: str
-    """Stable identifier within the manifest."""
-
-    path_pattern: str
-    """Case-relative path; may contain {case_id} / {instance} placeholders."""
-
-    format: str
-    """Plugin-chosen, non-empty. See ``core.runtime.models.ArtifactFormat``
-    — open by design, not validated against a closed set."""
-
-    description: str = ""
-    """Human-readable purpose. May be empty."""
-
-    produced_by: str = ""
-    """Utility/solver name that writes this artifact. Empty means implicit."""
-
-    variables: tuple[str, ...] = ()
-    """Per-variable structure inside the file. () means no per-variable structure."""
-
-    optional: bool = False
-    """True when the artifact appears only under specific configurations."""
-
-    instance_indexed: bool = False
-    """True for an output written once per declared instance."""
-
-
-@dataclass(frozen=True)
-class UtilityManifest:
-    """Parsed metadata for a single adapter utility."""
-
-    name: str
-    """Utility name; matches the parent directory name."""
-
-    description: str
-    """One-line purpose summary."""
-
-    purpose: str
-    """Extended description (2–4 sentences). May be empty."""
-
-    inputs: tuple[str, ...]
-    """Case-relative paths the utility reads. May be empty."""
-
-    requires_mesh: bool
-    """True when the utility needs a mesh or equivalent spatial input."""
-
-    flags: tuple[UtilityFlag, ...]
-    """CLI flags the utility registers beyond the environment defaults."""
-
-    example: str
-    """Representative command-line invocation. May be empty."""
-
-    category: str
-    """Functional category; one of ALLOWED_CATEGORIES."""
-
-    source_path: Path
-    """Absolute path to the manifest file; populated by the loader."""
-
-    positional_args: tuple[PositionalArg, ...] = ()
-    """Ordered list of positional arguments. May be empty."""
-
-    produces: tuple[ProducesEntry, ...] = ()
-    """Structured output declarations. May be empty."""
-
-
-def _parse_positional_arg(raw: object, manifest_path: Path) -> PositionalArg:
-    if not isinstance(raw, dict):
-        raise ValueError(
-            f"{manifest_path}: each positional_args entry must be a TOML inline table, "
-            f"got {type(raw).__name__!r}"
-        )
-    unknown = set(raw) - _KNOWN_POSITIONAL_ARG_FIELDS
-    if unknown:
-        raise ValueError(
-            f"{manifest_path}: unknown field(s) in positional_args entry: {sorted(unknown)}"
-        )
-    for required_field in ("name", "argument_kind", "description"):
-        if required_field not in raw:
-            raise ValueError(
-                f"{manifest_path}: positional_args entry is missing {required_field!r}"
-            )
-    kind = raw["argument_kind"]
-    if not isinstance(kind, str) or not kind:
-        raise ValueError(
-            f"{manifest_path}: positional_args entry {raw['name']!r} has an "
-            f"invalid argument_kind {kind!r}; must be a non-empty string"
-        )
-    return PositionalArg(
-        name=raw["name"],
-        argument_kind=kind,
-        description=raw["description"],
-    )
-
-
-def _parse_produces_entry(raw: object, manifest_path: Path) -> ProducesEntry:
-    if not isinstance(raw, dict):
-        raise ValueError(
-            f"{manifest_path}: each produces entry must be a TOML inline table or table, "
-            f"got {type(raw).__name__!r}"
-        )
-    unknown = set(raw) - _KNOWN_PRODUCES_FIELDS
-    if unknown:
-        raise ValueError(
-            f"{manifest_path}: unknown field(s) in produces entry: {sorted(unknown)}"
-        )
-    for required_field in ("artifact_id", "path_pattern", "format"):
-        if required_field not in raw:
-            raise ValueError(
-                f"{manifest_path}: produces entry is missing {required_field!r}"
-            )
-    fmt = raw["format"]
-    if not isinstance(fmt, str) or not fmt:
-        raise ValueError(
-            f"{manifest_path}: produces entry {raw['artifact_id']!r} has an "
-            f"invalid format {fmt!r}; must be a non-empty string"
-        )
-    pattern: str = raw["path_pattern"]
-    # Reuse DataArtifact.__post_init__'s validator so a manifest author
-    # cannot introduce a third placeholder convention.
-    try:
-        _validate_path_pattern(pattern)
-    except ValueError as exc:
-        raise ValueError(
-            f"{manifest_path}: produces entry {raw['artifact_id']!r}: {exc}"
-        ) from exc
-
-    raw_variables = raw.get("variables", [])
-    if not isinstance(raw_variables, list):
-        raise ValueError(
-            f"{manifest_path}: produces entry {raw['artifact_id']!r}: "
-            f"'variables' must be a list, got {type(raw_variables).__name__!r}"
-        )
-
-    return ProducesEntry(
-        artifact_id=raw["artifact_id"],
-        path_pattern=pattern,
-        format=fmt,
-        description=raw.get("description", ""),
-        produced_by=raw.get("produced_by", ""),
-        variables=tuple(raw_variables),
-        optional=bool(raw.get("optional", False)),
-        instance_indexed=bool(raw.get("instance_indexed", False)),
-    )
-
-
-def _parse_flag(raw: object, manifest_path: Path) -> UtilityFlag:
-    if not isinstance(raw, dict):
-        raise ValueError(
-            f"{manifest_path}: each [[flags]] entry must be a TOML table, "
-            f"got {type(raw).__name__!r}"
-        )
-    unknown = set(raw) - _KNOWN_FLAG_FIELDS
-    if unknown:
-        raise ValueError(
-            f"{manifest_path}: unknown field(s) in [[flags]]: {sorted(unknown)}"
-        )
-    if "name" not in raw:
-        raise ValueError(f"{manifest_path}: [[flags]] entry is missing 'name'")
-    if "description" not in raw:
-        raise ValueError(
-            f"{manifest_path}: [[flags]] entry {raw['name']!r} is missing 'description'"
-        )
-    argument_kind = raw.get("argument_kind", "")
-    if argument_kind and not isinstance(argument_kind, str):
-        raise ValueError(
-            f"{manifest_path}: [[flags]] entry {raw['name']!r} has a non-string "
-            f"argument_kind {argument_kind!r}"
-        )
-    raw_default = raw.get("default", None)
-    if raw_default is not None and not isinstance(raw_default, str):
-        raise ValueError(
-            f"{manifest_path}: [[flags]] entry {raw['name']!r}: "
-            f"'default' must be a string, got {type(raw_default).__name__!r}"
-        )
-    return UtilityFlag(
-        name=raw["name"],
-        description=raw["description"],
-        takes_value=bool(raw.get("takes_value", False)),
-        argument_kind=argument_kind,
-        required=bool(raw.get("required", False)),
-        default=raw_default,
-    )
-
-
-def _parse_manifest(toml_path: Path) -> UtilityManifest:
-    """Parse and validate a single ``utility.manifest.toml`` file."""
-    with toml_path.open("rb") as fh:
-        raw = tomllib.load(fh)
-
-    unknown = set(raw) - _KNOWN_FIELDS
-    if unknown:
-        raise ValueError(
-            f"{toml_path}: unknown TOML field(s): {sorted(unknown)}"
-        )
-
-    missing = _REQUIRED_FIELDS - set(raw)
-    if missing:
-        raise ValueError(
-            f"{toml_path}: missing required field(s): {sorted(missing)}"
-        )
-
-    name: str = raw["name"]
-    dir_name: str = toml_path.parent.name
-
-    if name != dir_name:
-        raise ValueError(
-            f"{toml_path}: 'name' field {name!r} does not match "
-            f"directory name {dir_name!r}"
-        )
-
-    category: str = raw["category"]
-    if category not in ALLOWED_CATEGORIES:
-        raise ValueError(
-            f"{toml_path}: 'category' {category!r} is not in "
-            f"ALLOWED_CATEGORIES: {sorted(ALLOWED_CATEGORIES)}"
-        )
-
-    raw_flags = raw.get("flags", [])
-    if not isinstance(raw_flags, list):
-        raise ValueError(f"{toml_path}: 'flags' must be a TOML array of tables")
-
-    flags = tuple(_parse_flag(f, toml_path) for f in raw_flags)
-
-    raw_positional = raw.get("positional_args", [])
-    if not isinstance(raw_positional, list):
-        raise ValueError(f"{toml_path}: 'positional_args' must be a TOML array")
-
-    positional_args = tuple(_parse_positional_arg(a, toml_path) for a in raw_positional)
-
-    raw_produces = raw.get("produces", [])
-    if not isinstance(raw_produces, list):
-        raise ValueError(f"{toml_path}: 'produces' must be a TOML array")
-
-    produces = tuple(_parse_produces_entry(e, toml_path) for e in raw_produces)
-
-    return UtilityManifest(
-        name=name,
-        description=raw["description"],
-        purpose=raw.get("purpose", ""),
-        inputs=tuple(raw.get("inputs", [])),
-        requires_mesh=bool(raw.get("requires_mesh", True)),
-        flags=flags,
-        example=raw.get("example", ""),
-        category=category,
-        source_path=toml_path,
-        positional_args=positional_args,
-        produces=produces,
-    )
-
-
-@lru_cache(maxsize=None)
-def load_utility_manifests(utilities_root: Path) -> Mapping[str, UtilityManifest]:
-    """Walk ``utilities_root/*/utility.manifest.toml`` and return a read-only name → manifest map, parsed once per root.
-
-    Loader guarantees:
-    - Non-directory entries under ``utilities_root`` are silently skipped.
-    - A directory with no manifest is not loaded (but the contract test will
-      flag it as a missing manifest).
-    - Raises ``ValueError`` for: name/directory mismatch, unknown TOML fields,
-      missing required fields, unknown category, or duplicate utility names.
+    ``description``, ``purpose`` and ``example`` are the solver's own prose, empty when it wrote none.
+    ``command_line`` is what the program's source declares, in the stack's JSON shape. ``outputs`` are the
+    case-relative path patterns the solver says it writes; ``{instance}`` marks one written per instance directory.
     """
-    catalog: dict[str, UtilityManifest] = {}
 
-    if not utilities_root.is_dir():
-        return MappingProxyType(catalog)
+    name: str
+    description: str = ""
+    purpose: str = ""
+    example: str = ""
+    command_line: dict[str, Any] = field(default_factory=dict)
+    outputs: tuple[str, ...] = ()
 
-    for child in sorted(utilities_root.iterdir()):
-        if not child.is_dir():
-            continue
-        manifest_path = child / MANIFEST_FILENAME
-        if not manifest_path.exists():
-            continue
+    def __post_init__(self) -> None:
+        for pattern in self.outputs:
+            _validate_path_pattern(pattern)
 
-        manifest = _parse_manifest(manifest_path)
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "description": self.description, "purpose": self.purpose, "example": self.example,
+            "command_line": self.command_line, "outputs": list(self.outputs),
+        }
 
-        if manifest.name in catalog:
-            raise ValueError(
-                f"Duplicate utility name {manifest.name!r}: "
-                f"found in both {catalog[manifest.name].source_path} "
-                f"and {manifest_path}"
-            )
 
-        catalog[manifest.name] = manifest
-
-    return MappingProxyType(catalog)
+def repository_utilities(driver_context: "DriverContext | None") -> dict[str, Utility]:
+    """The utilities the supplied repository builds, by name (the stack's ``get_utilities``); none without a
+    repository."""
+    repository = getattr(driver_context, "repository", None)
+    if repository is None:
+        return {}
+    return driver_context.stack.call("get_utilities", repository=repository)

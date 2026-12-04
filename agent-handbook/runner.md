@@ -11,7 +11,7 @@ with `--repo <solver repository>` or, for a solver with no repository,
    `host` (laptop or scheduler allocation) and a serial and 2-rank preflight. `AGENT_GUIDE.md`: "A solver's shell: `omnidriver env`".
 2. `omnidriver describe`: the stack's `records` (with `serial_only` and their
    `inputs`), the repository's `scripts` and the utilities a step may run
-   (`capability_manifest.utility_manifests`). `AGENT_GUIDE.md`: "Selecting the stack",
+   (`capability_manifest.utilities`, with `--repo`). `AGENT_GUIDE.md`: "Selecting the stack",
    "Repository scripts".
 3. `omnidriver describe --entry <record>`: the record's keys in three tiers
    (`record_surface.keys`: active, in light form; `reachable`: groups a study

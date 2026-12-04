@@ -100,26 +100,31 @@ def test_mpi_wrapped_authorized_solver_is_accepted() -> None:
     )
 
 
-def test_a_manifest_that_declares_outputs_authorises_its_utility(tmp_path) -> None:
-    """Auxiliary commands are the stack's, derived from its manifests, so no provider restates them."""
-    from pathlib import Path
+def _with_repository(context, root):
+    import dataclasses
 
-    from omnidriver.core.utility_catalog import ProducesEntry, UtilityManifest
+    from omnidriver.core.repository import Repository
 
-    def manifest(name: str, produces: tuple) -> UtilityManifest:
-        return UtilityManifest(
-            name=name, description="d", purpose="", inputs=(), requires_mesh=False, flags=(), example="",
-            category="mesh", source_path=Path(tmp_path), produces=produces,
-        )
+    return dataclasses.replace(context, repository=Repository(
+        root=root, plugin="toy", tutorials=root / "tutorials", source=root / "src", scripts=root / "scripts",
+    ))
 
-    class WithUtilities(ToyProvider):
-        def get_utility_manifests(self) -> dict:
-            return {
-                "writes": manifest("writes", (ProducesEntry(artifact_id="f", path_pattern="0/field", format="openfoam_field"),)),
-                "silent": manifest("silent", ()),
-            }
 
-    context = driver_context(WithUtilities(), source="test:commands")
-    assert context.stack.call("get_auxiliary_commands") == frozenset({"writes"})
-    assert validate_workflow_commands(_dag("writes"), driver_context=context) == ()
-    assert {d.code for d in validate_workflow_commands(_dag("silent"), driver_context=context)}
+class _WithUtilities(ToyProvider):
+    def get_utilities(self, *, repository) -> dict:
+        from omnidriver.core.utility_catalog import Utility
+
+        return {"silent": Utility(name="silent")}
+
+
+def test_a_utility_the_supplied_repository_builds_is_authorized_whatever_it_writes(tmp_path) -> None:
+    context = _with_repository(driver_context(_WithUtilities(), source="test:commands"), tmp_path)
+    assert validate_workflow_commands(_dag("silent"), driver_context=context) == ()
+    assert context.stack.call("get_auxiliary_commands") == frozenset()
+
+
+def test_without_a_repository_no_utility_is_authorized() -> None:
+    context = driver_context(_WithUtilities(), source="test:commands")
+    (refusal,) = validate_workflow_commands(_dag("silent"), driver_context=context)
+    assert refusal.code == "unknown_workflow_command"
+    assert "no repository script or utility is declared" in refusal.message

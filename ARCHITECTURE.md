@@ -108,8 +108,8 @@ directions above.
 omniD relates to a solver by its current `main`, a released version (a tag,
 or a package version such as TorchCor's) or a pull request number, never by a
 commit hash, and holds no frozen copy of a solver's files as the truth about
-the solver. What a solver states (its C++ keys, tutorials, utility manifests
-and build) is read from the checkout or binary the caller supplies, and
+the solver. What a solver states (its C++ keys, tutorials, utilities with
+their manifests, and build) is read from the checkout or binary the caller supplies, and
 `omnidriver check` and `catalog --uncatalogued` report where omniD's catalogues
 differ from it. A test may hold a snippet of a solver's text as input to
 omniD's own parser; it says what it checks and cites a path, never a commit or
@@ -183,7 +183,7 @@ nowhere. Where the solvers differ, the row says so.
 | axes, readers | data: `record_surface.axes`, `record_surface.readers` (a format with no reader is `reader: null`) | same | same |
 | numerics, orders | data: `menu_attributes` (`formal_order`, `stated_by`, `settled_by`) on the fvSchemes tables and cardiacFOAM's `solutionAlgorithm`, `batchedIntegrator` and `timeCouplingScheme` | unknown | unknown |
 | ionic models | data: `catalog --named ionic_model_catalog` (cardiacFOAM) | unknown: a free string | one model |
-| utilities | data: `describe`'s `capability_manifest.utility_manifests` (flags, arguments, `produces`); drift under `catalog --uncatalogued`/`--unread` | n/a | n/a |
+| utilities | data: `describe --repo`'s `capability_manifest.utilities`, each utility the repository's `Make/files` build: the command line read from its C++, and the description and `outputs` of the solver's own `utility.manifest.toml` | n/a | n/a |
 | native studies | prose: the solver guidance points at `setup/studies/`; no command lists them | prose: `benchmarks/niederer2011/oblique/` | same as openCARP |
 | current case values | data: `record_surface.keys[].value`, on each active key of a document the partition judges (`electroProperties`, `physicsProperties`, `prePacingProperties`, `controlDict`, `fvSchemes`, the substrate utility dictionaries) | unknown | unknown |
 | shell | data: `env` (`variables`, `shell_prefix`, `commands`, `preflight`) | same | same |

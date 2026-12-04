@@ -10,8 +10,10 @@ selects actions.
    algorithm. Discover mechanical facts; ask the user only for the other two,
    when evidence cannot decide them.
 3. Publish the smallest evidence-backed slice as the objects core defines: a
-   record pointing at the native case, catalogue entries, utility manifests
-   with their `produces`, and a reader for each declared output format.
+   record pointing at the native case whose steps declare the outputs they
+   rely on, catalogue entries, and a reader for each declared output format.
+   A utility's command line and manifest are the solver repository's, read
+   from `--repo`.
 4. Reuse omniD, core and the OpenFOAM layer before writing a parser or a core
    abstraction; add to core only for a reproduced generic defect. For
    OpenFOAM dictionaries and utilities, start from the scan
@@ -69,7 +71,7 @@ Implement what your solver has; omit the rest. Do not write stubs.
 | operation | refused by name without | read when present |
 |---|---|---|
 | join a stack | — | `get_profile` (case files, C++ mapping, environment connection, `requires`) |
-| `describe`, `catalog` | — | `get_tutorial_records`, `get_record_key_catalog`, `partition_record_keys`, `get_agent_guidance`, `get_named_catalogs`, `get_dictionary_catalog` (the stack derives `get_dict_entries` from it, and refuses a provider that implements that), `get_owned_documents`, `get_utility_manifests`, `get_dict_key_scanner`, `get_utility_manifest_scanner` |
+| `describe`, `catalog` | — | `get_tutorial_records`, `get_record_key_catalog`, `partition_record_keys`, `get_agent_guidance`, `get_named_catalogs`, `get_dictionary_catalog` (the stack derives `get_dict_entries` from it, and refuses a provider that implements that), `get_owned_documents`, `get_utilities`, `get_dict_key_scanner` |
 | strict plan | — (no `get_environment_diagnostics` is an `environment_capability_unavailable` error in the plan) | the command members, `predict_data_artifacts`, `get_plan_diagnostics`, `inspect_effective_configuration`, `get_case_runtime_conventions` |
 | run a record case | `get_record_key_validator`, `get_case_value_comparator`, `get_config_value_reader` | `validate_run_semantics`, `get_loaded_environment`, `explain_step_failure`, `get_step_log_files`, `get_log_redaction_patterns`, the provenance members |
 | write a case (a study patch) | `resolve_case_mutation` + `get_supported_mutation_modes`, `render_case_files` + `get_rendered_formats` (each pair from one provider) | — |

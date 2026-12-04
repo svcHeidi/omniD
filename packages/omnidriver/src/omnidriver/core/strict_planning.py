@@ -113,18 +113,6 @@ def _workflow_diagnostic_to_strict(diagnostic: WorkflowDiagnostic) -> StrictDiag
     )
 
 
-def _utility_produces_by_command(
-    driver_context: "DriverContext",
-) -> dict[str, tuple[str, ...]]:
-    """The active plugin's utilities, keyed to the artifacts they declare."""
-
-    from omnidriver.core.capability_manifest import utility_produces
-
-    return utility_produces(
-        driver_context.stack.call("get_utility_manifests")
-    )
-
-
 def _workflow_command_diagnostics(
     workflow_dag: dict[str, Any] | None,
     driver_context: "DriverContext",
@@ -326,7 +314,6 @@ def _strict_plan_for_spec(
     workflow_dag, workflow_diagnostics_raw = normalize_workflow_dag(
         spec.metadata.get("workflow_dag") if spec.metadata else None,
         expected_artifacts=workflow_output_artifacts(artifacts),
-        utility_produces=_utility_produces_by_command(driver_context),
         driver_context=driver_context,
     )
     workflow_diagnostics = tuple(

@@ -64,7 +64,7 @@ def test_generic_plan_still_produces_a_usable_contract(tmp_path, monkeypatch) ->
 
 def test_generic_describe_stack_names_no_cardiac_command(tmp_path) -> None:
     manifest = describe_stack(driver_context(E2EFolderPlugin(), source="test"))["capability_manifest"]
-    assert manifest["allowed_commands"]["utilities"] == {}
+    assert manifest["allowed_commands"]["utilities"] == []
     assert "cardiacFoam" not in manifest["allowed_commands"]["plugin"]
 
 
