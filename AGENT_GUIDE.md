@@ -1190,8 +1190,8 @@ expression of other parameters is a string under its own key
 | `sweep_stopped` | a signal stopped the sweep |
 | `unknown_problem` | a problem library holds no problem of that id |
 | `problem_invalid` | a problem definition breaks its library's schema |
-| `mms_root_not_supplied` | a verification command that needs a problem's mathematics needs --mms-root or CARDIAC_MMS_ROOT |
-| `mms_root_invalid` | the supplied cardiac-mms checkout lacks a generator, holds another version of one already imported, or does not state what the verifier reads from it |
+| `mms_root_not_supplied` | a verification command that needs a problem's mathematics needs a manufactured-solutions checkout, supplied with --mms-root or the environment variable the command names |
+| `mms_root_invalid` | the supplied manufactured-solutions checkout lacks a generator, holds another version of one already imported, or does not state what the verifier reads from it |
 | `results_invalid` | a solver's results for a verification problem are malformed, repeat a level or give a field at only some levels |
 | `non_finite_values` | a field to be compared holds a NaN or an infinity, so it has no error norm |
 | `errors_unusable` | an error that is not finite and positive has no convergence order |

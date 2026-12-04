@@ -96,7 +96,8 @@ concepts core legitimately owns, and core owns the concept, not its spelling.
 The checkable rule: core may name a binding only where it is reached through a
 declared role, a provider member or a documented, overridable default; a
 hardcoded string with no declaration path is a defect. `scripts/check-core-shape.py`
-fails on any OpenFOAM layout token in core (its baseline,
+fails on any OpenFOAM layout token in core, and on any cardiac word in its
+source text, prose and help text included (its baseline,
 `scripts/core-shape-baseline.txt`, is empty and may only shrink), and
 `scripts/check-openfoam-shape.py` does the same for cardiac vocabulary in the
 OpenFOAM layer; `scripts/check-import-boundaries.py` enforces the import

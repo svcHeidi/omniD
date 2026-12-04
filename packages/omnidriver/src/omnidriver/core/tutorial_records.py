@@ -550,8 +550,8 @@ class TutorialRecord:
     workflow_variants: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     #: The reserved study name that selects among ``workflow_variants`` --
     #: declared by the record, never a name core invents (core reserves the
-    #: mechanism only, no selector name of its own -- cardiacFOAM's records
-    #: declare ``"mesh"`` themselves). ``None`` when the record declares no
+    #: mechanism only, no selector name of its own -- a plugin's records
+    #: declare it themselves). ``None`` when the record declares no
     #: variants to select among.
     variant_selector: str | None = None
     #: The ``workflow_variants`` key a study that names no route runs (see

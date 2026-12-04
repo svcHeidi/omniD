@@ -39,8 +39,8 @@ def _plugin_catalogs(driver_context: "DriverContext") -> dict[str, Any]:
     """The stack's named catalogs, each table of named items listed by name:
     ``omnidriver catalog --named <catalog> [--item <name>]`` gives the detail.
 
-    The catalog names and their contents are plugin vocabulary (e.g. the
-    cardiac plugin's ionic_model_catalog/active_tension_catalog); core only
+    The catalog names and their contents are plugin vocabulary (e.g. a
+    plugin's model catalogues); core only
     namespaces the whole mapping under this key and serializes it."""
     return {
         name: {

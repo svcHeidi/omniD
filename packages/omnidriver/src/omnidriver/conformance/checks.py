@@ -426,7 +426,7 @@ def check_discoverable(target: ConformanceTarget) -> CheckVerdict:
 
     The target's patch key is looked up through ``record_surface``'s key
     grammar (``[Int]``, ``<name>`` segments, open documents), so a catalogue
-    may list a named segment (cardiacFOAM's
+    may list a named segment (a plugin's
     ``regions.<region_name>.baseline``) or a document whose keys have no
     catalogue. Each listed axis's kind must match its contract's, and every
     bare study name the target itself uses (``base_study`` and

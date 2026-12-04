@@ -42,7 +42,7 @@ def _build(argv: list[str]) -> int:
     parser.add_argument("--plugin", required=True, help="An installed plugin id whose package declares a case builder.")
     parser.add_argument("--out", required=True, metavar="DIR", help="The case directory to write.")
     parser.add_argument("--select", action="append", default=[], metavar="NAME=VALUE",
-                        help="A discriminator the catalogue branches on, such as myocardiumSolver=singleCellSolver.")
+                        help="A discriminator the catalogue branches on, such as solver=variantName.")
     parser.add_argument("--set", action="append", default=[], metavar="PATH=VALUE", dest="set_values",
                         help="A catalogue key to set, by its driver path.")
     parser.add_argument("--option", action="append", default=[], metavar="NAME=VALUE",

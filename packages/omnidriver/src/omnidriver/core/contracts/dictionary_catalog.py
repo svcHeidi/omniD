@@ -13,7 +13,7 @@ from .dictionary import DictEntry
 class DictionaryCatalog:
     """Dictionary entries grouped by their concrete OpenFOAM document.
 
-    Document names are plugin vocabulary (for example ``electroProperties``),
+    Document names are plugin vocabulary (for example ``transportProperties``),
     not a core requirement. The core only relies on deterministic grouping and
     globally unique driver paths.
     """
