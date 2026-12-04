@@ -105,6 +105,8 @@ def test_a_derived_constant_states_which_value_a_solver_uses_and_its_tolerance(k
         ("cell_model", "shares_with_pde", ["Cm", "Beta"], "cell_model.shares_with_pde"),
         ("units", "Iion", "per_unit_volume", "units.Iion"),
         ("units", "system", "SI", "units.system"),
+        ("units", "si", {"x": "m", "Gamma": "S/m"}, "units.si"),
+        ("units", "si", {"x": ""}, "units.si"),
         ("domain", "dimension_d_uses", "last_d_intervals", "domain.dimension_d_uses"),
         ("initial", "points", {"finite_volume": "vertices", "finite_element": "nodes"}, "initial.points"),
     ],

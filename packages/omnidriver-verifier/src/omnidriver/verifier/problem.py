@@ -24,7 +24,8 @@ MESH_KINDS = ("hex", "tet")
 DISCRETISATIONS = ("finite_volume", "finite_element")
 #: Where a discretisation holds its unknowns, and so where an exact field is evaluated against it.
 POINTS = {"finite_volume": ("cell_centres",), "finite_element": ("nodes",)}
-#: Which value of a derived constant a solver is given: the native literal, or the value derived from the data.
+#: Which value of a derived constant a solver is given: the literal its generator states, or the value derived from
+#: the data.
 DERIVED_USES = ("native", "derived")
 UNIT_SYSTEMS = ("dimensionless",)
 #: What the cell model's current is per: the PDE form decides it.
@@ -62,7 +63,7 @@ _BLOCKS: dict[str, frozenset[str] | None] = {
     "id": None, "title": None, "equation": None, "dimensions": None, "mesh_progression": None, "cites": None,
     "mms": frozenset({"generator"}),
     "pde": frozenset({"equation", "unknown", "parameters", "tensors"}),
-    "units": frozenset({"system", "system_reason", "native", "Iion", "Iion_reason", "fixed_capacitance"}),
+    "units": frozenset({"system", "system_reason", "si", "Iion", "Iion_reason", "fixed_capacitance"}),
     "domain": frozenset({"box", "dimension_d_uses"}), "time": frozenset({"start", "end", "report_when"}),
     "parameters": None,
     "derived": None, "fields": None, "exact": None,
@@ -75,7 +76,7 @@ _DERIVED_KEYS = frozenset({"expression", "native", "use", "use_reason", "toleran
 #: What the generator states: whole blocks, and keys of two blocks the TOML fills the rest of.
 _GENERATED_BLOCKS = ("parameters", "fields", "exact", "source")
 _GENERATED_KEYS = {"cell_model": frozenset({"rates", "Iion"}), "derived": frozenset({"expression", "native"})}
-# The owner's ladder departs from an exact h**2 scaling by 0.45% between its two coarsest levels.
+# The ladders depart from an exact h**2 scaling by 0.45% between their two coarsest levels.
 _LADDER_SCALING_TOLERANCE = 0.01
 _ALLOWED_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Call, ast.Name, ast.Load, ast.Constant,
                   ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd)
@@ -254,10 +255,10 @@ def validate_problem(problem: Mapping[str, Any]) -> None:
     for key in ("system_reason", "Iion_reason"):
         _reason(f"units.{key}", units[key])
     _fixed_capacitance(_table("units.fixed_capacitance", units["fixed_capacitance"]), pde, parameters, tensors)
-    unit_names = _table("units.native", units["native"])
+    unit_names = _table("units.si", units["si"])
     stray = sorted(set(unit_names) - {*space, TIME, unknown, *parameters, *tensors})
     if stray or not all(isinstance(unit, str) and unit for unit in unit_names.values()):
-        raise ProblemError(f"units.native: {stray or 'an empty unit'} names no coordinate, unknown or parameter")
+        raise ProblemError(f"units.si: {stray or 'an empty unit'} names no coordinate, unknown or parameter")
 
     time = problem["time"]
     report_when = _rule("time.report_when", time["report_when"])
