@@ -236,7 +236,7 @@ entrypoint, in order, as the case's `args`:
 
 ```bash
 omnidriver plan --strict --repo <cardiacFOAM> --scratch-dir <scratch> \
-  --case <cardiacFOAM>/tutorials/manufacturedSolutions/monodomainPseudoECG \
+  --case <cardiacFOAM>/tutorials/manufacturedSolutions/monodomain/cube \
   -- -mesh hex -dim 1 -N 10 -field fda -dt 0.00892857
 ```
 
@@ -371,7 +371,8 @@ one step are refused per case).
 and keys.
 
 `niederer2011` is a **tutorial record** (`records/niederer_2011.py`), a thin,
-declarative pointer at the native case (`benchmarks/NiedererEtAl2011verification`). Its
+declarative pointer at the benchmark's monodomain case, which it finds by what the case's
+dictionaries select (`describe --entry niederer2011` names it). Its
 study names real `document:dotted.path` keys and its own `dx`/`tetDx` axes
 directly, in the case's own units (metres, seconds):
 
@@ -393,12 +394,12 @@ directly, in the case's own units (metres, seconds):
 }
 ```
 
-This is the native study
-`benchmarks/NiedererEtAl2011verification/setup/studies/cartesianConvergence/sweep_hex_convergence.json`:
+This is the study `setup/studies/cartesianConvergence/sweep_hex_convergence.json` of the
+record's own case:
 Niederer et al. (2011)'s grid, Δx 0.5/0.2/0.1 mm × Δt 0.05/0.01/0.005 ms,
 with `endTime` per Δx chosen so every probe has activated. Run it from
 the native repository root:
-`omnidriver sweep-plan --repo . --scratch-dir <scratch> --spec tutorials/benchmarks/NiedererEtAl2011verification/setup/studies/cartesianConvergence/sweep_hex_convergence.json`.
+`omnidriver sweep-plan --repo . --scratch-dir <scratch> --spec tutorials/<the niederer2011 case>/setup/studies/cartesianConvergence/sweep_hex_convergence.json`.
 
 One case with study values is the same spec with one-value axes:
 
@@ -417,7 +418,7 @@ gradient scheme into `local/` and a patch of `gradSchemes` would have no effect:
 ```json
 {
   "base": {
-    "case": "tutorials/manufacturedSolutions/monodomainPseudoECG",
+    "case": "tutorials/manufacturedSolutions/monodomain/cube",
     "parallel": 12,
     "system/decomposeParDict:numberOfSubdomains": 12
   },
