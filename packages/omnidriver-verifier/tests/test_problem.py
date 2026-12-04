@@ -79,12 +79,6 @@ def test_a_refinement_with_unequal_ladders_is_refused():
     assert "refinement.hex" in _refused(problem)
 
 
-def test_a_block_without_provenance_is_refused():
-    problem = _shipped()
-    del problem["provenance"]["units"]
-    assert "provenance.units" in _refused(problem)
-
-
 def test_a_parameter_the_equation_names_is_required():
     problem = _shipped()
     del problem["parameters"]["chi"]
@@ -111,6 +105,8 @@ def test_a_derived_constant_states_which_value_a_solver_uses_and_its_tolerance(k
         ("cell_model", "shares_with_pde", ["Cm", "Beta"], "cell_model.shares_with_pde"),
         ("units", "Iion", "per_unit_volume", "units.Iion"),
         ("units", "system", "SI", "units.system"),
+        ("units", "si", {"x": "m", "Gamma": "S/m"}, "units.si"),
+        ("units", "si", {"x": ""}, "units.si"),
         ("domain", "dimension_d_uses", "last_d_intervals", "domain.dimension_d_uses"),
         ("initial", "points", {"finite_volume": "vertices", "finite_element": "nodes"}, "initial.points"),
     ],
