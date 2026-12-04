@@ -42,7 +42,8 @@ _STANDARD_OPTIONS = {
     "timeSelector::addOptions": ("time", "latestTime", "noZero", "constant", "noConstant", "withZero"),
 }
 
-#: The manifest fields omniD reads, with their types; every other key is the solver's and is neither read nor refused.
+#: The manifest's text fields omniD reads; every other key but ``name`` and ``outputs`` is the solver's, neither read
+#: nor refused.
 _TEXT_FIELDS = ("description", "purpose", "example")
 
 
@@ -87,7 +88,7 @@ def utility_sources(repository_root: Path) -> dict[str, UtilitySource]:
     """Each utility a ``Make/files`` under ``repository_root`` builds into an application folder, with the folder that
     holds its ``Make``, the C++ files it compiles (the ``Make/files`` lines) and the headers and sources beside it."""
     found: dict[str, UtilitySource] = {}
-    for make_files in (path for path in _walk(Path(repository_root)) if path.name == "files" and path.parent.name == "Make"):
+    for make_files in (path for path in _walk(Path(repository_root).resolve()) if path.name == "files" and path.parent.name == "Make"):
         text = make_files.read_text(errors="replace")
         names = [name for _, name in _EXE_RULE.findall(text)]
         if not names:

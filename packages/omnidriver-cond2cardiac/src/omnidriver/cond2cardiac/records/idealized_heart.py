@@ -31,18 +31,22 @@ MESH_INPUT = RecordInput(
     native_relpath="idealizedHeart/mesh",
 )
 
+#: What the steps write only under some settings, so no step declares it: the two-domain conductivity tensors, and
+#: setCardiacAnatomy's auxiliary fields and valve-area mask.
+WRITTEN_UNDER_SOME_SETTINGS = (
+    "0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/phiRV", "0/groove_interface", "0/AHA_ValveArea",
+)
+
 CONDUCTIVITY = step(
     "conductivity", "setCardiacConductivity",
     # All eight mesh files: native `createMesh.H` reads the full mesh as one `fvMesh`.
     consumes=(*IDEALIZED_MESH, "0/fiber", "0/sheet"),
-    # `0/ConductivityIntracellular` and `0/ConductivityExtracellular` are written only under some settings.
     produces=("0/Conductivity",),
 )
 
 ANATOMY_STEP = step(
     "anatomy", "setCardiacAnatomy",
     consumes=(CONV, "0/apicobasal", "0/tv"),
-    # `0/phiRV`, `0/groove_interface` and `0/AHA_ValveArea` are written only under some settings.
     produces=("0/AHA_Segment", "0/aha_angle", "0/aha_z", *FACE_SETS),
 )
 

@@ -8,6 +8,7 @@ def test_generated_output_globs_come_from_the_records() -> None:
 
     assert "0/Conductivity" in globs
     assert "constant/polyMesh/sets/LVEndoFaces" in globs
+    assert "0/phiRV" in globs, "an output written only under some settings is still not an input"
 
 
 def test_guidance_is_read_from_the_package() -> None:
