@@ -1,4 +1,4 @@
-"""The cardiacFOAM stack's ``get_record_key_catalog`` over native cases committed verbatim as fixtures
+"""The cardiacFOAM stack's ``get_record_key_catalog`` over case files kept as input
 (``restitutionCurves_s1s2Protocol``, ``singleCell``): it lists what ``record_key_validator`` accepts and nothing it
 refuses; both are the same three rules (``record_key_validation``). ``partition_record_keys`` sorts it by the case."""
 from __future__ import annotations

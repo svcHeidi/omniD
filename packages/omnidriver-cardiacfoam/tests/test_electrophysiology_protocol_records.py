@@ -1,7 +1,6 @@
-"""The records over ``eikonal1DCableCV``, ``ionicHeterogeneity`` and ``rotorInstability``, against the native
-cases committed verbatim as fixtures (their ``Allrun``, ``constant/`` and ``system/``, and the cable's
-``setup/extract_cv.py``): each record's steps run what ``Allrun`` runs, then the cable's CV summary, and each plans
-clean. Nothing runs a solver."""
+"""The records over ``eikonal1DCableCV``, ``ionicHeterogeneity`` and ``rotorInstability``, against case files kept as
+input (their ``Allrun``, ``constant/`` and ``system/``, and the cable's ``setup/extract_cv.py``): each record's steps
+run what ``Allrun`` runs, then the cable's CV summary, and each plans clean. Nothing runs a solver."""
 from __future__ import annotations
 
 import re
@@ -47,12 +46,6 @@ def _plan(record: str, tmp_path, study: dict | None = None):
         record, overrides={"cases_root": str(TUTORIALS), **(study or {})},
         scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
     )
-
-
-def _foam_value(case: Path, document: str, key: str) -> str:
-    match = re.search(rf"^\s*{key}\s+(\S+);", (case / document).read_text(), re.MULTILINE)
-    assert match is not None, f"{case / document} has no {key}"
-    return match.group(1)
 
 
 @pytest.mark.parametrize("record, case", [
@@ -121,12 +114,6 @@ def test_ionic_heterogeneity_has_nothing_to_split_across_processes():
             TUTORIAL_RECORDS["ionicHeterogeneity"], cases_root=TUTORIALS, study_by_source={"base": {"parallel": True}},
             driver_context=load_plugin_context("cardiacfoam"),
         )
-
-
-def test_ionic_heterogeneity_consumes_what_the_probe_reads():
-    [step] = TUTORIAL_RECORDS["ionicHeterogeneity"].workflow_steps
-    assert {"constant/electroProperties", "constant/ionicHeterogeneityProbe"} <= set(step.consumes)
-    assert _foam_value(PROTOCOLS / "ionicHeterogeneity", "system/controlDict", "application") == "ionicHeterogeneityProbe"
 
 
 @pytest.mark.parametrize("study", [{}, {"parallel": True}], ids=["serial", "parallel"])

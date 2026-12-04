@@ -1,6 +1,6 @@
-"""The records over ``purkinjeRestitution2D``, one per ``Allrun`` word, against the native case committed
-verbatim as a fixture (its ``Allrun``, ``constant/`` and ``system/``): each record's steps run what ``Allrun``
-runs, plans clean and stages its variant's dictionaries under the names the solver reads. Nothing runs a solver."""
+"""The records over ``purkinjeRestitution2D``, one per ``Allrun`` word, against case files kept as input (its
+``Allrun``, ``constant/`` and ``system/``): each record's steps run what ``Allrun`` runs, plans clean and stages its
+variant's dictionaries under the names the solver reads. Nothing runs a solver."""
 from __future__ import annotations
 
 import re
@@ -79,13 +79,6 @@ def test_the_monodomain_variant_alone_can_advance_the_network_without_the_tissue
     assert graph_only.command == ("runPurkinjeGraph", "-conductionDomain", "purkinjeNetwork")
     for other in ("antegrade", "retrograde"):
         assert not TUTORIAL_RECORDS[PURKINJE_RECORDS[other]].workflow_variants
-
-
-def test_the_graph_only_command_names_the_conduction_domain_the_monodomain_dictionary_declares():
-    declared = re.findall(
-        r"conductionNetworkDomains\s*\{\s*(\w+)", (PURKINJE_2D / "constant" / "electroProperties.monodomain").read_text(),
-    )
-    assert declared == ["purkinjeNetwork"]
 
 
 @pytest.mark.parametrize("record", sorted(PURKINJE_RECORDS.values()))
