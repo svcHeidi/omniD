@@ -1,17 +1,16 @@
-"""Gate 2 for the anisotropic problem: its data equals what cardiacFOAM's code states, read from verbatim snippets.
+"""Gate 2 for the anisotropic problem: what it declares, and the parameters cardiac-mms states for it, equal what
+cardiacFOAM's code and case files say, read from verbatim snippets of them.
 
-What it shares with the FDA problem (the cell model, the solver's equation, the units, the wall, the norm) is read
+What it shares with the FDA problem (the ionic model, the solver's equation, the units, the wall, the norm) is read
 from the FDA fixtures through the FDA gate's own checks, as are the studies' rows of this problem's verifier; the
-spatial factor, the source, the conductivity and the verifier's configuration are read from the snippets in
-``fixtures/cardiacfoam_anisotropic``.
+conductivity and the verifier's configuration are read from the snippets in ``fixtures/cardiacfoam_anisotropic``.
+The reference header (the fields, the exact solution and the source) is cardiac-mms' own to check.
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
-import sympy
 
 import test_native_drift as fda
 from omnidriver.verifier.problem import load_problem
@@ -19,62 +18,15 @@ from omnidriver.verifier.problem import load_problem
 FIXTURES = Path(__file__).parent / "fixtures" / "cardiacfoam_anisotropic"
 # The snippets here and the FDA gate's of the same native file hold different lines, so they are keyed apart.
 OWN_KEY = "anisotropic:"
-REFERENCE = OWN_KEY + "src/verificationModels/monodomainVerification/manufacturedAnisotropicMonodomainReference.H"
 VERIFIER = OWN_KEY + "src/verificationModels/monodomainVerification/manufacturedAnisotropicMonodomainVerifier.C"
 ELECTRO = OWN_KEY + f"{fda.CASE}/constant/electroProperties"
-OWN = (REFERENCE, VERIFIER, ELECTRO)
+OWN = (VERIFIER, ELECTRO)
 # OpenFOAM's symmTensor components in storage order, and the conductivity entries the data names them by.
 SYMM_TENSOR = ("xx", "xy", "xz", "yy", "yz", "zz")
-# The tensor is symmetric, so the C++'s transposed component is the same parameter.
-CXX_TENSOR_ENTRIES = {"xx": "xx", "yy": "yy", "zz": "zz", "xy": "xy", "yx": "xy", "xz": "xz", "zx": "xz",
-                      "yz": "yz", "zy": "yz"}
 
 
 def _snippets() -> dict[str, str]:
     return {**fda._snippets(), **{name: (FIXTURES / name.removeprefix(OWN_KEY)).read_text() for name in OWN}}
-
-
-def _native_statements(lines: list[str]) -> list[tuple[str, str]]:
-    """The reference's statements in source order, spelled in the data's syntax: the coordinates and conductivity
-    entries by name, the field index ``[cellI]`` as ``[i]``."""
-    text = " ".join(lines).replace("[cellI]", "[i]")
-    text = re.sub(r"\bc\.([xyz])\(\)", r"\1", text)
-    text = re.sub(r"\bK\.(\w\w)\(\)", lambda m: f"sigma_{CXX_TENSOR_ENTRIES[m.group(1)]}", text)
-    text = re.sub(r"\bbeta\b", "Beta", text)
-    return fda._statements([text])
-
-
-def _reference_drift(snippets: dict[str, str], problem: dict, commit: str) -> list[str]:
-    """The spatial factors against ``fields``, and V, the states and the source against the data's expressions with
-    the factors left as symbols, so one wrong factor is reported once."""
-    values = {name: fda._sym(str(value), {}) for name, value in problem["parameters"].items()}
-    symbols = {name: sympy.Symbol(name) for name in ("F", "G")}
-    names = {"pow": lambda a, b: a**b, "sqr": lambda a: a**2, "pi": sympy.pi, **values, **symbols}
-    local: dict[str, object] = {}
-    factors: dict[str, object] = {}
-    exact: dict[str, object] = {}
-    for lhs, rhs in _native_statements(fda._body(snippets[REFERENCE], commit)):
-        parsed = fda._sym(rhs, {**names, **local})
-        if lhs == "F[i]":
-            factors["F"] = parsed
-        elif lhs == "G":
-            factors["G"] = parsed
-        elif lhs.endswith("[i]"):
-            exact[lhs.removesuffix("[i]")] = parsed
-        else:
-            local[lhs] = parsed
-    found = []
-    fields = {name: fda._sym(by_dimension["3"], values) for name, by_dimension in problem["fields"].items()}
-    for name, native in factors.items():
-        if sympy.simplify(native - fields[name]) != 0:
-            found.append(f"field {name}")
-    for name in ("V", "u1", "u2", "u3"):
-        if sympy.simplify(exact[name] - fda._sym(problem["exact"][name], {**values, **symbols})) != 0:
-            found.append(f"exact {name}")
-    declared = fda._sym(problem["source"]["expression"], {**values, **fields})
-    if sympy.simplify(exact["source"] - declared) != 0:
-        found.append("source")
-    return found
 
 
 def drift(snippets: dict[str, str], problem: dict) -> list[str]:
@@ -104,7 +56,6 @@ def drift(snippets: dict[str, str], problem: dict) -> list[str]:
     found += fda._domain_drift(snippets, problem, commit)
     found += fda._time_drift(snippets, problem, commit)
     found += fda._norms_drift({**snippets, fda.VERIFIER: snippets[VERIFIER]}, problem, commit)
-    found += _reference_drift(snippets, problem, commit)
     found += _configuration_drift(snippets, problem, commit)
     found += _ladder_drift(snippets, problem, commit)
     return found
@@ -177,13 +128,6 @@ def test_the_problem_data_matches_cardiacfoam():
 @pytest.mark.parametrize(
     ("snippet", "old", "new", "reported"),
     [
-        (REFERENCE, "*Foam::sqr(Foam::sin(pi*c.z()));", "*Foam::sin(pi*c.z());", "field F"),
-        (REFERENCE, "1.0 + c.x()*Foam::sqr(c.y())", "1.0 + c.x()*c.y()", "field G"),
-        (REFERENCE, "u2[cellI] = inv1t*Foam::pow(G, -0.5)", "u2[cellI] = inv1t*Foam::pow(G, 0.5)", "exact u2"),
-        (REFERENCE, "(K.xy() + K.yx())*dx*dy*sz2", "K.xy()*dx*dy*sz2", "source"),
-        (REFERENCE, "(K.xz() + K.zx())*dx*sy2*dz", "(K.xz() + K.zx())*dx*sy2*dy", "source"),
-        (REFERENCE, "sqrt1t*(beta*F - divKGradF)", "sqrt1t*(beta*F + divKGradF)", "source"),
-        (REFERENCE, "dzz = 2.0*piSqr*", "dzz = piSqr*", "source"),
         (ELECTRO, "0.106875 -0.0084931 -0.022561 0.116682", "0.106875 -0.022561 -0.0084931 0.116682", "conductivity"),
         (ELECTRO, "] 3;", "] 4;", "electroProperties chi/cm"),
         (ELECTRO, "manufacturedAnisotropicMonodomainVerifier", "manufacturedFDAMonodomainVerifier", "verifier type"),

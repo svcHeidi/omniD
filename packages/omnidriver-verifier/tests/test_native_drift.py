@@ -1,7 +1,9 @@
-"""Gate 2: the problem's data equals what cardiacFOAM's code states, read from verbatim snippets of that code.
+"""Gate 2: what the problem declares, and the parameters cardiac-mms states for it, equal what cardiacFOAM's code and
+case files say, read from verbatim snippets of them.
 
-A change to the owner's C++ or case files that the data does not follow fails here, once the snippets are
-refreshed from the new commit.
+A change to the owner's C++ or case files that the problem does not follow fails here, once the snippets are
+refreshed from the new commit. The reference headers (the fields, the exact solution and the source) are cardiac-mms'
+own to check against cardiacFOAM; they are not read here.
 """
 from __future__ import annotations
 
@@ -20,7 +22,6 @@ IONIC_CURRENT = "src/ionicModels/verificationModels/monodomainFDAManufactured/mo
 SOLVER = "src/electroModels/myocardiumModels/monodomainSolver/monodomainSolver.C"
 DOMAIN = "src/electroModels/electroDomains/myocardiumDomain/myocardiumDomain.C"
 POLICY = "src/numericsModels/sealedWall/sealedWallPolicy.C"
-REFERENCE = "src/verificationModels/monodomainVerification/manufacturedFDAReference.H"
 VERIFIER = "src/verificationModels/monodomainVerification/manufacturedFDAMonodomainVerifier.C"
 UTILS = "src/verificationModels/verificationUtils.H"
 CASE = "tutorials/manufacturedSolutions/monodomainPseudoECG"
@@ -31,15 +32,15 @@ BLOCKMESH = {d: f"{CASE}/system/blockMeshDict.{d}D" for d in (1, 2, 3)}
 SWEEP = f"{CASE}/setup/studies/cartesianConvergence/sweep_hex_convergence.json"
 TET_SWEEP = f"{CASE}/setup/studies/tetConvergence/sweep_tet_generic.json"
 TET_GEO = f"{CASE}/box.geo.template"
-SNIPPETS = (IONIC, IONIC_CURRENT, SOLVER, DOMAIN, POLICY, REFERENCE, VERIFIER, UTILS, ELECTRO, ALLRUN, CONTROL, SWEEP,
-            TET_SWEEP, TET_GEO, *BLOCKMESH.values())
+SNIPPETS = (IONIC, IONIC_CURRENT, SOLVER, DOMAIN, POLICY, VERIFIER, UTILS, ELECTRO, ALLRUN, CONTROL, SWEEP, TET_SWEEP,
+            TET_GEO, *BLOCKMESH.values())
 # The study keys a sweep row sets, read from the whole study file.
 CONDUCTIVITY = "constant/electroProperties:monodomainSolverCoeffs.conductivity"
 VERIFIER_TYPE = "constant/electroProperties:monodomainSolverCoeffs.verificationModel.type"
 DELTA_T = "system/controlDict:deltaT"
 
 # The C++ names its constants and state indices; the data names them so.
-CXX_NAMES = {"Chi": "chi", "Fx": "F", "Gx": "G"}
+CXX_NAMES = {"Chi": "chi"}
 # Each term of the solver's equation, in the data's PDE syntax.
 CXX_PDE_TERMS = {
     "fvm::ddt(domain.VmRef())": "Derivative(V, t)",
@@ -90,9 +91,7 @@ def _statements(lines: list[str]) -> list[tuple[str, str]]:
         if "=" not in statement:
             continue
         lhs, rhs = (part.strip() for part in statement.split("=", 1))
-        lhs = lhs.removeprefix("const scalar ").strip()
-        rhs = rhs.replace("Foam::", "").replace("constant::mathematical::pi", "pi")
-        rhs = re.sub(r"\b(?:STATES|CONSTANTS)\[(\w+)\]|\b(\w+)\[i\]", lambda m: m.group(1) or m.group(2), rhs)
+        rhs = re.sub(r"\b(?:STATES|CONSTANTS)\[(\w+)\]", lambda m: m.group(1), rhs)
         rhs = re.sub(r"\b\w+\b", lambda m: CXX_NAMES.get(m.group(0), m.group(0)), rhs)
         found.append((lhs, rhs))
     return found
@@ -103,13 +102,13 @@ def _sym(text: str, names: dict) -> object:
 
     # Rationals: the C++ writes 1.0 and 0.5 where the data writes 1 and 1/2.
     return sympy.parse_expr(
-        text, local_dict={"pow": lambda a, b: a**b, "pi": sympy.pi, **names},
+        text, local_dict={"pow": lambda a, b: a**b, **names},
         transformations=(*standard_transformations, rationalize),
     )
 
 
-def _same(left: str, right: str, names: dict | None = None) -> bool:
-    return sympy.simplify(_sym(left, names or {}) - _sym(right, names or {})) == 0
+def _same(left: str, right: str) -> bool:
+    return sympy.simplify(_sym(left, {}) - _sym(right, {})) == 0
 
 
 def _spelled(text: str, terms: dict[str, str]) -> str:
@@ -267,23 +266,6 @@ def drift(snippets: dict[str, str], problem: dict) -> list[str]:
     found += _boundary_drift(snippets, problem, commit)
     found += _domain_drift(snippets, problem, commit)
 
-    reference = _statements(_body(snippets[REFERENCE], commit))
-    for name in ("F", "G"):
-        by_dimension = [rhs for lhs, rhs in reference if lhs == f"{name}[i]"]
-        for d, rhs in zip(problem["dimensions"], by_dimension, strict=True):
-            if not _same(rhs, problem["fields"][name][str(d)]):
-                found.append(f"field {name} {d}D")
-    local = {}
-    exact = {}
-    for lhs, rhs in reference:
-        if lhs.endswith("[i]"):
-            exact.setdefault(lhs.removesuffix("[i]"), rhs)
-        else:
-            local[lhs] = _sym(rhs, local)
-    for name in ("V", "u1", "u2", "u3"):
-        if not _same(exact[name], problem["exact"][name], local):
-            found.append(f"exact {name}")
-
     electro = {line.split()[0]: line.split()[-1].rstrip(";") for line in _body(snippets[ELECTRO], commit)}
     if (float(electro["chi"]), float(electro["cm"])) != (problem["parameters"]["chi"], problem["parameters"]["Cm"]):
         found.append("electroProperties chi/cm")
@@ -385,8 +367,6 @@ def test_the_problem_data_matches_cardiacfoam():
         (DOMAIN, '"zeroGradient"', '"fixedValue"', "boundary"),
         (POLICY, "return result;", "result = sealed;", "boundary"),
         (BLOCKMESH[2], "(1 1 0)", "(1 2 0)", "domain 2D"),
-        (REFERENCE, "cos(3.0*", "cos(4.0*", "field F 3D"),
-        (REFERENCE, "Foam::pow(Gx[i], -0.5)", "Foam::pow(Gx[i], 0.5)", "exact u2"),
         (ELECTRO, "] 3;", "] 4;", "electroProperties chi/cm"),
         (CONTROL, "0.2;", "0.3;", "endTime"),
         (UTILS, "0.5*time.deltaTValue()", "time.deltaTValue()", "report rule"),
