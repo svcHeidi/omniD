@@ -114,7 +114,10 @@ their manifests, and build) is read from the checkout or binary the caller suppl
 differ from it. A test may hold a snippet of a solver's text as input to
 omniD's own parser; it says what it checks and cites a path, never a commit or
 a pull request. A case is found by the physics it declares, not by a tutorial
-path: `docs/superpowers/specs/2026-12-04-case-signature.md` is the design.
+path: its signature names the model selections its files make, and, where no
+value tells it from a sibling, case files it must hold, by presence only
+(`CaseSignature.documents`). `docs/superpowers/specs/2026-12-04-case-signature.md`
+is the design.
 The owner items that follow from it are in `docs/superpowers/ROADMAP.md`.
 
 ## Provider composition

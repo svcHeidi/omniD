@@ -88,9 +88,13 @@ def _per_ventricle(key: str, value: str) -> dict[str, str]:
 
 #: All three variants run on the shared mesh in the `fiberfoam` convention, which is what their steps' `0/tm`,
 #: `0/tv` and `0/apicobasal` rest on. The slab variant selects no model a signature can name: its Purkinje network
-#: is the slab dictionary, whose keys are numeric parameters, so beside its siblings it is matched at its hint and,
-#: moved, refused as ambiguous.
-SLAB_SIGNATURE = CaseSignature(selections={_convention("coordinateSystem"): "fiberfoam"}, regression=True)
+#: is the slab dictionary, whose keys are numeric parameters, so it is told from its siblings by holding that
+#: dictionary.
+SLAB_SIGNATURE = CaseSignature(
+    selections={_convention("coordinateSystem"): "fiberfoam"},
+    regression=True,
+    documents=("system/setPurkinjeSlabDict",),
+)
 
 #: The tree dictionary's model selections (the catalogue's enums) tell the two tree variants apart.
 ENDOCARDIAL_SIGNATURE = CaseSignature(

@@ -23,6 +23,7 @@ the root is supplied, the search is declared, and there is no default root.
 |---|---|
 | `selections` | `{"<document>:<dotted.key>": value}`: the model selections the case's files make, in the study-key notation an agent writes studies in. `value` is the selection **as the file spells it** (a word, integer or boolean), or a tuple of values any of which matches. |
 | `regression` | `True` when the case must carry the stack's regression script (the case file with role `case.regression_test`; for OpenFOAM stacks `regression/regressionTest.sh`, declared in `openfoam-environment.yaml`). Default `False`. |
+| `documents` | Case-relative files the case must hold, by **presence only**: what tells a case from its siblings when they agree on every selection (a dictionary only that case's workflow reads). Default `()`. |
 
 What goes in `selections`:
 
@@ -36,6 +37,15 @@ What goes in `selections`:
 - enough selections to tell the case from its siblings under the root. Check by running `describe` against
   an export of the solver's main: a refusal `record_case_ambiguous` lists the siblings that matched.
 
+What goes in `documents`: a file whose presence is what the case is, when no selection tells it apart, and
+only then. The cond2cardiacFOAM slab variant holds `system/setPurkinjeSlabDict`, whose keys are all numeric,
+where its tree siblings hold `generatePurkinjeTreeDict`; cardiacFOAM's eikonal cable holds `system/cableProbes`,
+the probe line its conduction velocity is read from, where the eikonal cases `configurationChecks` generates
+select the same solver and differ only in numbers. A document is named by its path, not by a stack case-file
+role: roles name the layout every case of a stack shares (`openfoam-environment.yaml`), and a file that tells one
+case from its siblings belongs to that solver, so a role for it would put a solver's file in a layer that must not
+know it. A document a selection already reads is refused as redundant, since reading it requires it.
+
 What never goes in: tolerances, parameter values, time steps, resolutions, electrode positions. Tutorials
 change them legitimately. A selection the record's own axes switch is written as the tuple of every value
 the axes set (the pseudo-ECG record accepts both manufactured fields' tissue verifiers).
@@ -45,7 +55,8 @@ A slot is a path in the file as the solver reads it today. When the solver restr
 it does the record refuses by name, which is the point.
 
 Construction refuses (`TutorialRecordError`): no selection (an empty signature matches every case), a slot
-that is not `document:dotted.key`, a document escaping the case, an empty or non-scalar value. A record must
+that is not `document:dotted.key`, a document escaping the case, an empty or non-scalar value; a `documents`
+entry that is empty, escapes the case, repeats, or is already read by a selection. A record must
 declare `native_case_relpath`, a `signature`, or both; with a signature the path may be `None`.
 
 ## Resolution
@@ -64,16 +75,19 @@ record with `native_case_relpath` set to the case it resolved, and a `case_resol
 | the stack has no config-value reader or comparator | refused `record_case_unreadable` |
 
 A directory **matches** when, for every selection, the stack's config-value reader returns a value at
-that slot and the stack's case-value comparator agrees it with one of the declared values; and, with
-`regression`, when the regression case file exists in it. The **candidates** are every directory under
-the root holding all the documents the signature reads; hidden directories are not walked. The walk
+that slot and the stack's case-value comparator agrees it with one of the declared values; when every one of
+its `documents` is a file in it; and, with `regression`, when the regression case file exists in it. The
+**candidates** are every directory under the root holding all the documents the selections read; hidden
+directories are not walked. A directory lacking one of the `documents` is still a candidate, so a refusal lists
+it as a near miss. The walk
 happens only when the hint fails. Run output inside the root (a sweep's case copies) is a candidate too,
 so a root with run output in it may be ambiguous: hand omniD a clean tree, as `check` already asks.
 
 Every refusal is the one omniD refusal shape (`{"status": "failed", "code", "error", "refusals"}`); its
 one diagnostic's `detail` carries:
 
-- `record_case_differs`: `path`, `signature`, `declares` (the value read at each slot, and `regression`),
+- `record_case_differs`: `path`, `signature`, `declares` (the value read at each slot, `true`/`false` for each
+  of the `documents`, and `regression`),
   `differs` (the slots that disagree), `matching_elsewhere` (directories that do match: a hint to the
   agent, never taken).
 - `record_case_not_found`: `hint`, `signature`, `candidates` (`path`, `declares`, `differs`), the closest first.
@@ -123,7 +137,8 @@ conformance checks, the regression run) reads the resolved `native_case_relpath`
    current path. A record whose case has a `regression/regressionTest.sh` sets `regression=True`.
 3. Run `omnidriver describe --repo <scratch>/x --entry <record>` (`--plugin opencarp --cases-root ...` for
    a solver with no repository) and read `entry.case_resolution`: `by: hint` is the goal. A
-   `record_case_ambiguous` names siblings to tell apart; add the selection that differs.
+   `record_case_ambiguous` names siblings to tell apart; add the selection that differs, or, when they agree
+   on every selection, a document only the record's case holds.
 4. Test the matcher, not the solver: build case trees in `tmp_path` from the solver's files copied verbatim
    into `tests/fixtures` (with their source path, no commit), as
    `packages/omnidriver-cardiacfoam/tests/test_case_signature.py` does. Never assert where a case lives in
@@ -137,7 +152,7 @@ Things a migrating agent should know:
   (`monodomain/`, `bidomain/`, `eikonal/`). A signature on `myocardiumSolver` resolves the record to one of
   them; whether the record becomes three records is that agent's call with the owner.
 - Records with workflow variants keep one signature: the variants are routes through one case.
-- cond2cardiacFOAM's three `idealizedHeart/*` records are three sibling cases of one study. Their
-  signatures need a selection that tells the three apart, or a moved one will be refused as ambiguous;
-  find it in their dictionaries on main.
+- cond2cardiacFOAM's three `idealizedHeart/*` records are three sibling cases of one study. The two tree
+  variants are told apart by their tree dictionary's model selections, the slab variant by holding
+  `system/setPurkinjeSlabDict`.
 - An unsigned record is unchanged (`by: path`), so migration can proceed one record at a time.

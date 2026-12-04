@@ -52,6 +52,10 @@ class _Reading:
             self.declares[slot] = _shown(current)
             if current is None or not any(agree("enum", value, current) for value in values):
                 self.differs.append(slot)
+        for document in signature.documents:
+            self.declares[document] = (case / document).is_file()
+            if not self.declares[document]:
+                self.differs.append(document)
         if signature.regression:
             script = regression_script(driver_context, case)
             self.declares[_REGRESSION_SLOT] = script is not None
@@ -65,7 +69,8 @@ class _Reading:
 
 def _candidates(cases_root: Path, signature: CaseSignature) -> list[Path]:
     """Every directory under the root holding all the documents the signature reads; hidden directories are not
-    walked."""
+    walked. A directory lacking one of the signature's ``documents`` is still a candidate, so a refusal lists it as a
+    near miss."""
     documents = {document for _slot, document, _key, _values in signature.slots()}
     found = []
     for directory, subdirectories, _files in os.walk(cases_root):

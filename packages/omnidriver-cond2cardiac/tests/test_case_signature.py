@@ -2,7 +2,8 @@
 
 The dictionaries under ``fixtures/case_signature`` are cond2cardiacFOAM's, verbatim:
 ``coordinatesConventionDict`` is the one ``system/`` file the variants of ``tutorials/idealizedHeart`` share, and
-``generatePurkinjeTreeDict`` is the one of ``humanEndocardial`` and of ``pigMorphometricTransmural``. The trees built
+``generatePurkinjeTreeDict`` is the one of ``humanEndocardial`` and of ``pigMorphometricTransmural``, and
+``setPurkinjeSlabDict`` is ``humanSlab``'s. The trees built
 from them here are the matcher's input: which tutorial is where is the test's choice, not a claim about the solver.
 """
 from __future__ import annotations
@@ -22,9 +23,12 @@ _SLAB, _ENDOCARDIAL, _PIG = (
     TUTORIAL_RECORDS[name] for name in ("idealizedHeart", "idealizedHeartEndocardial", "idealizedHeartPigTransmural")
 )
 _TREE_OF = {_ENDOCARDIAL.name: "humanEndocardial", _PIG.name: "pigMorphometricTransmural"}
+_SLAB_DICT = "system/setPurkinjeSlabDict"
 
 
-def _case(root: Path, relpath: str, tree: str | None = None, *, regression: bool = True) -> Path:
+def _case(
+    root: Path, relpath: str, tree: str | None = None, *, regression: bool = True, slab: bool = False,
+) -> Path:
     case = root / relpath
     (case / "system").mkdir(parents=True)
     (case / "system" / "coordinatesConventionDict").write_text((_FIXTURES / "coordinatesConventionDict").read_text())
@@ -32,6 +36,8 @@ def _case(root: Path, relpath: str, tree: str | None = None, *, regression: bool
         (case / "system" / "generatePurkinjeTreeDict").write_text(
             (_FIXTURES / tree / "generatePurkinjeTreeDict").read_text()
         )
+    if slab:
+        (case / _SLAB_DICT).write_text((_FIXTURES / "setPurkinjeSlabDict").read_text())
     if regression:
         (case / "regression").mkdir()
         (case / "regression" / "regressionTest.sh").write_text("#!/bin/bash\n")
@@ -41,7 +47,7 @@ def _case(root: Path, relpath: str, tree: str | None = None, *, regression: bool
 def _variants(root: Path, *, skip: str | None = None) -> None:
     for record in (_SLAB, _ENDOCARDIAL, _PIG):
         if record.name != skip:
-            _case(root, record.native_case_relpath, _TREE_OF.get(record.name))
+            _case(root, record.native_case_relpath, _TREE_OF.get(record.name), slab=record is _SLAB)
 
 
 def _resolve(record, root: Path):
@@ -70,12 +76,19 @@ def test_a_moved_tree_variant_is_found_among_its_siblings(tmp_path, record):
     assert resolution["by"] == "signature" and resolution["hint"] == record.native_case_relpath
 
 
-def test_a_moved_slab_variant_is_refused_because_nothing_a_signature_names_tells_it_from_the_tree_variants(tmp_path):
+def test_a_moved_slab_variant_is_found_among_its_siblings_by_its_slab_dictionary(tmp_path):
     _variants(tmp_path, skip=_SLAB.name)
-    _case(tmp_path, "elsewhere/moved")
-    refused = _refused(_SLAB, tmp_path)
-    assert refused.code == "record_case_ambiguous"
-    assert "elsewhere/moved" in {item["path"] for item in refused.diagnostics[0].detail["candidates"]}
+    _case(tmp_path, "elsewhere/moved", slab=True)
+    found, resolution = _resolve(_SLAB, tmp_path)
+    assert found.native_case_relpath == "elsewhere/moved"
+    assert resolution["by"] == "signature" and resolution["signature"]["documents"] == [_SLAB_DICT]
+
+
+def test_a_tree_variant_at_the_slab_hint_is_refused_naming_the_missing_slab_dictionary(tmp_path):
+    _case(tmp_path, _SLAB.native_case_relpath, _TREE_OF[_ENDOCARDIAL.name])
+    _case(tmp_path, "elsewhere/moved", slab=True)
+    detail = _refused(_SLAB, tmp_path).diagnostics[0].detail
+    assert detail["differs"] == [_SLAB_DICT] and detail["matching_elsewhere"] == ["elsewhere/moved"]
 
 
 def test_a_tree_variant_at_the_hint_of_another_is_refused_naming_the_selections_that_differ(tmp_path):
@@ -88,5 +101,5 @@ def test_a_tree_variant_at_the_hint_of_another_is_refused_naming_the_selections_
 
 
 def test_a_variant_without_its_regression_script_is_refused(tmp_path):
-    _case(tmp_path, _SLAB.native_case_relpath, regression=False)
+    _case(tmp_path, _SLAB.native_case_relpath, regression=False, slab=True)
     assert _refused(_SLAB, tmp_path).diagnostics[0].detail["differs"] == ["regression"]

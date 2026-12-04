@@ -71,3 +71,21 @@ def test_a_purkinje_variant_is_found_only_where_its_own_dictionary_is(tmp_path):
     with pytest.raises(TutorialRecordError) as refused:
         resolve_record_case(TUTORIAL_RECORDS["purkinjeRestitution2DRetrograde"], tmp_path, driver_context=context)
     assert refused.value.code == "record_case_not_found"
+
+
+def test_the_eikonal_cable_is_told_from_an_eikonal_case_selecting_the_same_by_its_probe_line(tmp_path):
+    cable = _TUTORIALS / TUTORIAL_RECORDS["cable1DEikonalCV"].native_case_relpath
+    shutil.copytree(cable, tmp_path / "moved" / "cable")
+    (tmp_path / "variants" / "eikonal" / "constant").mkdir(parents=True)
+    shutil.copy(cable / "constant" / "electroProperties", tmp_path / "variants" / "eikonal" / "constant")
+    context = load_plugin_context("cardiacfoam")
+    found, resolution = resolve_record_case(TUTORIAL_RECORDS["cable1DEikonalCV"], tmp_path, driver_context=context)
+    assert resolution["by"] == "signature" and found.native_case_relpath == "moved/cable"
+
+    (tmp_path / "moved" / "cable" / "system" / "cableProbes").unlink()
+    with pytest.raises(TutorialRecordError) as refused:
+        resolve_record_case(TUTORIAL_RECORDS["cable1DEikonalCV"], tmp_path, driver_context=context)
+    assert refused.value.code == "record_case_not_found"
+    assert {item["path"]: item["differs"] for item in refused.value.diagnostics[0].detail["candidates"]} == {
+        "moved/cable": ["system/cableProbes"], "variants/eikonal": ["system/cableProbes"],
+    }
