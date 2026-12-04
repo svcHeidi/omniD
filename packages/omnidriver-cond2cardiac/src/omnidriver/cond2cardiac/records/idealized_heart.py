@@ -9,6 +9,11 @@ from omnidriver.openfoam.polymesh import POLY_MESH_FILES
 
 from .anatomy import CONV, step
 
+#: The face sets setCardiacAnatomy and generatePurkinjeTree each build, by the same code (``src/endocardialSurfaces``).
+FACE_SETS = tuple(
+    f"constant/polyMesh/sets/{name}" for name in ("LVEndoFaces", "RVEndoFaces", "EpiFaces", "RVSeptalEndoFaces")
+)
+
 #: The idealized mesh's coordinate fields, as its own ``coordinatesConventionDict`` names and orients them.
 PER_CHAMBER = ("0/tm", "0/tv", "0/apicobasal")
 
@@ -30,17 +35,39 @@ CONDUCTIVITY = step(
     "conductivity", "setCardiacConductivity",
     # All eight mesh files: native `createMesh.H` reads the full mesh as one `fvMesh`.
     consumes=(*IDEALIZED_MESH, "0/fiber", "0/sheet"),
+    # `0/ConductivityIntracellular` and `0/ConductivityExtracellular` are written only under some settings.
+    produces=("0/Conductivity",),
 )
 
 ANATOMY_STEP = step(
     "anatomy", "setCardiacAnatomy",
     consumes=(CONV, "0/apicobasal", "0/tv"),
+    # `0/phiRV`, `0/groove_interface` and `0/AHA_ValveArea` are written only under some settings.
+    produces=("0/AHA_Segment", "0/aha_angle", "0/aha_z", *FACE_SETS),
 )
 
 #: Its AHA fields are ANATOMY_STEP's `produces`, not authored inputs.
 MORPHOMETRY = step(
     "purkinje_morphometry", "setPurkinjeMorphometry",
     consumes=(CONV,),
+    produces=tuple(
+        f"0/Purkinje{name}" for name in (
+            "LongitudinalRegion", "CircumferentialRegion", "MorphometrySegment",
+            "TerminalWeightSubendocardial", "TerminalWeightIntramural",
+        )
+    ),
+)
+
+#: The tree and the parameters it was grown with.
+PURKINJE_TREE = step(
+    "purkinje_tree", "generatePurkinjeTree",
+    consumes=(CONV, *PER_CHAMBER),
+    produces=(
+        *FACE_SETS,
+        *(f"postProcessing/generatePurkinjeTree/{name}" for name in (
+            "purkinje.vtk", "lv-purkinje.vtk", "rv-purkinje.vtk", "generation_params.txt",
+        )),
+    ),
 )
 
 _TREE = "system/generatePurkinjeTreeDict"
@@ -97,13 +124,15 @@ IDEALIZED_HEART = TutorialRecord(
         step(
             "purkinje_slab", "setPurkinjeSlab",
             consumes=(CONV, "0/tm"),
+            # It rewrites `0/Conductivity`, and the two-domain tensors when the case has them.
+            produces=("0/PurkinjeLayer", "0/Conductivity"),
         ),
     ),
 )
 
 #: Mirrors humanEndocardial's workflow (conductivity, anatomy,
 #: generatePurkinjeTree with LV/RV allLeaves+endocardial); the graph conversion
-#: its Allrun ends with is not a step, since no manifest declares it.
+#: its Allrun ends with is not a step.
 IDEALIZED_HEART_ENDOCARDIAL = TutorialRecord(
     name="idealizedHeartEndocardial",
     native_case_relpath="idealizedHeart/humanEndocardial",
@@ -112,10 +141,7 @@ IDEALIZED_HEART_ENDOCARDIAL = TutorialRecord(
     workflow_steps=(
         CONDUCTIVITY,
         ANATOMY_STEP,
-        step(
-            "purkinje_tree", "generatePurkinjeTree",
-            consumes=(CONV, *PER_CHAMBER),
-        ),
+        PURKINJE_TREE,
     ),
 )
 
@@ -133,9 +159,6 @@ IDEALIZED_HEART_PIG_TRANSMURAL = TutorialRecord(
         # `0/PurkinjeTerminalWeight{Subendocardial,Intramural}` are
         # MORPHOMETRY's `produces`, not authored inputs, so they are not
         # consumed here.
-        step(
-            "purkinje_tree", "generatePurkinjeTree",
-            consumes=(CONV, *PER_CHAMBER),
-        ),
+        PURKINJE_TREE,
     ),
 )
