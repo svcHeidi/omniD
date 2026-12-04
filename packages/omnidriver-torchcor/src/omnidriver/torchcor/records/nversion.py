@@ -5,13 +5,18 @@ and every other value are case.json keys, so a study names them directly
 (``case.json:dx_mm``) and the record declares no axis."""
 from __future__ import annotations
 
-from omnidriver.core.tutorial_records import ProducedPath, TutorialRecord, WorkflowStep
+from omnidriver.core.tutorial_records import CaseSignature, ProducedPath, TutorialRecord, WorkflowStep
 
 from ..activation_reader import ACTIVATION_FORMAT
+
+# The model the case selects. Geometry, resolution, time step and every other value around it are no part of
+# what the case is.
+SIGNATURE = CaseSignature(selections={"case.json:ionic_model": "TenTusscherPanfilov"})
 
 RECORD = TutorialRecord(
     name="nversion",
     native_case_relpath="nversion",
+    signature=SIGNATURE,
     # One process on one device; TorchCor has no MPI (docs/solver-learning/torchcor.md E).
     serial_only=True,
     workflow_steps=(
