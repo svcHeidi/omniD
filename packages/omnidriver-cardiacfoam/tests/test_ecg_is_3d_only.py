@@ -1,6 +1,6 @@
-"""cardiacFOAM #59's ECG runs in 3D only: a 1D or 2D run removes ``ecgDomains``, so neither a record's step nor the
-predictor may expect an ECG file from it. ``fixtures/local_includes/electroProperties`` is verbatim from #59's
-monodomainPseudoECG."""
+"""The ECG runs in 3D only: a 1D or 2D run removes the top-level ``ecgDomains`` block, so neither a record's step nor
+the predictor may expect an ECG file from it. ``fixtures/case_signature/cube/electroProperties`` is the dictionary
+of cardiacFOAM's monodomain manufactured-solution cube tutorial, verbatim."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
 from omnidriver.openfoam.mutators import remove_foam_dict
 
 _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:ecg_is_3d_only")
-_ELECTRO = Path(__file__).parent / "fixtures" / "local_includes" / "electroProperties"
+_ELECTRO = Path(__file__).parent / "fixtures" / "case_signature" / "cube" / "electroProperties"
 
 
 def _is_ecg(path: str) -> bool:
@@ -36,5 +36,5 @@ def test_the_ecg_is_predicted_only_while_the_case_has_it(tmp_path):
     assert [a.path_pattern for a in predict_cardiac_artifacts(tmp_path, None) if _is_ecg(a.path_pattern)] == [
         "postProcessing/pseudoECG.dat",
     ]
-    remove_foam_dict(properties, "ecgDomains", scope=("monodomainSolverCoeffs",))
+    remove_foam_dict(properties, "ecgDomains")
     assert not [a.path_pattern for a in predict_cardiac_artifacts(tmp_path, None) if _is_ecg(a.path_pattern)]

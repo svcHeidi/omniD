@@ -601,15 +601,40 @@ class TestEikonalECGHeterogeneity(unittest.TestCase):
         context = resolve_context(
             selectors={"myocardiumSolver": "eikonalSolver"},
             overrides={
-                "$ELECTRO_MODEL_COEFFS.ecgDomains.ECG.ecgSolver": "eikonalECG",
+                "ecgDomains.ECG.ecgSolver": "eikonalECG",
             },
         )
         entries = select_applicable_entries(context)
         paths = {e.driver_path for e in entries}
         self.assertIn(
-            "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.sigmaExtracellular",
+            "ecgDomains.<name>.sigmaExtracellular",
             paths,
         )
+
+    def test_an_ecg_domain_is_a_top_level_block_beside_the_coeffs_block(self) -> None:
+        import tempfile
+
+        from cardiacfoam_assertions import assert_foam_entry
+        from omnidriver.cardiacfoam.case_builder import build_electro_properties
+        from omnidriver.openfoam.dictionary_reader import read_foam_entry
+
+        coeffs = "$ELECTRO_MODEL_COEFFS."
+        text = build_electro_properties(
+            {"myocardiumSolver": "eikonalSolver"},
+            overrides={
+                coeffs + "eikonalAdvectionDiffusionApproach": "true",
+                coeffs + "stimulusLocationMin": "(0 0 0)", coeffs + "stimulusLocationMax": "(1 1 1)",
+                "ecgDomains.ECG.ecgSolver": "eikonalECG",
+                "ecgDomains.ECG.sampling.start": "0", "ecgDomains.ECG.sampling.end": "1",
+                "ecgDomains.ECG.sampling.deltaT": "0.01",
+            },
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "electroProperties"
+            path.write_text(text)
+            assert_foam_entry(path, "ecgSolver", "eikonalECG", scope=("ecgDomains", "ECG"))
+            assert_foam_entry(path, "end", "1", scope=("ecgDomains", "ECG", "sampling"))
+            assert read_foam_entry(path, "ecgDomains", scope=("eikonalSolverCoeffs",)) is None
 
     def test_sigmaExtracellular_absent_without_ecgDomains(self) -> None:
         from omnidriver.cardiacfoam.case_builder import (
@@ -621,7 +646,7 @@ class TestEikonalECGHeterogeneity(unittest.TestCase):
         entries = select_applicable_entries(context)
         paths = {e.driver_path for e in entries}
         self.assertNotIn(
-            "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.sigmaExtracellular",
+            "ecgDomains.<name>.sigmaExtracellular",
             paths,
         )
 

@@ -123,18 +123,11 @@ STUDIES: dict[str, ConformanceStudy] = {
         # other dimension unless verificationModel.type/anisotropic change too.
         requires=_COMMANDS,
         base_study={"mesh": "hex", "dimension": "3D", "numberCells": 5},
-        patch=(
-            "constant/electroProperties:monodomainSolverCoeffs.ecgDomains.ECG"
-            ".verificationModel.referenceQuadratureOrder",
-            48,
-        ),
+        patch=("constant/electroProperties:ecgDomains.ECG.verificationModel.referenceQuadratureOrder", 48),
         untouched=("constant/electroProperties", ("monodomainSolverCoeffs", "ionicModel")),
         sweep_name="numberCells",
         sweep_values=(5, 10),
-        unknown_name=(
-            "constant/electroProperties:monodomainSolverCoeffs.ecgDomains.ECG"
-            ".verificationModel.referenceQuadratureOrde"
-        ),
+        unknown_name="constant/electroProperties:ecgDomains.ECG.verificationModel.referenceQuadratureOrde",
     ),
     "cable1DRestitution": ConformanceStudy(
         # dx 1 mm and the smallest legal s1s2SpatialProtocol, so endTime is 1.5 ms. writeInterval is

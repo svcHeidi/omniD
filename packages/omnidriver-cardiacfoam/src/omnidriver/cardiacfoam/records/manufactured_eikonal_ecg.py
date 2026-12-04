@@ -22,7 +22,8 @@ _TET_MESH = "box.msh"
 #: The N ``Allrun`` meshes at when given no ``-N``, hex and tet alike.
 _ALLRUN_N = 20
 
-_ECG = ("eikonalSolverCoeffs", "ecgDomains", "ECG")
+_ECG_DOMAINS = ("ecgDomains",)
+_ECG = _ECG_DOMAINS + ("ECG",)
 
 #: ``Allrun -template``: what each manufactured template writes beneath the ECG domain. singleEvent is the case's own
 #: sampling (-6 to 92 by 0.25), so it sets the template word alone.
@@ -102,9 +103,7 @@ def electrodes_axis(name: str) -> AxisContract:
 #: no `dimension` key (unlike bidomain's and bath's), so it sets the mesh step's
 #: `-dict` argument and, in 1D and 2D, removes the 3D-only ECG.
 AXES = (
-    dimension_axis(
-        "dimension", mesh_step_id="mesh", ecg_domains=(ELECTRO_PROPERTIES, ("eikonalSolverCoeffs", "ecgDomains")),
-    ),
+    dimension_axis("dimension", mesh_step_id="mesh", ecg_domains=(ELECTRO_PROPERTIES, _ECG_DOMAINS)),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
     template_axis("template"),

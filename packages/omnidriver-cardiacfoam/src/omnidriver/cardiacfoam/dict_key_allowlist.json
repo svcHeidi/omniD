@@ -19,9 +19,9 @@
       "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.maxSteps",
       "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.relTol",
       "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.solver",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.absTol",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.relTol",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.solver",
+      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.absTol",
+      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.relTol",
+      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.solver",
       "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.absTol",
       "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.relTol",
       "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.solver"
@@ -71,21 +71,21 @@
         "base": "couplingVerificationModel",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": {
+      "ecgDomains.<name>.ecgSolver": {
         "base": "ecgSolver",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgVerificationModel": {
+      "ecgDomains.<name>.ecgVerificationModel": {
         "base": "ecgVerificationModel",
         "mode": "polymorphic",
         "why": "ecgVerificationModel.H declares a runtime selection table; the bath/pseudo/eikonal verifiers register against the same base."
       },
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": {
+      "ecgDomains.<name>.verificationModel.type": {
         "base": "ecgVerificationModel",
         "mode": "strict",
         "why": "ecgVerificationModel.C reads verificationModel.type (lookupOrDefault<word>, 'none' when absent)."
       },
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.coupling.electroDomainCoupler": {
+      "ecgDomains.<name>.coupling.electroDomainCoupler": {
         "base": "electroDomainCoupler",
         "mode": "strict"
       },
@@ -131,10 +131,10 @@
       "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
       "$ELECTRO_MODEL_COEFFS.bathPotentialDomain.interfaceConductivityInterpolation": "parsed by extracellularPotentialDomain.C (lookupOrDefault<word>)",
       "$ELECTRO_MODEL_COEFFS.conductivitySource": "uniform dict literal / field read from disk, parsed as a plain word by conductivityFieldIO.C",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.dimension": "1D/2D/3D, a plain word (cfg.lookup) in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.template": "singleEvent/sine, a plain lookupOrDefault<word> manufacturedTemplate.H compares with \"sine\" only",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.domain": "cube/shell, a plain lookupOrDefault<word> compared against two literals in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C, with a FatalError otherwise",
-      "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
+      "ecgDomains.<name>.verificationModel.dimension": "1D/2D/3D, a plain word (cfg.lookup) in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C",
+      "ecgDomains.<name>.verificationModel.template": "singleEvent/sine, a plain lookupOrDefault<word> manufacturedTemplate.H compares with \"sine\" only",
+      "ecgDomains.<name>.verificationModel.domain": "cube/shell, a plain lookupOrDefault<word> compared against two literals in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C, with a FatalError otherwise",
+      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
       "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
       "$ELECTRO_MECHANICAL_COEFFS.activeTensionSignal": "electro/templates, the menu sequentialElectroMechanical.C hands dictionaryKeyCheck::getWord",
       "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.seedProfile": "flat/front/curvedFront, the menu eikonalPvjCoupler.C hands dictionaryKeyCheck::getWord",

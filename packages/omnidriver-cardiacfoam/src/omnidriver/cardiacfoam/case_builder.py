@@ -353,8 +353,9 @@ def _serialize(
     entries: list[DictEntry],
     myocardium_solver: str,
 ) -> str:
-    """The dict body: top-level keys at the root, `$ELECTRO_MODEL_COEFFS.` keys under `<solver>Coeffs`."""
-    top_level: dict[str, str] = {}
+    """The dict body: top-level keys at the root (a top-level block such as ``ecgDomains`` after the coeffs block),
+    `$ELECTRO_MODEL_COEFFS.` keys under `<solver>Coeffs`."""
+    top_level: dict = {}
     coeffs: dict = {}
 
     dynamic_patterns = []
@@ -382,22 +383,17 @@ def _serialize(
                     matched_entry = entry
                     break
 
-        if matched_entry and matched_entry.driver_path.startswith(_COEFFS_PREFIX):
-            segments = concrete_key.split(".")
-            set_nested(coeffs, segments, value)
-        else:
-            top_level[concrete_key] = value
+        scope = coeffs if matched_entry and matched_entry.driver_path.startswith(_COEFFS_PREFIX) else top_level
+        set_nested(scope, concrete_key.split("."), value)
 
     parts: list[str] = []
     for key, value in top_level.items():
-        parts.append(f"{key} {value_token(value)};")
-    if coeffs:
-        coeffs_scope = f"{myocardium_solver}Coeffs"
-        parts.append("")
-        parts.append(coeffs_scope)
-        parts.append("{")
-        parts.append(serialize_block(coeffs, indent=4))
-        parts.append("}")
+        if not isinstance(value, dict):
+            parts.append(f"{key} {value_token(value)};")
+    blocks = {f"{myocardium_solver}Coeffs": coeffs} if coeffs else {}
+    blocks.update({key: value for key, value in top_level.items() if isinstance(value, dict)})
+    for name, block in blocks.items():
+        parts += ["", name, "{", serialize_block(block, indent=4), "}"]
     parts.append("")
     return "\n".join(parts)
 

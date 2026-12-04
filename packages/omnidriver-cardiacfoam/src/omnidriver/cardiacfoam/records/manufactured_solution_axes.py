@@ -42,10 +42,11 @@ def dimension_axis(
     default argument), and, when ``solver_coefficients`` is a ``(document,
     scope)`` pair, to ``<scope>.dimension`` in that document too.
 
-    ``ecg_verification_scope`` (pseudo-ECG) adds a second patch in the same
-    document, at ``scope + ecg_verification_scope + ("dimension",)``: the
-    verifier's dimension echoes the tissue dimension, and one study value
-    drives both so they cannot desync. Requires ``solver_coefficients``.
+    ``ecg_verification_scope`` (pseudo-ECG) is the key path, from the root of
+    the same document, of the ECG domain's ``verificationModel``: a second patch
+    at ``ecg_verification_scope + ("dimension",)``, since the verifier's
+    dimension echoes the tissue dimension and one study value drives both so
+    they cannot desync. Requires ``solver_coefficients``.
 
     ``ecg_domains`` is the ``(document, key path)`` of the case's ECG domains,
     which run in 3D only: a 1D or 2D value removes them, as the native
@@ -72,8 +73,7 @@ def dimension_axis(
             ),)
             if ecg_verification_scope is not None and value == "3D":
                 patches += (AxisPatch(
-                    document=document,
-                    key_path=scope + ecg_verification_scope + ("dimension",),
+                    document=document, key_path=ecg_verification_scope + ("dimension",),
                     value=f'"{value}"', value_kind="word",
                 ),)
         if ecg_domains is not None and value != "3D":

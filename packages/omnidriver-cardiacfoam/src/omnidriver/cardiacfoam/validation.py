@@ -475,7 +475,7 @@ def _evaluate_personalized_templates(context: dict[str, Any]) -> list["StrictDia
         field = prefix + "personalizedTemplates"
         ecg_solver = context.get(prefix + "ecgSolver")
         if ecg_solver != "eikonalECG":
-            if not _catalogued("$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver", ecg_solver):
+            if not _catalogued("ecgDomains.<name>.ecgSolver", ecg_solver):
                 continue
             errors.append(_diagnostic_from_phase(
                 phase="physics", field=field,
@@ -1200,10 +1200,10 @@ def cross_field_diagnostics(context: dict[str, Any]) -> list["StrictDiagnostic"]
 
 
 def electro_rule_context(electro_path: Path) -> dict[str, Any]:
-    """The rule context of the ``electroProperties`` at ``electro_path``: ``myocardiumSolver`` and the leaves of its
-    ``<solver>Coeffs`` block, with the virtual presence keys they imply (:func:`infer_virtual_presence`). Raises
-    ``OSError``, ``ValueError`` or ``KeyError`` when the document cannot be read or names no solver whose block it
-    holds."""
+    """The rule context of the ``electroProperties`` at ``electro_path``: ``myocardiumSolver``, the leaves of its
+    ``<solver>Coeffs`` block and those of the top-level ``ecgDomains`` block (under ``ecgDomains.``), with the virtual
+    presence keys they imply (:func:`infer_virtual_presence`). Raises ``OSError``, ``ValueError`` or ``KeyError``
+    when the document cannot be read or names no solver whose block it holds."""
     from foamlib import FoamFile
 
     from omnidriver.openfoam.case_rules import flatten
@@ -1212,6 +1212,9 @@ def electro_rule_context(electro_path: Path) -> dict[str, Any]:
     solver = parsed.get("myocardiumSolver")
     coeffs = parsed[f"{solver}Coeffs"]
     context = {"myocardiumSolver": str(solver), **flatten(coeffs)}
+    ecg_domains = parsed.get("ecgDomains")
+    if hasattr(ecg_domains, "keys"):
+        context.update(flatten(ecg_domains, _ECG_DOMAIN_PREFIX))
     # The C++ takes the stimulus boxes from externalStimulus whenever it is found, empty or not.
     held = frozenset(name for name in ("externalStimulus",) if hasattr(coeffs.get(name), "keys"))
     infer_virtual_presence(context, empty_blocks=held)
@@ -1250,7 +1253,8 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     document = electro_path.relative_to(case_root).as_posix()
     entries = tuple(_ELECTRO_ENTRIES_BY_PATH.values())
     found = [
-        item if item.field in ("", "myocardiumSolver") else replace(item, field=f"{solver}Coeffs.{item.field}")
+        item if item.field in ("", "myocardiumSolver") or item.field.startswith(_ECG_DOMAIN_PREFIX)
+        else replace(item, field=f"{solver}Coeffs.{item.field}")
         for item in rule_diagnostics(entries, rule_context, document=document, mapping=mapping, catalogue=catalogue)
     ]
     pre_pacing = region_document(case_root, "electro", "prePacingProperties")
