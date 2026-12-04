@@ -1,5 +1,5 @@
 """What the cable records share: the ``dx`` axis, and, for ``cable1DRestitution`` and ``cable1DCVConvergence``, the
-monodomain cable case they run (``electrophysiologyProtocols/cableProtocol/monodomain1DCableCV``) and its signature.
+monodomain cable case they run and its signature.
 """
 
 from __future__ import annotations

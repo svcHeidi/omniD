@@ -1,5 +1,5 @@
 """``manufacturedBathBidomain``, the FDA bidomain-with-bath manufactured-solution record.
-Native case: ``manufacturedSolutions/bathBidomain/slab``; hex and tet routes."""
+Hex and tet routes."""
 
 from __future__ import annotations
 

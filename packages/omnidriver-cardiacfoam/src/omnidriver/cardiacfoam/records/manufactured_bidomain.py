@@ -1,5 +1,5 @@
 """``manufacturedBidomain``, the bidomain manufactured-solution record.
-Native case: ``manufacturedSolutions/bidomain/cube``; hex and tet routes."""
+Hex and tet routes."""
 
 from __future__ import annotations
 

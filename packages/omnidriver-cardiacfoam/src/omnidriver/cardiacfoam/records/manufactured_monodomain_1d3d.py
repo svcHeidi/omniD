@@ -1,5 +1,5 @@
 """``manufacturedMonodomain1D3D``, the coupled 1D-3D monodomain manufactured-solution record.
-Native case: ``manufacturedSolutions/monodomain/coupled1D3DCube``; a ``coupled`` and a ``graphOnly`` variant.
+A ``coupled`` and a ``graphOnly`` variant.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 """``cable1DRestitution``, the S1-S2 spatial-pacing restitution record on the 1D cable case.
-Native case: ``electrophysiologyProtocols/cableProtocol/monodomain1DCableCV``; mesh, solve, then ``Allrun.post``.
+Mesh, solve, then ``Allrun.post``.
 """
 
 from __future__ import annotations

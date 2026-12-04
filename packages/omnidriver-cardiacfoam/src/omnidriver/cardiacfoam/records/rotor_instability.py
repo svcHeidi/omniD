@@ -1,5 +1,5 @@
 """``rotorInstability``, the self-sustained rotor tutorial record.
-Native case: ``electrophysiologyProtocols/rotorInstability``; the native ``Allrun``'s ``blockMesh``, ``cardiacFoam``, ``postProcess``.
+``blockMesh``, ``cardiacFoam``, then the ``postProcess`` that samples the probe points.
 """
 
 from __future__ import annotations

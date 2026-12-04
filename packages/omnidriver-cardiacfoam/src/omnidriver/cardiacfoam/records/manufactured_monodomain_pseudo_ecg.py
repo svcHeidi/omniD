@@ -1,5 +1,5 @@
 """``manufacturedMonodomainPseudoECG``, the monodomain manufactured-solution record with pseudo-ECG output.
-Native case: ``manufacturedSolutions/monodomain/cube``; hex and tet routes.
+Hex and tet routes.
 """
 
 from __future__ import annotations

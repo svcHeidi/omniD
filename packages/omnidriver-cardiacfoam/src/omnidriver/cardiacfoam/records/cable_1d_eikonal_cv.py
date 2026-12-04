@@ -1,6 +1,5 @@
 """``cable1DEikonalCV``, the eikonal conduction-velocity record on the 1D cable.
-Native case: ``electrophysiologyProtocols/cableProtocol/eikonal1DCableCV``; ``blockMesh``, ``cardiacFoam``, then the
-case's own ``setup/extract_cv.py``.
+``blockMesh``, ``cardiacFoam``, then the case's own ``setup/extract_cv.py``.
 """
 
 from __future__ import annotations

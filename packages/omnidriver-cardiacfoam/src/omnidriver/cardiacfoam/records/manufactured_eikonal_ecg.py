@@ -1,5 +1,5 @@
 """``manufacturedEikonalECG``, the eikonal activation-time and template ECG manufactured-solution record.
-Native case: ``manufacturedSolutions/eikonal/cube``; hex, tet and the tet route with the error field."""
+Hex, tet and the tet route with the error field."""
 
 from __future__ import annotations
 

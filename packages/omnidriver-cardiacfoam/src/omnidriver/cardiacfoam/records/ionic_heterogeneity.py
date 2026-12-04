@@ -1,5 +1,5 @@
 """``ionicHeterogeneity``, the transmural-heterogeneity probe record.
-Native case: ``electrophysiologyProtocols/ionicHeterogeneity``; one meshless utility, no ``cardiacFoam`` solve.
+One meshless utility, no ``cardiacFoam`` solve.
 """
 
 from __future__ import annotations

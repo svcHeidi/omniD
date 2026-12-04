@@ -1,6 +1,6 @@
 """``purkinjeRestitution2DAntegrade``, ``...Retrograde`` and ``...Monodomain``: one record per ``Allrun`` word.
-Native case: ``electrophysiologyProtocols/purkinjeRestitution2D``. ``Allrun`` links one ``electroProperties.<word>`` and
-one ``controlDict.<word>`` to the names the solver reads; each record's input overlays that pair onto them.
+``Allrun`` links one ``electroProperties.<word>`` and one ``controlDict.<word>`` to the names the solver reads; each
+record's input overlays that pair onto them.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 """``restitutionCurves``, the S1-S2 restitution tutorial record.
-Native case: ``electrophysiologyProtocols/restitutionCurves_s1s2Protocol``; ``mesh`` then ``solve``.
+``mesh`` then ``solve``.
 """
 
 from __future__ import annotations

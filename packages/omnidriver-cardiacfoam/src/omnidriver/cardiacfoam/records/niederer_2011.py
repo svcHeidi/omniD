@@ -1,5 +1,5 @@
 """``niederer2011``, the Niederer et al. (2011) N-version slab benchmark, run with ``monodomainSolver``.
-Native case: ``benchmarks/NiedererEtAl2011verification/monodomain``; a hex (blockMesh) and a tet (gmsh) route."""
+A hex (blockMesh) and a tet (gmsh) route."""
 
 from __future__ import annotations
 

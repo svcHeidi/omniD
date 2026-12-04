@@ -1,4 +1,4 @@
-"""``singleCell``, the single-cell tutorial record: ``electrophysiologyProtocols/singleCell``.
+"""``singleCell``, the single-cell tutorial record.
 ``blockMesh`` then ``cardiacFoam`` (``singleCellSolver``); ``ionicModel`` is the only axis.
 """
 
