@@ -108,7 +108,8 @@ cd ../omnidriver-context
 uv venv --python 3.11 /tmp/odctx && VIRTUAL_ENV=/tmp/odctx uv pip install -q \
   -e "packages/omnidriver[post]" -e packages/omnidriver-openfoam -e packages/omnidriver-cardiacfoam \
   -e packages/omnidriver-cond2cardiac -e packages/omnidriver-opencarp -e packages/omnidriver-torchcor \
-  -e packages/omnidriver-agents -e "packages/omnidriver-verifier[symbolic]" pytest
+  -e packages/omnidriver-agents -e packages/omnidriver-verifier pytest numpy
+export CARDIAC_MMS_ROOT=/tmp/cardiac-mms   # a clone of svcHeidi/cardiac-mms at v1
 /tmp/odctx/bin/python -m pytest packages/ -q -m "not slow"
 ```
 

@@ -20,7 +20,7 @@ seventh that measures agents using it, and an eighth that verifies solvers:
 | `omnidriver-opencarp` | the openCARP binary, `.par` format, `mesher`, IGB/LAT outputs | OpenFOAM, cardiacFoam |
 | `omnidriver-torchcor` | TorchCor, its solver repository's runner (`run_case.py`) and `case.json` | OpenFOAM, openCARP |
 | `omnidriver-agents` | the `omnidriver` CLI and its JSON, agent CLIs, task records | every `omnidriver` import: it measures omniD from outside |
-| `omnidriver-verifier` | manufactured problems as data, `sympy` (extra `symbolic`), core | any plugin; no package imports it |
+| `omnidriver-verifier` | manufactured problems as data, `sympy`, core, and at run time a supplied cardiac-mms checkout | any plugin; no package imports it |
 
 Core containing **zero** cardiac vocabulary is not aspirational — it is
 enforced. `scripts/check-import-boundaries.py` exits non-zero on any cardiac
@@ -37,11 +37,15 @@ of defect is only visible from a wheel.
 ```bash
 # Python floor is 3.11; CI matrixes 3.11/3.12/3.13. `uv python install 3.11`
 # if needed. Build these once; they are not in the repo.
+# The verifier reads its problems' mathematics from a cardiac-mms checkout, and
+# its tests fail (never skip) without one:
+git clone --branch v1 https://github.com/svcHeidi/cardiac-mms /tmp/cardiac-mms
+export CARDIAC_MMS_ROOT=/tmp/cardiac-mms
 uv venv --python 3.11 /tmp/od311 && VIRTUAL_ENV=/tmp/od311 uv pip install -q \
   -e "packages/omnidriver[post]" -e packages/omnidriver-openfoam \
   -e packages/omnidriver-cardiacfoam -e packages/omnidriver-cond2cardiac \
   -e packages/omnidriver-opencarp -e packages/omnidriver-torchcor -e packages/omnidriver-agents \
-  -e "packages/omnidriver-verifier[symbolic]" pytest
+  -e packages/omnidriver-verifier pytest numpy
 uv venv --python 3.11 /tmp/odcore && VIRTUAL_ENV=/tmp/odcore uv pip install -q \
   -e "packages/omnidriver[post]" pytest
 ```
@@ -126,6 +130,7 @@ A skip here hides exactly what the guard exists to find.
 | invariant | guarded by |
 |---|---|
 | core imports nothing cardiac | `scripts/check-import-boundaries.py` (empty waiver list) |
+| a verifier problem's mathematics is read from a cardiac-mms checkout that is supplied (`--mms-root`, `CARDIAC_MMS_ROOT`), never discovered, and a command that needs it is refused by name without one; it agrees with that checkout's own NumPy reference | `test_mms.py` (verifier) |
 | core declares no solver vocabulary | `test_core_declares_no_phase_vocabulary`, `test_core_exports_no_phase_vocabulary` |
 | core never invents a filesystem root | `test_core_never_invents_a_filesystem_root` (no `__file__`, `Path.cwd`, `Path.home` or `os.getcwd` in the package but one named use); for the scratch root, `test_the_scratch_resolver_invents_no_default` and `test_nothing_rebuilds_a_dot_omnidriver_scratch_default` |
 | core threads its `DriverContext` through the public edge | `test_core_threads_its_context_through_the_public_edge` |

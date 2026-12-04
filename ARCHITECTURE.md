@@ -1,6 +1,6 @@
 # OmniDriver architecture
 
-This repository is **OmniDriver**: a solver-agnostic workflow engine in six packages, one per concern; a seventh, `omnidriver-agents`, that measures agents driving it through the CLI and imports none of them; and an eighth, `omnidriver-verifier`, that holds manufactured problems as data and checks them, depending on core only.
+This repository is **OmniDriver**: a solver-agnostic workflow engine in six packages, one per concern; a seventh, `omnidriver-agents`, that measures agents driving it through the CLI and imports none of them; and an eighth, `omnidriver-verifier`, that holds manufactured problems as data and checks them, depending on core only (and, at run time, on a supplied cardiac-mms checkout for their mathematics).
 
 ## Monorepo and namespace packages
 The engine gives an agent deterministic access to simulation solvers (OpenFOAM-based, openCARP and TorchCor today), their environments and the machines they run on. What the agent does with that access (benchmarking, comparing solvers, improving one) is the agent's reasoning, not omniD's.
@@ -72,8 +72,11 @@ omnidriver/ (GitHub Root)
    cardiac adapter or each other, nor may any of them import either.
 6. **The verifier:** `omnidriver.verifier` imports only core's refusal shape.
    It reaches no solver: it judges the results an agent hands it as JSON
-   against a problem's exact solution. No other package imports it, so no
-   plugin depends on the checks that judge it.
+   against a problem's exact solution. The mathematics of that solution is
+   read at run time from a supplied cardiac-mms checkout (`--mms-root` or
+   `CARDIAC_MMS_ROOT`), never imported at build time and never searched for.
+   No other package imports it, so no plugin depends on the checks that judge
+   it.
 7. **The harness stays outside:** `omnidriver_agents` imports nothing from
    `omnidriver`, and nothing under `omnidriver` imports it; it measures omniD
    through the `omnidriver` command and its JSON.
