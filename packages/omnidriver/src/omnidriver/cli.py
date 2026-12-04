@@ -1305,12 +1305,6 @@ def _select_stack(parser: argparse.ArgumentParser, args):
                 )
             os.environ[mapping.source_root_variable] = str(repository.tutorials)
         context = dataclasses.replace(context, repository=repository)
-        from omnidriver.core.utility_catalog import repository_utilities
-
-        try:
-            repository_utilities(context)
-        except ValueError as exc:
-            parser.error(f"a utility of {repository.root} is described wrongly: {exc}")
     return context, repository
 
 

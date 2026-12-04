@@ -489,6 +489,23 @@ def _is_declared(command: str, driver_context: Any, env: Mapping[str, str] | Non
     return env is not None and bool(stack.call("is_installed_environment_command", command, env=env))
 
 
+def _malformed_utility_refusal(command: str, driver_context: Any, *, step_id: str, where: str) -> WorkflowDiagnostic | None:
+    """Refuses ``command`` when it is a utility of the supplied repository whose manifest could not be read: the
+    program is listed but described from its source alone, and no step may run it."""
+    utility = repository_utilities(driver_context).get(command)
+    if utility is None or not utility.manifest_problem:
+        return None
+    return WorkflowDiagnostic(
+        level="error",
+        code="utility_manifest_malformed",
+        message=(
+            f"step {step_id or '<unknown>'!r} runs the repository utility {command!r}, whose manifest is malformed: "
+            f"{utility.manifest_problem}"
+        ),
+        field=where,
+    )
+
+
 def validate_workflow_commands(
     workflow_dag: dict[str, Any] | None,
     *,
@@ -551,10 +568,14 @@ def validate_workflow_commands(
             ))
             continue
         if _is_authorized(command, driver_context, env):
-            if command in mpi.LAUNCHERS:
-                payload = mpi.program(step.get("args", ()) or ())
-                if payload is not None and not _is_authorized(payload, driver_context, env):
-                    diagnostics.append(WorkflowDiagnostic(
+            refusal = _malformed_utility_refusal(command, driver_context, step_id=step_id, where=step_id)
+            payload = mpi.program(step.get("args", ()) or ()) if command in mpi.LAUNCHERS else None
+            if refusal is None and payload is not None:
+                payload_at = f"{step_id}.args" if step_id else "args"
+                if _is_authorized(payload, driver_context, env):
+                    refusal = _malformed_utility_refusal(payload, driver_context, step_id=step_id, where=payload_at)
+                else:
+                    refusal = WorkflowDiagnostic(
                         level="error",
                         code="unauthorized_mpi_payload",
                         message=(
@@ -562,8 +583,10 @@ def validate_workflow_commands(
                             "an MPI launcher, and that program is not in this "
                             "plugin's authorized command set"
                         ),
-                        field=f"{step_id}.args" if step_id else "args",
-                    ))
+                        field=payload_at,
+                    )
+            if refusal is not None:
+                diagnostics.append(refusal)
             continue
         diagnostics.append(WorkflowDiagnostic(
             level="error",

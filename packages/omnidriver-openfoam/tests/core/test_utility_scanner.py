@@ -193,6 +193,32 @@ def test_a_malformed_field_omnid_reads_is_refused_by_name(tmp_path, text, refusa
         read_manifest(_manifest(tmp_path, text), name="u")
 
 
+def test_a_malformed_manifest_is_that_utilitys_problem_alone(tmp_path):
+    _utility(tmp_path, "refine1Dgraph", REFINE_MAKE_FILES, REFINE_MAIN, manifest='name = "refine"\ndescription = "d"\n')
+    root = _utility(tmp_path, "setIonicRestartState", RESTART_MAKE_FILES, RESTART_MAIN)
+    utilities = repository_utilities(root)
+    assert set(utilities) == {"refine1Dgraph", "setIonicRestartState"}
+    broken = utilities["refine1Dgraph"]
+    assert "'name' is 'refine'; the Make/files EXE rule beside it builds 'refine1Dgraph'" in broken.manifest_problem
+    assert broken.command_line == {
+        "options": [
+            {"name": "-internalRole", "takes_value": True, "default": "-1",
+             "source": "applications/utilities/refine1Dgraph/refine1Dgraph.C:12"},
+            {"name": "-maxEdgeLength", "takes_value": True, "default": "3e-4",
+             "source": "applications/utilities/refine1Dgraph/refine1Dgraph.C:5"},
+        ],
+        "standard_options": [],
+        "arguments": ["input", "output"],
+    }
+    assert (broken.description, broken.outputs) == ("", ())
+    assert utilities["setIonicRestartState"].manifest_problem == ""
+
+
+def test_a_manifest_that_is_not_toml_is_that_utilitys_problem_too(tmp_path):
+    root = _utility(tmp_path, "refine1Dgraph", REFINE_MAKE_FILES, REFINE_MAIN, manifest="name = \n")
+    assert "cannot read the utility manifest" in repository_utilities(root)["refine1Dgraph"].manifest_problem
+
+
 def test_the_openfoam_layer_hands_every_stack_the_repositorys_utilities(tmp_path):
     from types import SimpleNamespace
 

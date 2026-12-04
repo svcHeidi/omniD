@@ -4,7 +4,8 @@ OpenFOAM-based solver.
 A utility is found by the ``Make/files`` whose ``EXE`` rule builds it; nothing is searched for beyond it. Its command
 line is read from its C++ (``argList::addOption``/``addBoolOption``, ``args.getOrDefault<T>`` and
 ``argList::addArgument``/``validArgs.append``, and the options OpenFOAM's headers add). Its prose and the files it
-writes are the solver's ``utility.manifest.toml`` beside its ``Make``, when there is one.
+writes are the solver's ``utility.manifest.toml`` beside its ``Make``, when there is one; a malformed one is that
+utility's problem alone.
 """
 
 from __future__ import annotations
@@ -196,15 +197,19 @@ def _repository_utilities(root: Path) -> Mapping[str, Utility]:
     found: dict[str, Utility] = {}
     for name, (folder, sources) in sorted(utility_sources(root).items()):
         manifest = folder / MANIFEST
-        found[name] = Utility(
-            name=name,
-            command_line=read_command_line(name, sources, root=root).to_json(),
-            **(read_manifest(manifest, name=name) if manifest.is_file() else {}),
-        )
+        command_line = read_command_line(name, sources, root=root).to_json()
+        try:
+            found[name] = Utility(
+                name=name, command_line=command_line,
+                **(read_manifest(manifest, name=name) if manifest.is_file() else {}),
+            )
+        except ValueError as exc:
+            found[name] = Utility(name=name, command_line=command_line, manifest_problem=str(exc))
     return MappingProxyType(found)
 
 
 def repository_utilities(repository_root: Path) -> dict[str, Utility]:
     """Every utility the repository at ``repository_root`` builds, by name, described from its source; read once per
-    root."""
+    root. A utility whose manifest is malformed is listed without the manifest's fields and says why
+    (``manifest_problem``); no other utility is affected."""
     return dict(_repository_utilities(Path(repository_root).resolve()))

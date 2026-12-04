@@ -1,7 +1,7 @@
 """A solver utility as the stack describes it from the supplied repository.
 
-Core reads a utility's name and its outputs; its description and command line are passed through to the agent
-unread."""
+Core reads a utility's name, its outputs and whether the solver's description of it could be read; its description
+and command line are passed through to the agent unread."""
 
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ class Utility:
     ``description``, ``purpose`` and ``example`` are the solver's own prose, empty when it wrote none.
     ``command_line`` is what the program's source declares, in the stack's JSON shape. ``outputs`` are the
     case-relative path patterns the solver says it writes; ``{instance}`` marks one written per instance directory.
+    ``manifest_problem`` says why the solver's own description of it could not be read, empty when it could: the
+    utility is then described from its source alone, and a step may not run it.
     """
 
     name: str
@@ -32,6 +34,7 @@ class Utility:
     example: str = ""
     command_line: dict[str, Any] = field(default_factory=dict)
     outputs: tuple[str, ...] = ()
+    manifest_problem: str = ""
 
     def __post_init__(self) -> None:
         for pattern in self.outputs:
@@ -41,6 +44,7 @@ class Utility:
         return {
             "description": self.description, "purpose": self.purpose, "example": self.example,
             "command_line": self.command_line, "outputs": list(self.outputs),
+            **({"manifest_problem": self.manifest_problem} if self.manifest_problem else {}),
         }
 
 
