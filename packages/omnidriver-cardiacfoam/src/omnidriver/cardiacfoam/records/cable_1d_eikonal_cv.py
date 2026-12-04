@@ -16,13 +16,17 @@ AXES = (
     cable_dx_axis(DX_AXIS_NAME),
 )
 
-#: No selection tells this case from the eikonal cases `configurationChecks` generates, so a cable moved away
-#: from its hint is refused as ambiguous; at its hint, the signature still refuses another solver.
-SIGNATURE = CaseSignature(selections={
-    electro_slot("myocardiumSolver"): "eikonalSolver",
-    electro_slot("eikonalSolverCoeffs.conductivitySource"): "uniform",
-    electro_slot("eikonalSolverCoeffs.eikonalAdvectionDiffusionApproach"): True,
-})
+#: No selection tells this case from the eikonal cases `configurationChecks` generates, which select the same
+#: solver and differ only in numbers. What does is the probe line along the cable that the conduction velocity is
+#: read from, which only the cable cases carry.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "eikonalSolver",
+        electro_slot("eikonalSolverCoeffs.conductivitySource"): "uniform",
+        electro_slot("eikonalSolverCoeffs.eikonalAdvectionDiffusionApproach"): True,
+    },
+    documents=("system/cableProbes",),
+)
 
 RECORD = TutorialRecord(
     name="cable1DEikonalCV",
