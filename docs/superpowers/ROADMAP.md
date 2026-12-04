@@ -22,7 +22,9 @@ Pass 2 is complete.
   solver by its current `main`, a released version (openCARP v18.1, TorchCor
   1.0.6, cardiacFOAM v0.1 once tagged) or a pull request number, and holds no
   copy of a solver's files as the truth about it: the C++, the tutorials and
-  the utility manifests are read from the supplied checkout, and `omnidriver
+  the utilities are read from the supplied checkout (each utility found by its
+  `Make/files`, its command line from its C++, its description and outputs
+  from the solver's own `utility.manifest.toml`), and `omnidriver
   check` and `catalog --uncatalogued` report when it differs. It finds a case
   by the physics it declares, not by a tutorial path (the case-signature
   design is `docs/superpowers/specs/2026-12-04-case-signature.md`).
@@ -52,8 +54,6 @@ Pass 2 is complete.
   | a catalogued key the C++ no longer reads | `unread` note |
   | a catalogue claim the C++ contradicts, a stated default included | `disagreement` warning |
 
-  `omnidriver catalog --uncatalogued` and `--unread` report the same for each
-  utility manifest against its C++ command line, under `utility_manifests`.
 - **Before a run**, a staged case passes the catalogue's relations, enum menus
   and numeric bounds, the OpenFOAM layer's `controlDict` and `fvSchemes`
   catalogue, the C++'s required keys and the plugin's cross-field rules
@@ -82,7 +82,7 @@ Pass 2 is complete.
   `core/refusal.py` `CODES`.
 - **The plugin contract is one table** of optional members
   (`provider_stack.MEMBERS`, called through `stack.call`), at API version 3.
-- **Commands:** `describe` (records, scripts, utility manifests; with
+- **Commands:** `describe` (records, scripts, the repository's utilities; with
   `--entry`, keys, axes, readers, the conformance quantity and guidance),
   `catalog`, `env`, `scan`, `build-record`, `check` (C1–C14, reporting and
   never gating, each record listing what it `verified`), `plan`, `step`,
@@ -109,7 +109,7 @@ the rules already settle are on `audit/2026-10-26`:
   host; `check --regression` stages a record's inputs.
 - **One reality for the OpenFOAM family:** the OpenFOAM layer owns
   `controlDict`, `fvSchemes`, the polyMesh list, the dynamic-key matcher, the
-  manifest loader, what a case loads at run time and the dictionary reader;
+  utility reader, what a case loads at run time and the dictionary reader;
   it names no cardiac vocabulary (`scripts/check-openfoam-shape.py`).
   cardiacFOAM's backend contract and the runtime-config file are deleted;
   `get_solver_builds` is the one build record.
@@ -117,8 +117,8 @@ the rules already settle are on `audit/2026-10-26`:
   `program_not_on_path` preflight, `QuantityTarget`'s parallel fields
   optional for a serial-only record, a format with no reader listed as
   `reader: null`.
-- **Data an agent can query:** each utility manifest in `describe`, three
-  new cardiacFOAM manifests, the utility-manifest drift scan, the openCARP
+- **Data an agent can query:** each utility in `describe` (now derived from
+  the supplied repository, §2), the openCARP
   catalogue regenerated against v18.1 with `menu_labels`.
 - **Verifier and harness:** the `cell-model` and `norms` verbs; a missing
   the harness counts only coded refusals and records the omniD binary that
@@ -196,11 +196,11 @@ built from other source.
   | `applications/scripts/legacy/purkinje_coverage.py` | legacy | the seed-deduction coverage check, superseded and unconfirmed by the owner. Keep it unchanged and separate |
 
 - **omniD follows `main`.** `catalog --uncatalogued` and `--unread` report
-  nothing against it, for the dictionaries and the utility manifests:
+  nothing against it for the dictionaries:
   `setPurkinjeMorphometry`'s per-ventricle class weights are catalogued, its
-  manifest reads the AHA fields and writes `PurkinjeMorphometrySegment`,
-  `RVSeptalEndoFaces` is declared in every coordinate system, and
-  `setCardiacAnatomy` declares the four face sets it now builds. The AHA
+  record step writes `PurkinjeMorphometrySegment`, `RVSeptalEndoFaces` is
+  declared in every coordinate system, and the `setCardiacAnatomy` step
+  declares the four face sets it now builds. The AHA
   chamber puts the whole septum in the LV under both conventions, which
   settles the septum question. omniD holds no regression reference value.
 - **Not on `main`:** the scar work stays on the `scar` branch.
@@ -443,10 +443,19 @@ built from other source.
    eikonal-domain warning of unconstrained regions; eight silent selectors;
    cardiacFOAM's `source = "."`; the eikonalECG `electrodes` default;
    cond2cardiacFOAM's conventions (RunFunctions, `lib.sh`); the electroHeart
-   Purkinje provenance; the `solids4foam` fork branch; deleting cond2cardiacFOAM's
-   native `refine1Dgraph` manifest now that omniD's has landed
-   (`c2c1DgraphToFoam` and `c2cVtkUnstructuredToFoam` keep theirs, since
-   omniD declares neither).
+   Purkinje provenance; the `solids4foam` fork branch. cond2cardiacFOAM keeps
+   its own utility manifests, `refine1Dgraph`'s included: omniD reads them
+   (`docs/superpowers/specs/2026-12-04-utilities-derived-from-source.md`).
+   For the owner to submit upstream: each manifest of both solvers keeps
+   `name`, `description`, `purpose`, `example` and `outputs` (with `<X>`
+   written `*`, `{time}` the one placeholder) and drops `flags`,
+   `positional_args`, `produces`, `inputs`, `requires_mesh` and `category`;
+   cond2cardiacFOAM gains the six manifests omniD shipped
+   (`foamTo1Dgraph`, `generatePurkinjeTree`, `setCardiacAnatomy`,
+   `setCardiacConductivity`, `setPurkinjeMorphometry`, `setPurkinjeSlab`; their
+   text is in omniD's history) and `plugin = "cond2cardiac"` in
+   `omnidriver.toml`, which today names `cardiacsubstrate`, so `--repo`
+   cannot select a stack without it.
 7. **The guidance the OpenFOAM layer serves.** The layer implements no
    `get_agent_guidance`, so the paragraph on its `controlDict` and `fvSchemes`
    catalogue is repeated, word for word, in both cardiac `guidance.md` files.

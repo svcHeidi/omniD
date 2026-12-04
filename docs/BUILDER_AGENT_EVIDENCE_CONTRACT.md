@@ -11,8 +11,8 @@ understood or safe to vary.
 |---|---|---|---|
 | **Record** | a pointer at one native case: its steps, routes, axes, derived values, supplied inputs and conformance study, and nothing that restates a native value | `TutorialRecord`, `WorkflowStep`, `AxisContract`, `Derivation`, `RecordInput` (`omnidriver.core.tutorial_records`); `ConformanceStudy`, `QuantityTarget` (`omnidriver.core.conformance_study`) | `describe`, `describe --entry` |
 | **Dictionary catalogue** | each key a solver reads: `value_kind`, unit, bounds, menu, `default`, relations (`applicable_when`, `required_when`, `forbidden_when`, `mutually_exclusive_with`, `co_required_with`, `required_one_of`, `menu_when`), `source_refs` | `DictEntry`, `DictionaryCatalog` (`omnidriver.core.contracts`) | `catalog`, `catalog --group`, `describe --entry`'s `record_surface.keys` |
-| **Utility manifest** | a native command's flags, positional arguments, inputs and `produces` (path, format, optional) | `utility.manifest.toml`, parsed as `UtilityManifest` and `ProducesEntry` (`omnidriver.core.utility_catalog`) | `describe`'s `capability_manifest.utility_manifests` |
-| **Scan notes** | where the catalogue or a manifest and the solver's source disagree: `uncatalogued`, `unread`, `disagreement` | the OpenFOAM layer's `dict_keys_scanner` and `utility_scanner` | `catalog --uncatalogued`, `catalog --unread`, a strict plan's `plugin_diagnostics` |
+| **Utility** | a program the solver repository builds: its command line, read from its C++, and the description and `outputs` of the solver's own `utility.manifest.toml` | `Utility` (`omnidriver.core.utility_catalog`), read by the OpenFOAM layer's `utility_scanner` | `describe --repo`'s `capability_manifest.utilities` |
+| **Scan notes** | where the catalogue and the solver's source disagree: `uncatalogued`, `unread`, `disagreement` | the OpenFOAM layer's `dict_keys_scanner` | `catalog --uncatalogued`, `catalog --unread`, a strict plan's `plugin_diagnostics` |
 | **Reader** | how a declared output format becomes a quantity, with its unit and sampling rule | `get_artifact_value_reader` | `describe --entry`'s `record_surface.readers` |
 | **Guidance** | the why: the solver's rules an agent cannot read from the fields above | `guidance.md`, served by `get_agent_guidance` | `describe --entry`'s `record_surface.guidance` |
 
@@ -46,8 +46,7 @@ Reuse the OpenFOAM layer; write no solver-specific parser:
 
 - start from the scan: `omnidriver catalog --repo <repository> --uncatalogued`
   lists each read the catalogue lacks with the arguments of its entry, and
-  `--unread` each entry the source no longer reads. Both also list the utility
-  manifests' drift under `utility_manifests`. A scan is an inventory, not an
+  `--unread` each entry the source no longer reads. A scan is an inventory, not an
   accepted catalogue;
 - `DictEntry.dynamic_path` with `<name>` segments covers instance-named blocks;
 - `dict_key_allowlist.json` holds only what the scan cannot see:
