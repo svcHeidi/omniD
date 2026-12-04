@@ -1,0 +1,60 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      generatePurkinjeTreeDict;
+}
+
+// Seeds: the same septal-midline placement as humanEndocardial's (same mesh,
+// same setCardiacAnatomy frame). Growth parameters are in metres as there.
+// terminalCount (200) and extension are sized for this coarse mesh (3268 LV
+// faces); extension.stepLen is 0.0005 m with depthMin/depthMax as fractions.
+hisBundleSeed        (0.0122532 0.0242934 -0.0017207);
+growthModel          surfaceFollow;
+
+lv
+{
+    seed                    (0.0112369 0.0193959 -0.00168703);
+    lineEnd                 (0.0447938 0.00882809 0.00021795);
+    initLength              0.03;
+    N_it                    35;
+    length                  0.006;
+    l_segment               0.0003;
+    branchAngle              0.5;
+    repulsivity              0.2;
+    terminalSelectionModel  weightedField;
+    terminalCount           200;
+    terminalModel           transmural;
+    extension
+    {
+        type        gradientFollow;
+        depthMin    0.1;
+        depthMax    0.4;
+        stepLen     0.0005;
+        maxSteps    100;
+    }
+}
+
+rv
+{
+    seed                    (0.0132695 0.0291908 -0.00175437);
+    lineEnd                 (0.0485048 0.0176203 0.000615767);
+    initLength              0.03;
+    N_it                    35;
+    length                  0.006;
+    l_segment               0.0003;
+    branchAngle              0.5;
+    repulsivity              0.1;
+    terminalSelectionModel  allLeaves;
+    terminalModel           transmural;
+    extension
+    {
+        type        gradientFollow;
+        depthMin    0.1;
+        depthMax    0.4;
+        stepLen     0.0005;
+        maxSteps    100;
+    }
+}

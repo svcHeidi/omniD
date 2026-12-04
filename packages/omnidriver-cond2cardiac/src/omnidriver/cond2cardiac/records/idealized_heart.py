@@ -4,7 +4,7 @@ The mesh is the native ``mesh`` input, overlaid onto the staged variant as each 
 
 from __future__ import annotations
 
-from omnidriver.core.tutorial_records import RecordInput, TutorialRecord
+from omnidriver.core.tutorial_records import CaseSignature, RecordInput, TutorialRecord
 from omnidriver.openfoam.polymesh import POLY_MESH_FILES
 
 from .anatomy import CONV, step
@@ -43,11 +43,53 @@ MORPHOMETRY = step(
     consumes=(CONV,),
 )
 
+_TREE = "system/generatePurkinjeTreeDict"
+_VENTRICLES = ("lv", "rv")
+
+
+def _convention(key: str) -> str:
+    return f"{CONV}:{key}"
+
+
+def _per_ventricle(key: str, value: str) -> dict[str, str]:
+    return {f"{_TREE}:{ventricle}.{key}": value for ventricle in _VENTRICLES}
+
+
+#: All three variants run on the shared mesh in the `fiberfoam` convention, which is what their steps' `0/tm`,
+#: `0/tv` and `0/apicobasal` rest on. The slab variant selects no model a signature can name: its Purkinje network
+#: is the slab dictionary, whose keys are numeric parameters, so beside its siblings it is matched at its hint and,
+#: moved, refused as ambiguous.
+SLAB_SIGNATURE = CaseSignature(selections={_convention("coordinateSystem"): "fiberfoam"}, regression=True)
+
+#: The tree dictionary's model selections (the catalogue's enums) tell the two tree variants apart.
+ENDOCARDIAL_SIGNATURE = CaseSignature(
+    selections={
+        _convention("coordinateSystem"): "fiberfoam",
+        f"{_TREE}:growthModel": "surfaceFollow",
+        **_per_ventricle("terminalSelectionModel", "allLeaves"),
+        **_per_ventricle("terminalModel", "endocardial"),
+    },
+    regression=True,
+)
+
+PIG_TRANSMURAL_SIGNATURE = CaseSignature(
+    selections={
+        _convention("coordinateSystem"): "fiberfoam",
+        f"{_TREE}:growthModel": "surfaceFollow",
+        f"{_TREE}:lv.terminalSelectionModel": "weightedField",
+        f"{_TREE}:rv.terminalSelectionModel": "allLeaves",
+        **_per_ventricle("terminalModel", "transmural"),
+        **_per_ventricle("extension.type", "gradientFollow"),
+    },
+    regression=True,
+)
+
 #: Mirrors the native humanSlab variant's workflow (conductivity, anatomy, slab). The morphometry weights serve only
 #: weightedField tree terminals, so the slab route has no morphometry step.
 IDEALIZED_HEART = TutorialRecord(
     name="idealizedHeart",
     native_case_relpath="idealizedHeart/humanSlab",
+    signature=SLAB_SIGNATURE,
     inputs=(MESH_INPUT,),
     workflow_steps=(
         CONDUCTIVITY,
@@ -65,6 +107,7 @@ IDEALIZED_HEART = TutorialRecord(
 IDEALIZED_HEART_ENDOCARDIAL = TutorialRecord(
     name="idealizedHeartEndocardial",
     native_case_relpath="idealizedHeart/humanEndocardial",
+    signature=ENDOCARDIAL_SIGNATURE,
     inputs=(MESH_INPUT,),
     workflow_steps=(
         CONDUCTIVITY,
@@ -81,6 +124,7 @@ IDEALIZED_HEART_ENDOCARDIAL = TutorialRecord(
 IDEALIZED_HEART_PIG_TRANSMURAL = TutorialRecord(
     name="idealizedHeartPigTransmural",
     native_case_relpath="idealizedHeart/pigMorphometricTransmural",
+    signature=PIG_TRANSMURAL_SIGNATURE,
     inputs=(MESH_INPUT,),
     workflow_steps=(
         CONDUCTIVITY,

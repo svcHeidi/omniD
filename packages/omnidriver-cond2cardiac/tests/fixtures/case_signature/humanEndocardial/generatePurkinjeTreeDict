@@ -1,0 +1,42 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      generatePurkinjeTreeDict;
+}
+
+// Growth parameters in metres for this metre-scale mesh: l_segment 0.0003,
+// initLength 0.03, length 0.006. branchAngle, repulsivity and N_it are
+// dimensionless or counts. Seeds come from place_purkinje_seeds.py.
+hisBundleSeed        (0.0122532 0.0242934 -0.0017207);
+growthModel          surfaceFollow;
+
+lv
+{
+    seed                    (0.0112369 0.0193959 -0.00168703);
+    lineEnd                 (0.0447938 0.00882809 0.00021795);
+    initLength              0.03;
+    N_it                    35;
+    length                  0.006;
+    l_segment               0.0003;
+    branchAngle              0.5;
+    repulsivity              0.2;
+    terminalSelectionModel  allLeaves;
+    terminalModel           endocardial;
+}
+
+rv
+{
+    seed                    (0.0132695 0.0291908 -0.00175437);
+    lineEnd                 (0.0485048 0.0176203 0.000615767);
+    initLength              0.03;
+    N_it                    35;
+    length                  0.006;
+    l_segment               0.0003;
+    branchAngle              0.5;
+    repulsivity              0.1;
+    terminalSelectionModel  allLeaves;
+    terminalModel           endocardial;
+}
