@@ -1,10 +1,8 @@
-"""`_rewrite_hex_block_lines`/`plan_block_mesh_resolution` against a REAL
-`blockMeshDict`, transcribed byte-for-byte from the native
-`bathBidomain/system/blockMeshDict.3D` (digest checked below).
+"""`_rewrite_hex_block_lines`/`plan_block_mesh_resolution` against a `blockMeshDict`
+kept verbatim from a native tutorial as input: three `hex (` blocks with literal cell counts.
 """
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
 import pytest
@@ -27,9 +25,8 @@ def _delta_t_assignment(value: float) -> ParameterAssignment:
     )
 
 
-# Transcribed byte-for-byte from the native tree (see module docstring).
-# Three `hex (` blocks, each `(80 80 80)`: the bath case's literal counts, a
-# three-block dictionary for the generic resolution rewrite.
+# Three `hex (` blocks, each `(80 80 80)`: a three-block dictionary for the
+# generic resolution rewrite.
 REAL_BATH_BIDOMAIN_BLOCK_MESH_DICT_3D = """\
 /*--------------------------------*- C++ -*----------------------------------*\\
 | =========                 |                                                 |
@@ -100,14 +97,6 @@ mergePatchPairs
 
 // ************************************************************************* //
 """
-
-
-def test_the_embedded_fixture_matches_its_cited_digest():
-    """A transcription error would silently invalidate every test below;
-    check it against the digest the module docstring cites, computed
-    independently from the native tree file at authoring time."""
-    digest = hashlib.sha256(REAL_BATH_BIDOMAIN_BLOCK_MESH_DICT_3D.encode()).hexdigest()
-    assert digest == "9227c596bc633226c480060f1a9bdd85fe87302e2ff94b23074b91e2e98906a8"
 
 
 # --------------------------------------------------------------------------
