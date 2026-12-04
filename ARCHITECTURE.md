@@ -103,6 +103,20 @@ source text, prose and help text included (its baseline,
 OpenFOAM layer; `scripts/check-import-boundaries.py` enforces the import
 directions above.
 
+## Following a solver
+
+omniD relates to a solver by its current `main`, a released version (a tag,
+or a package version such as TorchCor's) or a pull request number, never by a
+commit hash, and holds no frozen copy of a solver's files as the truth about
+the solver. What a solver states (its C++ keys, tutorials, utility manifests
+and build) is read from the checkout or binary the caller supplies, and
+`omnidriver check` and `catalog --uncatalogued` report where omniD's catalogues
+differ from it. A test may hold a snippet of a solver's text as input to
+omniD's own parser; it says what it checks and cites a path, never a commit or
+a pull request. A case is found by the physics it declares, not by a tutorial
+path: `docs/superpowers/specs/2026-12-04-case-signature.md` is the design.
+The owner items that follow from it are in `docs/superpowers/ROADMAP.md`.
+
 ## Provider composition
 
 A plugin is a stack of providers: a solver plugin layered on the environment
