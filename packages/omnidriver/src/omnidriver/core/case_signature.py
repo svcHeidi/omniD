@@ -137,7 +137,13 @@ def resolve_record_case(
     matches = matching_elsewhere()
     if len(matches) == 1:
         case = relpath(matches[0][0])
-        return dataclasses.replace(record, native_case_relpath=case), {
+        # An input that is the record's own case folder (a variant file overlaid onto the name the solver reads)
+        # moves with it.
+        inputs = tuple(
+            dataclasses.replace(item, native_relpath=case) if hint and item.native_relpath == hint else item
+            for item in record.inputs
+        )
+        return dataclasses.replace(record, native_case_relpath=case, inputs=inputs), {
             "by": "signature", "path": case, "hint": hint, "signature": expected,
         }
     where = f"the hinted case {hint!r} is gone, and " if hint else ""

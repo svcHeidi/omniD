@@ -1,6 +1,7 @@
 """A record with a case signature finds its case by physics; its path is a hint."""
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -11,7 +12,9 @@ from omnidriver.core.introspection import describe_entry
 from omnidriver.core.plugin_interface import driver_context
 from omnidriver.core.plugin_profile import CaseFileRule
 from omnidriver.core.strict_planning import strict_plan
-from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord, TutorialRecordError, WorkflowStep
+from omnidriver.core.tutorial_records import (
+    CaseSignature, RecordInput, TutorialRecord, TutorialRecordError, WorkflowStep,
+)
 
 from plugins.toy import ToyProvider, ToyStack, _profile
 
@@ -77,6 +80,20 @@ def test_a_moved_case_is_found_by_its_physics_and_its_new_path_reported(tmp_path
     assert resolution == {
         "by": "signature", "path": "new/place", "hint": "old/place", "signature": _SIGNATURE.to_json(),
     }
+
+
+def test_an_input_that_is_the_records_own_case_moves_with_it(tmp_path):
+    _case(tmp_path, "new/place")
+    own = RecordInput(name="own", files=(("constant/model.json", "constant/own.json"),), native_relpath="old/place")
+    shared = RecordInput(name="shared", files=(("mesh.json", "constant/mesh.json"),), native_relpath="shared/mesh")
+    solve = WorkflowStep(
+        step_id="solve", command=("touch", "solved.marker"),
+        consumes=("constant/model.json", "constant/own.json", "constant/mesh.json"), produces=("solved.marker",),
+    )
+    record = dataclasses.replace(_record("old/place"), inputs=(own, shared), workflow_steps=(solve,))
+    resolved, resolution = _resolve(_Signed(), tmp_path, record)
+    assert resolution["by"] == "signature"
+    assert {item.name: item.native_relpath for item in resolved.inputs} == {"own": "new/place", "shared": "shared/mesh"}
 
 
 def test_a_record_with_no_hint_is_found_by_its_physics(tmp_path):
