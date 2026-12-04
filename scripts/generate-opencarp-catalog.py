@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Regenerate packages/omnidriver-opencarp/.../opencarp_parameters.json from the
-installed openCARP (needs DYLD_LIBRARY_PATH on macOS). A plan warns
-(opencarp_version_mismatch) while the binary on PATH reports another tag or
-hash than the committed file."""
+installed openCARP (needs DYLD_LIBRARY_PATH on macOS). The file is keyed by the
+release the binary's -buildinfo tag names; a plan warns (opencarp_version_mismatch)
+while the binary on PATH reports another tag."""
 import json
 from pathlib import Path
 

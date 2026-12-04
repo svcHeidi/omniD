@@ -10,7 +10,9 @@ from omnidriver.core.plugin_profile import load_plugin_profile
 
 from .case_rules import case_diagnostics
 from .catalog import load_catalog, template_name
-from .environment import AUXILIARY_COMMANDS, REDACTION_PATTERNS, SOLVER_COMMANDS, opencarp_environment_diagnostics
+from .environment import (
+    AUXILIARY_COMMANDS, REDACTION_PATTERNS, SOLVER_COMMANDS, catalogue_version_note, opencarp_environment_diagnostics,
+)
 from .lat_reader import LAT_FORMAT, LatPerNodeReader
 from .parallel import parallel_steps
 from .par_format import ParFormatError, format_value, patch_par, read_raw, unquote, values_agree
@@ -93,7 +95,7 @@ class OpenCARPPlugin:
 
     def get_plan_diagnostics(self, case_root, *, workflow_dag, env, scratch_root, driver_context):
         del workflow_dag, env, scratch_root, driver_context
-        return tuple(item for item in case_diagnostics(case_root) if item.level != "error")
+        return (catalogue_version_note(), *(item for item in case_diagnostics(case_root) if item.level != "error"))
 
     # -- commands and environment
     def get_solver_builds(self, env, *, repository, used_paths):
@@ -136,7 +138,7 @@ class OpenCARPPlugin:
         entries = []
         catalog = load_catalog()
         # The catalogue's only source is the binary's +Help (catalog_generation.py).
-        source_ref = f"openCARP {catalog.identity.get('tag')} +Help"
+        source_ref = f"openCARP {catalog.identity['version']} +Help"
         documents = read_documents(TUTORIAL_RECORDS)
         for document in sorted(d for d in documents if (Path(case_root) / d).is_file()):
             owned_templates = {template_name(key) for key in documents[document]}
