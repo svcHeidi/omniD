@@ -1,6 +1,6 @@
 """A tutorial's ``Allrun`` writes its options into ``local/``, which the case's dictionaries ``#includeIfPresent``: staging
-drops a ``local/`` a native run left, and a patch keeps the include lines. The dictionaries are verbatim from
-cardiacFOAM's ``manufacturedSolutions/monodomainPseudoECG/system`` (PR #59)."""
+drops a ``local/`` a native run left, and a patch keeps the include lines. The dictionaries are those of
+cardiacFOAM's manufactured-monodomain ECG tutorial ``system`` folder."""
 
 from __future__ import annotations
 

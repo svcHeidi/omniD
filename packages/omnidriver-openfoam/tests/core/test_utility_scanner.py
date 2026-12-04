@@ -45,7 +45,7 @@ REFINE_MAIN = r'''    argList::noParallel();
     const label internalRole(args.getOrDefault<label>("internalRole", -1));
 '''
 
-# cardiacFOAM #59, applications/utilities/setIonicRestartState: Make/files, and setIonicRestartState.C's main from
+# cardiacFOAM applications/utilities/setIonicRestartState: Make/files, and setIonicRestartState.C's main from
 # its -dict option to createNamedMesh.H, then the read of -dict.
 RESTART_MAKE_FILES = r'''setIonicRestartState.C
 

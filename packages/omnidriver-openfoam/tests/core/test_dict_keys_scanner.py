@@ -1376,7 +1376,7 @@ def test_a_list_of_scalar_lists_is_read_as_its_own_kind():
 
 
 
-# cardiacFOAM (#59, 6141cc37) src/genericWriter/conductivityFieldIO.{H,C}: the struct that names a conductivity key, and
+# cardiacFOAM src/genericWriter/conductivityFieldIO.{H,C}: the struct that names a conductivity key, and
 # readConductivityField to the end of its uniform branch, which reads the key a member of a struct parameter names.
 CONDUCTIVITY_FIELD_SPEC = '''struct conductivityFieldSpec
 {
@@ -1569,7 +1569,7 @@ def test_a_block_read_by_a_literal_name_is_the_catalogued_instance_its_placehold
     assert [(note["kind"], note["path"]) for note in report["uncatalogued"]] == [("dictionary", "rv")]
 
 
-# cardiacFOAM (#65) src/genericWriter/dictionaryKeyCheck.C: checkValue and getWord, a reader whose key, default and
+# cardiacFOAM src/genericWriter/dictionaryKeyCheck.C: checkValue and getWord, a reader whose key, default and
 # menu are its caller's arguments.
 DICTIONARY_KEY_CHECK = '''void Foam::dictionaryKeyCheck::checkValue
 (

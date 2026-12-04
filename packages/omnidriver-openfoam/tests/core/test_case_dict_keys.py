@@ -174,8 +174,8 @@ ecgDomains
     assert [d.field for d in diags] == ["sigmaExtracellulr"]
 
 
-# Verbatim from the sphericalShell eikonalECG case of cardiacFOAM
-# (af0e1716), constant/electroProperties and system/fvSchemes.
+# From the sphericalShell eikonalECG case of cardiacFOAM:
+# constant/electroProperties and system/fvSchemes.
 _INCLUDE_IF_PRESENT_ELECTRO = """\
 eikonalSolverCoeffs
 {
