@@ -3,7 +3,7 @@
 ``dimension`` differs per record (bidomain's solver has the key, eikonalECG's does not); ``numberCells`` patches the
 blockMeshDicts' top-level ``N``, and a transient record derives ``deltaT`` and ``writeInterval`` as the native
 ``Allrun`` does, from the stated or staged ``N`` and ``endTime`` (the staged ``controlDict`` and ``blockMeshDict.3D``
-are verbatim from cardiacFOAM #59's monodomainPseudoECG: ``endTime 0.2``, ``N 20``)."""
+are the manufactured-monodomain ECG tutorial's: ``endTime 0.2``, ``N 20``)."""
 
 from __future__ import annotations
 

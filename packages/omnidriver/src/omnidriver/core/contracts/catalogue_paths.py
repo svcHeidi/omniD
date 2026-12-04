@@ -11,10 +11,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from omnidriver.core.contracts.dictionary import DictEntry
 
-# Any plugin-declared override scope token, not just the built-in cardiac
-# plugin's $ELECTRO_MODEL_COEFFS -- this is a syntactic "$TOKEN." shape,
-# never resolved to a file or scope path here, so no plugin lookup is
-# needed to recognize and strip it.
+# Any plugin-declared override scope token (for example $MODEL_COEFFS) --
+# this is a syntactic "$TOKEN." shape, never resolved to a file or scope path
+# here, so no plugin lookup is needed to recognize and strip it.
 _SCOPE_TOKEN_PREFIX_RE = re.compile(r"^\$[A-Z][A-Z0-9_]*\.")
 
 #: A ``<name>`` segment of a driver path: any instance of a block.

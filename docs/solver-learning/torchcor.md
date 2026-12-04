@@ -7,14 +7,14 @@ TorchCor is a Python API on PyTorch, not a binary. "The solver" below is the
 installed `torchcor` package run in its own venv; every claim carries the
 command (or script) that settled it. Run outputs live under
 `~/omnid-runs/2026-10-09/torchcor/<probe>/` (each holds the
-script that ran, `run.log` and `run.err`). Line numbers cite TorchCor at commit
-`b02daee`, which pins them.
+script that ran, `run.log` and `run.err`). Line numbers cite TorchCor
+1.0.6, which pins them.
 
 ## A. Locate, install, run
 
 | # | command | observed | conclusion |
 |---|---|---|---|
-| A1 | `git clone https://github.com/sagebei/torchcor ~/torchcor`; `git log -1` | `b02daee87d4283888981cbfc3a6b00f57789a820`, 2026-09-14, "fixed precision"; no tags (`git describe` prints the hash) | identity is a commit hash; the dist version is `1.0.6` (`pyproject.toml`) |
+| A1 | `git clone https://github.com/sagebei/torchcor ~/torchcor`; `git log -1` | the commit of 2026-09-14, "fixed precision"; no tags (`git describe` prints a hash) | identity is a commit hash; the dist version is `1.0.6` (`pyproject.toml`) |
 | A2 | `head -1 LICENSE`; README badge | `MIT License`, `Copyright (c) 2024 Bei Zhou`; badge "License-MIT" | **the repository says MIT, not CC BY-NC 4.0** as the design's open question 3 states. Which licence governs (the repo, or the paper's) is for the owner |
 | A3 | `uv venv --python 3.11 ~/torchcor-venv`; `VIRTUAL_ENV=~/torchcor-venv uv pip install -e ~/torchcor` | success in 12.9 s; resolved `torch 2.14.1`, `gmsh 4.15.2` (wheel, ships the binary and `gmsh.py`), `pygmsh 7.1.17`, `meshio 5.3.5`, `nvidia-ml-py 13.615.71`, `vtk 9.7.1`, `pyvista 0.49.0`, `wfdb 4.3.1`, `scikit-learn`, `seaborn`, `pandas 2.3.3` | **the recipe works on a Mac with no CUDA.** `nvidia-ml-py` installs, and is imported only `if torch.cuda.is_available()` (`simulator/monodomain.py` l. 9-10), so it is inert here. `pygmsh` needs no system gmsh: the `gmsh` wheel provides it. `requirements.txt` pins different versions (`torch==2.7.1`, two conflicting `nvidia-ml-py` pins, plus `petsc4py`, `torch_geometric` not in `pyproject.toml`); it was not used |
 | A4 | `python -c "import torchcor, torch; ..."` | first import 8.9 s, then 1.9 s; `torchcor.__version__` absent (`None`); `importlib.metadata.version("torchcor")` = `1.0.6`; `dir(torchcor)` = `device float32 float64 get_device set_device torch` | version from package metadata, not the module. Provenance must also record the commit, since `1.0.6` is all an editable install reports |
@@ -75,7 +75,7 @@ file-native, so the case must be built from a script's facts (method step 9).
   - the diagonal tolerance is defined only for dx ∈ {0.1, 0.2, 0.5}, and any
     other dx raises `NameError` (l. 100-105);
   - P2-P7 are never recorded;
-  - its TTP copy lacks the library's 2026-09-11 fix `a517084` "fixed CaSS_tab"
+  - its TTP copy lacks the library's 2026-09-11 fix "fixed CaSS_tab"
     (`CaSS_tab[:, CaSS2_idx] = CaSS*CaSS`), and differs in the `Cai` ×1e3/×1e-3
     scaling and in `torch.compile`;
   - its CG runs in the simulation dtype (float32), while the library's always
@@ -126,7 +126,7 @@ matrix "conducts ~35% too fast", but no run here settles it. P1 is 0.955 ms
 | parallelism | none: one process, no MPI. `device` is the only placement choice; `cpu` is the only one that works here. The record is `serial_only` | D12 |
 
 **Proposed `case.json` keys** for the N-version run. Each value is traced to
-`verification/benchmark.py` at `b02daee` unless marked otherwise:
+`verification/benchmark.py` at TorchCor 1.0.6 unless marked otherwise:
 
 | key | value | source |
 |---|---|---|
@@ -168,7 +168,7 @@ benchmark.py's class.**
 
 | id | question | run that settles it |
 |---|---|---|
-| F1 | `omnidriver.toml` requires `source` (core reads it only to cross-check a provider's `cxx_mapping`, `cli.py`; `read_repository` refuses a manifest without it and accepts a path that does not exist, probed in the session scratchpad). What is TorchCor's honest source? | owner decision. Evidence: the code that runs is the installed package, identified by commit `b02daee` (A1, A4). A submodule `torchcor-cases/torchcor` at that commit, installed editable from there, would make `source` both true and the install origin; the catalogue digest would then hash that tree. Settle by installing from the submodule and checking `torchcor.__file__` points inside it |
+| F1 | `omnidriver.toml` requires `source` (core reads it only to cross-check a provider's `cxx_mapping`, `cli.py`; `read_repository` refuses a manifest without it and accepts a path that does not exist, probed in the session scratchpad). What is TorchCor's honest source? | owner decision. Evidence: the code that runs is the installed package, identified by its version, 1.0.6 (A1, A4). A submodule `torchcor-cases/torchcor` at that version, installed editable from there, would make `source` both true and the install origin; the catalogue digest would then hash that tree. Settle by installing from the submodule and checking `torchcor.__file__` points inside it |
 | F2 | float32 versus float64: which does the record use, and what does it cost? | at dx 0.5, P8 moves 0.075 ms between benchmark.py's float32 and float64 CG (D9). The library's CG is always float64, so its dtype choice moves P8 by 0.005 ms (D5 vs D4). Settle at dx 0.1 with both dtypes through the runner, comparing P1-P8 and wall time |
 | F3 | is a CPU run deterministic across processes, thread counts and the compile cache? | settled for one machine at dx 0.5: identical arrays, warm or cold cache (D3, D6). Still open: a different `OMP_NUM_THREADS` / `torch.set_num_threads`, and a cleared `torchinductor` cache. Settle by rerunning D10 under `OMP_NUM_THREADS=1` and `=4` and after deleting the cache, then `np.array_equal` |
 | F4 | wall time at dx 0.1 on CPU | measured: dx 0.5 at 11.6 s, dx 0.2 at 108.6 s. dx 0.1 is not run. A rough guess from node count alone (about 8× the nodes) is 15-20 min; the CG iteration count also grows, so this is unverified. Settle with one dx 0.1 run of the step-loop runner, in the background |
@@ -181,7 +181,7 @@ benchmark.py's class.**
 ## G. The runner, and omniD driving it
 
 Runs below use `~/torchcor-cases` (the case, the runner
-`scripts/run_case.py`, and TorchCor as the submodule `torchcor` at `b02daee`)
+`scripts/run_case.py`, and TorchCor as the submodule `torchcor`, 1.0.6)
 and the venv `~/torchcor-venv` rebuilt from that submodule. Outputs under
 `~/omnid-runs/2026-10-09/torchcor/g<n>_*/`.
 
@@ -238,17 +238,17 @@ read the same mesh.
 
 The runner wrote every `.lon` row as `1 0 0`. Runs under
 `<runs>/2026-10-09/oblique/`; the frame reasoning is in
-`benchmarks/niederer2011/oblique/README.md`. TorchCor at `b02daee`, CPU, float32,
+`benchmarks/niederer2011/oblique/README.md`. TorchCor 1.0.6, CPU, float32,
 serial, dt 0.01 ms.
 
 | # | command | observed | conclusion |
 |---|---|---|---|
 | I1 | read `MeshReader.read_fibres`, `Conductivity.calculate_sigma` | `np.loadtxt(..., dtype=float32, skiprows=1)`; each row divided by its norm when the norm exceeds 1e-10, a zero row left zero; σm = σt I + (σl − σt) f fᵀ with σl, σt the harmonic means of `il`/`el` and `it`/`et` | the fibre is one vector per element; a zero row would run isotropic at σt with no message; a six-column (fibre + sheet) `.lon`, as openCARP's mesher writes with a sheet, would be normalised as one 6-vector (read, not run) |
-| I2 | `run_case.py` gains `fibre` (`kind` `vector3`, required like every key) and a `unit` rule in `--check`; `nversion/case.json` states `[1, 0, 0]` (`torchcor-cases` `20a3e49`). `--check` on the case with `fibre` `[0.7071…, 0, 0.7071…]`, `[1, 0, 1]`, `[0, 0, 0]`, `[1, 0]`, absent (`probes/t1_fibre_key/`) | `[]`; `unit`: "[1, 0, 1] is not a unit vector"; `unit` for zero; `kind`: "[1, 0] is not a vector3"; `required` | the runner refuses what TorchCor would normalise or run isotropic in silence |
+| I2 | `run_case.py` gains `fibre` (`kind` `vector3`, required like every key) and a `unit` rule in `--check`; `nversion/case.json` states `[1, 0, 0]` (`torchcor-cases`, 2026-10-09). `--check` on the case with `fibre` `[0.7071…, 0, 0.7071…]`, `[1, 0, 1]`, `[0, 0, 0]`, `[1, 0]`, absent (`probes/t1_fibre_key/`) | `[]`; `unit`: "[1, 0, 1] is not a unit vector"; `unit` for zero; `kind`: "[1, 0] is not a vector3"; `required` | the runner refuses what TorchCor would normalise or run isotropic in silence |
 | I3 | the runner on `nversion` as committed (dt 0.005, to 150 ms), `cmp` with G1's `activation_times.dat` (`probes/t2_aligned_identity/`) | byte-identical; `.lon` rows now read `1.0 0.0 0.0` | the key changes nothing for the aligned case |
 | I4 | `--describe` regenerated into `packages/omnidriver-torchcor/tests/fixtures/describe.json`; `--check` of the fixture case with G2's three errors | the only change is the `fibre` entry and `slab_mm`'s description; `check-refused.json` reproduced byte for byte | fixtures from the real runner |
 | I5 | `sweep-run --plugin torchcor --repo ~/torchcor-cases` of `benchmarks/niederer2011/oblique/torchcor_obliqueWall.json`, sliced at dx 0.5 and 0.2 mm, dt 0.01 ms; aligned at the same levels from the case unchanged | `ok`; staged `.lon` rows `0.7071067811865476 0.0 0.7071067811865476`; no node unactivated. Solve 25.1 / 19.7 s (dx 0.5 oblique / aligned), 68.6 / 69.7 s (dx 0.2; runner's own `solve_s` 52.0 for both); aligned dx 0.2 byte-identical to the threeway run | the study needs nothing but its JSON |
-| I6 | review: the `unit` rule refused `[1, 0, 1]`, which TorchCor normalises to the same problem as `[0.7071…, 0, 0.7071…]`; the rule is now `nonzero` (norm² ≤ 1e-20, TorchCor's own 1e-10 cut-off), `torchcor-cases` `fa59981`. `--check` on `[0, 0, 0]`, `[1, 0, 1]`; `--describe` regenerated | `nonzero`: "[0, 0, 0] is a zero vector, which TorchCor cannot normalise"; `[]`; the only change in `describe.json` is the `fibre` description; `--check` of the fixture case with G2's three errors gives `check-refused.json`'s refusals | the runner refuses only what TorchCor would run isotropic in silence |
+| I6 | review: the `unit` rule refused `[1, 0, 1]`, which TorchCor normalises to the same problem as `[0.7071…, 0, 0.7071…]`; the rule is now `nonzero` (norm² ≤ 1e-20, TorchCor's own 1e-10 cut-off), `torchcor-cases`, 2026-10-09. `--check` on `[0, 0, 0]`, `[1, 0, 1]`; `--describe` regenerated | `nonzero`: "[0, 0, 0] is a zero vector, which TorchCor cannot normalise"; `[]`; the only change in `describe.json` is the `fibre` description; `--check` of the fixture case with G2's three errors gives `check-refused.json`'s refusals | the runner refuses only what TorchCor would run isotropic in silence |
 
 **P1-P9 (ms), read by `omnidriver compare`** (P9 at the nearest node: 0.27 mm
 off at dx 0.5, 0.04 mm at dx 0.2).

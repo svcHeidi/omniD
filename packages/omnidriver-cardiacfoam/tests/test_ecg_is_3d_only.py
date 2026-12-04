@@ -1,6 +1,6 @@
-"""cardiacFOAM #59's ECG runs in 3D only: a 1D or 2D run removes ``ecgDomains``, so neither a record's step nor the
-predictor may expect an ECG file from it. ``fixtures/local_includes/electroProperties`` is verbatim from #59's
-monodomainPseudoECG."""
+"""cardiacFOAM's ECG runs in 3D only: a 1D or 2D run removes ``ecgDomains``, so neither a record's step nor the
+predictor may expect an ECG file from it. ``fixtures/local_includes/electroProperties`` is the dictionary of the
+manufactured-monodomain ECG tutorial that these tests resolve."""
 
 from __future__ import annotations
 

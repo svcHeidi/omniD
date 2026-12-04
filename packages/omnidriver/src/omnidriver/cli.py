@@ -884,7 +884,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--document",
         help=(
             "For action=catalog: list only this document's entries, as the "
-            "record's key catalogue names it (e.g. constant/electroProperties)."
+            "record's key catalogue names it (e.g. constant/<dictionary>)."
         ),
     )
     parser.add_argument(
@@ -898,7 +898,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--group",
         help=(
             "For action=catalog with --entry/--case: list the keys of one reachable group, in full, as "
-            "`describe` names it (e.g. block:ecgDomains)."
+            "`describe` names it (e.g. block:<group>)."
         ),
     )
     parser.add_argument(

@@ -278,7 +278,7 @@ These are pytest guards, each failing on the break it names:
 
 ### Byte measurement (2026-11-16)
 
-Method: bytes are `wc -c` of each command's redirected stdout (decimal KB below). Bytes of stdout as printed, before (`venv-before`, omniD `f1e3c537`) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cond2cardiacFOAM plans came back `blocked` before and after because no OpenFOAM environment was supplied; the `plan --strict` column for that stack is the printed JSON of a blocked plan, not of a ready one, so its -54% must not be read as a ready plan's output. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
+Method: bytes are `wc -c` of each command's redirected stdout (decimal KB below). Bytes of stdout as printed, before (`venv-before`, omniD of 2026-11-09) and after (this branch), for every record of both OpenFOAM stacks. cardiacFOAM plans ran with `--environment-source` and came back `ok` before and after; cond2cardiacFOAM plans came back `blocked` before and after because no OpenFOAM environment was supplied; the `plan --strict` column for that stack is the printed JSON of a blocked plan, not of a ready one, so its -54% must not be read as a ready plan's output. Every command exited 0 except the blocked plans, which exit 1 before and after. No record failed to describe.
 
 The `describe --entry` after numbers were re-taken after the final-review fixes (block groups keep their outside conditions, the `system/`, `physicsProperties` and `prePacingProperties` keys carry the case's value); the `catalog --entry` and `plan --strict` columns are from the first measurement, as those fixes do not change what they print.
 
@@ -322,7 +322,7 @@ Plain `describe`: 22,190 → 29,451 (+33%).
 - **`catalog --entry` is unchanged for cardiacFOAM** (it is the full-detail tier, +17 bytes) and shrinks for cond2cardiacFOAM only by the documents its case does not hold (-12% in total, from -28% for `idealizedHeart` to -1% for `idealizedHeartPigTransmural`, whose case holds nearly every document).
 - **Active-key counts for cardiacFOAM `singleCell`, after:** 61 active keys, 14 reachable groups, 19 keys ruled out (the spec estimated 66 active).
 
-### What the first baseline showed (2026-11-16, Sonnet, 3 trials, omniD `f1e3c537`)
+### What the first baseline showed (2026-11-16, Sonnet, 3 trials, omniD of 2026-11-09)
 
 - **Agents do not read the 317 KB output whole.** Each one piped
   `describe --entry` through `head` or `grep`. All of an agent's tool results
@@ -386,7 +386,7 @@ Plain `describe`: 22,190 → 29,451 (+33%).
 
 The "after" trial reran the baseline unchanged: same task, same Sonnet model,
 three attempts. The only difference was omniD, built from branch
-`feat/agent-context-layering` at `e1eaf47d` and frozen in
+`feat/agent-context-layering` of 2026-11-16 and frozen in
 `~/omnid-agent-trials/venv-after`. The results are in
 `~/omnid-agent-trials/results/after`.
 

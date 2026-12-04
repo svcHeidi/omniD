@@ -106,16 +106,16 @@ def test_inspect_experiment_records_but_does_not_interpret_checker_metrics(tmp_p
 
     experiment = inspect_sweep_experiment(tmp_path, comparisons=[ComparisonRequest(
         case_id="a",
-        checker_id="cardiacfoam.regression",
-        checker_version="3aa4b48",
-        reference_id="single-cell-tworld",
+        checker_id="toy.regression",
+        checker_version="1",
+        reference_id="toy-reference",
         reference_version="reference-v1",
         report_path="reports/checker.json",
     )])
     comparison = experiment.cases[0].comparison
 
     assert comparison.status == "passed"
-    assert comparison.checker_id == "cardiacfoam.regression"
+    assert comparison.checker_id == "toy.regression"
     assert comparison.metrics == ({
         "id": "activation_time_ms",
         "value": 91.2,
