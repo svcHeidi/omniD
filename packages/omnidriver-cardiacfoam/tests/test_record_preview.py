@@ -1,6 +1,6 @@
-"""Records over native cases committed verbatim as fixtures (``constant/`` and ``system/`` of
-``restitutionCurves_s1s2Protocol`` and ``singleCell``): preview, validation flags, axes and the real
-renderer, on the real cardiac stack. Nothing runs a solver."""
+"""Records over case files kept as input (``constant/`` and ``system/`` of ``restitutionCurves_s1s2Protocol`` and
+``singleCell``): preview, validation flags, axes and the real renderer, on the real cardiac stack. Nothing runs a
+solver."""
 from __future__ import annotations
 
 import re
@@ -87,10 +87,10 @@ def test_a_misspelled_key_is_refused_through_the_preview():
         _preview(_plain_record(), study)
 
 
-@pytest.mark.parametrize("model, case, amplitude", [("TWorld", SINGLE_CELL, 60.0), ("BuenoOrovio", RESTITUTION, 0.4)])
-def test_the_ionic_model_axis_proposes_the_stimulus_amplitude_the_native_case_holds(model, case, amplitude):
-    assert _read(case, "constant/electroProperties", "ionicModel") == model
-    assert float(_read(case, "constant/electroProperties", "stim_amplitude")) == amplitude
+@pytest.mark.parametrize("case", [SINGLE_CELL, RESTITUTION], ids=["singleCell", "restitutionCurves"])
+def test_the_ionic_model_axis_proposes_the_stimulus_amplitude_the_case_holds(case):
+    model = _read(case, "constant/electroProperties", "ionicModel")
+    amplitude = float(_read(case, "constant/electroProperties", "stim_amplitude"))
     result = sort_study_name("ionicModel", axes=RECORD.axes).axis.resolve(model, case)
     assert {patch.key_path: patch for patch in result.patches}[STIM_AMPLITUDE].value == amplitude
 

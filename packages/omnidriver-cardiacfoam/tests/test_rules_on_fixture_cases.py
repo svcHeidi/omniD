@@ -1,6 +1,6 @@
-"""The catalogue's rules and cardiacFOAM's cross-field rules on the resolved case of a native record,
-committed verbatim as a fixture: it plans clean, and a study that breaks a rule is refused by name
-with the rule's own message, before anything executes."""
+"""The catalogue's rules and cardiacFOAM's cross-field rules on the resolved case of a record over case files kept as
+input: it plans clean, and a study that breaks a rule is refused by name with the rule's own message, before anything
+executes."""
 from __future__ import annotations
 
 import shutil
@@ -25,7 +25,7 @@ def _plan(record: str, tmp_path, study: dict | None = None):
 
 
 @pytest.mark.parametrize("record", ["singleCell", "restitutionCurves"])
-def test_a_native_record_plans_clean(record, tmp_path):
+def test_a_record_plans_clean(record, tmp_path):
     report = _plan(record, tmp_path)
     assert report.status == "ok", [d.message for d in report.plugin_diagnostics if d.level == "error"]
 

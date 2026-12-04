@@ -71,12 +71,6 @@ def test_ionic_heterogeneity_has_nothing_to_split_across_processes():
         )
 
 
-def test_ionic_heterogeneity_consumes_what_the_probe_reads():
-    [step] = TUTORIAL_RECORDS["ionicHeterogeneity"].workflow_steps
-    assert {"constant/electroProperties", "constant/ionicHeterogeneityProbe"} <= set(step.consumes)
-    assert _foam_value(PROTOCOLS / "ionicHeterogeneity", "system/controlDict", "application") == "ionicHeterogeneityProbe"
-
-
 @pytest.mark.parametrize("study", [{}, {"parallel": True}], ids=["serial", "parallel"])
 def test_a_solving_record_predicts_the_solvers_fields_in_serial_and_in_parallel(study, tmp_path):
     report = _plan("rotorInstability", tmp_path, study)

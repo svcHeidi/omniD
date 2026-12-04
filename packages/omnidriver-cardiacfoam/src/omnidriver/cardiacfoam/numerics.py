@@ -6,7 +6,11 @@ the OpenFOAM schemes contribute (the ``ddt(Vm)`` scheme a step composes with) is
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any, Final
+
+from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
 
 _SRC = "src/electroModels/"
 _DOMAIN = _SRC + "electroDomains/myocardiumDomain/"
@@ -48,8 +52,13 @@ TIME_COUPLING_SCHEME: Final = {
                 "the selection requires an ionic model that supports both second-order couplings",
             ),
             _source(
-                _MONODOMAIN, "tIionExtrap = *IionOldPtr + r*(*IionOldPtr - *IionOldOldPtr);",
-                "monodomainSolver::solveDiffusionImplicit solves fvm::ddt(Vm) against this extrapolated ionic current, so the "
+                _DOMAIN + "myocardiumDomain.C", "return IionOld_ + r*(IionOld_ - IionOldOld_);",
+                "myocardiumDomain::ionicCurrentForImplicitDiffusion returns the ionic current of the implicit diffusion "
+                "solve, extrapolated from its two previous levels once there is enough history",
+            ),
+            _source(
+                _MONODOMAIN, "domain.ionicCurrentForImplicitDiffusion()",
+                "monodomainSolver::solveDiffusionImplicit solves fvm::ddt(Vm) against that ionic current, so the "
                 "step's time order is also bounded by the order of the ddt(Vm) scheme of fvSchemes",
             ),
             _inferred(
@@ -60,8 +69,8 @@ TIME_COUPLING_SCHEME: Final = {
         ],
         formal_order={"time": 2},
         conditions=[
-            "the second-order ionic-current extrapolation needs two previous levels (timeIndex >= 3); earlier steps use the "
-            "ionic current at the current state",
+            "the second-order ionic-current extrapolation needs two previous levels (from the third step of the run; a "
+            "restarted run rebuilds them); earlier steps use the ionic current at the current state",
             "the ionic model must support both Vm-rate coupling and ionic-current evaluation, or the run stops",
         ],
         composes={
@@ -124,3 +133,38 @@ BATCHED_INTEGRATOR: Final = {
         ],
     ),
 }
+
+
+_BY_KEY: Final = {
+    "timeCouplingScheme": TIME_COUPLING_SCHEME, "solutionAlgorithm": SOLUTION_ALGORITHM, "batchedIntegrator": BATCHED_INTEGRATOR,
+}
+
+
+def _squeezed(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
+
+
+def excerpt_diagnostics(source_root: Path) -> tuple[StrictDiagnostic, ...]:
+    """A warning for each quoted line above that the supplied repository no longer holds in the file that states it.
+    Each ``file`` is repository-relative, and the repository is the folder that holds the supplied C++ source."""
+    repository = Path(source_root).parent
+    found = []
+    for key, table in _BY_KEY.items():
+        for value, attributes in table.items():
+            for stated in (item for item in attributes["stated_by"] if item["kind"] == "source"):
+                path = repository / stated["file"]
+                text = _squeezed(path.read_text(errors="replace")) if path.is_file() else None
+                if text is not None and _squeezed(stated["excerpt"]) in text:
+                    continue
+                missing = (
+                    f"has no {stated['file']}" if text is None
+                    else f"no longer holds {stated['excerpt']!r} in {stated['file']}"
+                )
+                found.append(diagnostic(
+                    "warning", "plugin_numerics_excerpt_not_found",
+                    f"{key} {value}: the supplied source {missing}, where the catalogue says this is stated",
+                    source=stated["file"], field=f"{key}.{value}",
+                    detail={"key": key, "value": value, "file": stated["file"], "excerpt": stated["excerpt"],
+                            "file_found": text is not None},
+                ))
+    return tuple(found)

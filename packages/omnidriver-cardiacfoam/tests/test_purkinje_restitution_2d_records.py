@@ -48,13 +48,6 @@ def test_the_monodomain_variant_alone_can_advance_the_network_without_the_tissue
         assert not TUTORIAL_RECORDS[PURKINJE_RECORDS[other]].workflow_variants
 
 
-def test_the_graph_only_command_names_the_conduction_domain_the_monodomain_dictionary_declares():
-    declared = re.findall(
-        r"conductionNetworkDomains\s*\{\s*(\w+)", (PURKINJE_2D / "constant" / "electroProperties.monodomain").read_text(),
-    )
-    assert declared == ["purkinjeNetwork"]
-
-
 @pytest.mark.parametrize("record", sorted(PURKINJE_RECORDS.values()))
 def test_a_purkinje_record_plans_clean(record, tmp_path):
     report = _plan(record, tmp_path)

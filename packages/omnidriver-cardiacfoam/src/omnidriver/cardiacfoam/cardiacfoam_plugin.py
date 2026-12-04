@@ -176,11 +176,15 @@ class CardiacFoamPlugin:
         return case_diagnostics(case_root, mapping=self.get_profile().cxx_mapping)
 
     def get_plan_diagnostics(self, case_root, *, workflow_dag, env, scratch_root, driver_context):
-        """A gmsh step's ``-setnumber`` names against the template they set."""
-        del env, scratch_root, driver_context
+        """A gmsh step's ``-setnumber`` names against the template they set, and, when the plan supplies the C++
+        source, each quoted line of the catalogue's numerics claims against it."""
+        del scratch_root, driver_context
         from omnidriver.cardiacfoam.gmsh_templates import undeclared_setnumber_diagnostics
+        from omnidriver.cardiacfoam.numerics import excerpt_diagnostics
 
-        return undeclared_setnumber_diagnostics(case_root, workflow_dag)
+        source_root = self.get_profile().cxx_mapping.source_root(env)
+        excerpts = excerpt_diagnostics(source_root) if source_root is not None and source_root.is_dir() else ()
+        return undeclared_setnumber_diagnostics(case_root, workflow_dag) + excerpts
 
     def predict_data_artifacts(self, case_root: Path, spec: TutorialSpec) -> tuple[DataArtifact, ...]:
         from omnidriver.cardiacfoam.artifacts_predictor import predict_cardiac_artifacts

@@ -1011,7 +1011,7 @@ def test_representative_run_has_no_validator_errors(spec_label: str, run: dict):
 # a FatalError when absent. The check needs the materialized graph, so it
 # runs from case_diagnostics, which reads the case's files.
 
-#: The 11-node graph cardiacFOAM's monodomain1D3D tutorial ships, verbatim.
+#: An 11-node graph, kept as input.
 _NATIVE_GRAPH = (
     Path(__file__).parent / "fixtures" / "tutorials" / "manufacturedSolutions" / "monodomain1D3D"
     / "constant" / "purkinjeGraph.nodes011"
