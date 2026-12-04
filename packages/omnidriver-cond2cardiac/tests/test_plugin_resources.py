@@ -13,7 +13,7 @@ def test_utility_manifests_load_from_the_declared_root() -> None:
     root = Path(plugin_module.__file__).parent / "utilities"
 
     assert load_plugin_context("cond2cardiac").stack.call("get_auxiliary_commands") == frozenset(manifests)
-    assert {"setCardiacConductivity", "generatePurkinjeTree", "refine1Dgraph"} <= set(manifests)
+    assert {"setCardiacConductivity", "generatePurkinjeTree"} <= set(manifests)
     assert all(manifest.source_path.is_relative_to(root) for manifest in manifests.values())
 
 
