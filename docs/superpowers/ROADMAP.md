@@ -18,6 +18,14 @@ Pass 2 is complete.
 - **Records are the only entry kind.** A record points at a native case: its
   steps, routes and axes. `--case <dir>` runs any folder as a one-step record.
   Studies are JSON in the native tree.
+- **omniD follows a solver's `main` or a release, never a commit.** It names a
+  solver by its current `main`, a released version (openCARP v18.1, TorchCor
+  1.0.6, cardiacFOAM v0.1 once tagged) or a pull request number, and holds no
+  copy of a solver's files as the truth about it: the C++, the tutorials and
+  the utility manifests are read from the supplied checkout, and `omnidriver
+  check` and `catalog --uncatalogued` report when it differs. It finds a case
+  by the physics it declares, not by a tutorial path (the case-signature
+  design is `docs/superpowers/specs/2026-12-04-case-signature.md`).
 - **A solver repository declares itself** in `omnidriver.toml`: its plugin,
   tutorials, C++ source and scripts. omnidriver reads it from `--repo`, or
   from the repository of a supplied cases root. It never searches for one, and
@@ -61,9 +69,9 @@ Pass 2 is complete.
   refuses (`build_environment_mismatch`) rather than credit binaries a plan would
   not run; both take `--environment-source`. One build folder per source state,
   with its `env.sh` (AGENT_GUIDE "Making a build omniD uses"):
-  `~/OpenFOAM/cardiacfoam-main-v2412` holds cardiacFOAM `main` (be9f4e10),
+  `~/OpenFOAM/cardiacfoam-main-v2412` holds cardiacFOAM `main` at PR #77,
   recorded. The shared `simaocastro-v2412` is not rebuilt: P1 and P5 evidence
-  names its `cardiacFoam` (sha256 8f1e3fbf); it links the lightweight
+  names its `cardiacFoam`; it links the lightweight
   `libphysicsModel` and mixes PR #62 libraries with a `main` solver.
 - **A run is stateful through its run document.** `--entry` and `--case`
   always restage; `plan`, then `run`/`step --run-document`, resumes. `--fresh`
@@ -113,8 +121,8 @@ the rules already settle are on `audit/2026-10-26`:
   new cardiacFOAM manifests, the utility-manifest drift scan, the openCARP
   catalogue regenerated against v18.1 with `menu_labels`.
 - **Verifier and harness:** the `cell-model` and `norms` verbs; a missing
-  sympy fails the drift gates; the harness counts only coded
-  refusals and records the omniD binary that ran.
+  the harness counts only coded refusals and records the omniD binary that
+  ran.
 - **Clean:** history, hashes and dead code removed with their tests.
 
 ## 3. cardiacFOAM: exactly where it stands
@@ -152,8 +160,7 @@ What the catalogue holds of the sealed wall, as #59 has it:
 
 **Order when the owner is ready:**
 1. Tag cardiacFOAM v0.1.
-2. Land `audit/2026-10-26` on omniD `main`; the verifier's interim #59 pin
-   (§5 4a) becomes the v0.1 tag.
+2. Land `audit/2026-10-26` on omniD `main`.
 3. Rebase `feat/bath-transmission-mms` onto `main`.
 4. Run `omnidriver catalog --uncatalogued` and describe the new keys.
 5. Add records for the new cases where a study needs them.
@@ -300,9 +307,11 @@ built from other source.
    N):
    - whether to report openCARP v18.1's Line-element defect upstream
      (quadrature on [-1, 1] against shape functions on [0, 1]);
-   - the run-side drift fixtures of the verifier's two problem files pin a #59
-     commit (`native.cardiacfoam.commit`), interim provenance until the v0.1
-     tag replaces it; their mathematics is read from cardiac-mms v1;
+   - the verifier's two problems name no solver: no commit, no record, no path
+     into a solver's tree, and no frozen copy of a solver's files. Their
+     mathematics is read from a supplied cardiac-mms checkout (tag `v1`).
+     Whether a solver's case still matches a problem is not checked in omniD
+     now; where the check lives is §6 item 9;
    - cardiacFOAM with `gradSchemes Gauss linear` does not converge on gmsh
      tets (FDA and rotated problems alike); the tutorial's base case uses
      `leastSquares` and converges at second order. On hex, Gauss linear
@@ -451,3 +460,18 @@ built from other source.
    tutorials deserve a record, a guard check) are in
    `plans/2026-12-02-cardiacfoam-tutorial-alignment.md`. Not started; to be
    discussed with the owner first.
+9. **Solver-repository items, from the frozen-ties audit (2026-12-04).**
+   omniD reads a solver from its own repository, so what the solver should
+   state itself is for that repository, not for a copy in omniD:
+   - add `monodomainFDAManufactured_2014.H` (`Cm`, `chi`, `Beta`, the rates and
+     `Iion`) to cardiac-mms `--check`, which compares the generated headers
+     with a supplied cardiacFOAM checkout today and does not cover that one;
+     it is where a check that cardiacFOAM still matches the FDA problem would
+     live;
+   - cond2cardiacFOAM ships manifests for three utilities, and omniD declares
+     seven, six of which have no counterpart there (`foamTo1Dgraph`,
+     `generatePurkinjeTree`, `setCardiacAnatomy`, `setCardiacConductivity`,
+     `setPurkinjeMorphometry`, `setPurkinjeSlab`): the owner decides whether
+     their text moves into cond2cardiacFOAM, so that omniD can read them from
+     the supplied repository;
+   - tag cardiacFOAM `v0.1`, so omniD can name a release.
