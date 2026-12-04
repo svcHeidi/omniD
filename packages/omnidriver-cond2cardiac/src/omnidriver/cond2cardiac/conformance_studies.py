@@ -7,7 +7,7 @@ _SLAB_VARIANT_UTILITIES = ("setCardiacConductivity", "setCardiacAnatomy", "setPu
 
 # Every idealized-heart variant shares one native mesh (no supplied input at all) and one physics
 # phase (setCardiacConductivity + setCardiacAnatomy), so their patch and sweep keys are the same
-# real, pre-existing `setCardiacConductivityDict` entries (`setCardiacAnatomyDict` is empty).
+# `setCardiacConductivityDict` entries.
 _IDEALIZED = dict(
     base_study={},
     patch=("system/setCardiacConductivityDict:df", 0.12),

@@ -1,6 +1,6 @@
 """Evidence-labelled input catalog for cond2cardiacFOAM preprocessing utilities.
 
-Each entry is backed by a native read on cond2cardiacFOAM's main.
+Each entry is backed by a native read in cond2cardiacFOAM's C++, named in its ``source_refs``.
 """
 
 from __future__ import annotations
