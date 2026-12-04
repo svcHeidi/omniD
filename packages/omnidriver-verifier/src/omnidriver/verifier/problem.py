@@ -60,7 +60,7 @@ SOURCE = "source"
 
 _BLOCKS: dict[str, frozenset[str] | None] = {
     "id": None, "title": None, "equation": None, "dimensions": None, "mesh_progression": None, "cites": None,
-    "native": None, "mms": frozenset({"generator"}),
+    "mms": frozenset({"generator"}),
     "pde": frozenset({"equation", "unknown", "parameters", "tensors"}),
     "units": frozenset({"system", "system_reason", "native", "Iion", "Iion_reason", "fixed_capacitance"}),
     "domain": frozenset({"box", "dimension_d_uses"}), "time": frozenset({"start", "end", "report_when"}),
@@ -70,14 +70,11 @@ _BLOCKS: dict[str, frozenset[str] | None] = {
     "source": frozenset({"expression"}), "boundary": frozenset({"all_faces"}),
     "initial": frozenset({"fields", "time", "points"}),
     "refinement": None, "norms": frozenset({"fields", "kinds", "points", "weight", "normalised_by", "at"}),
-    "provenance": None,
 }
 _DERIVED_KEYS = frozenset({"expression", "native", "use", "use_reason", "tolerance", "tolerance_reason"})
 #: What the generator states: whole blocks, and keys of two blocks the TOML fills the rest of.
 _GENERATED_BLOCKS = ("parameters", "fields", "exact", "source")
 _GENERATED_KEYS = {"cell_model": frozenset({"rates", "Iion"}), "derived": frozenset({"expression", "native"})}
-# The blocks that come from cardiacFOAM; the generated ones are traced by [mms].
-_TRACED = ("pde", "units", "domain", "time", "boundary", "initial", "refinement", "norms")
 # The owner's ladder departs from an exact h**2 scaling by 0.45% between its two coarsest levels.
 _LADDER_SCALING_TOLERANCE = 0.01
 _ALLOWED_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Call, ast.Name, ast.Load, ast.Constant,
@@ -165,8 +162,8 @@ def validate_declaration(declaration: Mapping[str, Any]) -> None:
 
 def validate_problem(problem: Mapping[str, Any]) -> None:
     """Refuse a definition with an unknown or missing key, an off-menu kind, a per-dimension map that misses a
-    dimension, an expression that does not parse or names a symbol out of its scope, a declared name list that is
-    not the one its expressions use, or a block with no source."""
+    dimension, an expression that does not parse or names a symbol out of its scope, or a declared name list that is
+    not the one its expressions use."""
     _keys("", problem, frozenset(_BLOCKS), required=True)
     for name, keys in _BLOCKS.items():
         if keys is not None:
@@ -283,12 +280,6 @@ def validate_problem(problem: Mapping[str, Any]) -> None:
         _menu("norms.kinds", kind, NORM_KINDS)
     if not norms["fields"] or not set(norms["fields"]) <= {unknown, *states}:
         raise ProblemError(f"norms.fields: {norms['fields']} must be unknowns of the problem ({[unknown, *states]})")
-
-    provenance = _table("provenance", problem["provenance"])
-    _keys("provenance.", provenance, frozenset(_TRACED), required=True)
-    for name, sources in provenance.items():
-        if not sources or not all(isinstance(source, str) and source for source in sources):
-            raise ProblemError(f"provenance.{name}: names no source")
 
 
 def _fixed_capacitance(mapping: Mapping[str, Any], pde: Mapping[str, Any], parameters: Mapping[str, Any],

@@ -79,12 +79,6 @@ def test_a_refinement_with_unequal_ladders_is_refused():
     assert "refinement.hex" in _refused(problem)
 
 
-def test_a_block_without_provenance_is_refused():
-    problem = _shipped()
-    del problem["provenance"]["units"]
-    assert "provenance.units" in _refused(problem)
-
-
 def test_a_parameter_the_equation_names_is_required():
     problem = _shipped()
     del problem["parameters"]["chi"]
