@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
+from omnidriver.core.case_signature import resolve_record_case
 from omnidriver.core.environment_connection import load_environment
 from omnidriver.core.plugin_profile import is_replica_directory_name, replica_directory_globs
 from omnidriver.core.specs.paths import refuse_inside_cases_root
@@ -105,9 +106,10 @@ _RECORD_NON_STUDY_BASE_KEYS: frozenset[str] = frozenset({"entry", "cases_root", 
 
 def _sweep_record(
     sweep_spec: dict[str, Any], *, driver_context: "DriverContext",
-) -> tuple[Any, Path, bool]:
-    """The ``(record, cases_root, is_case_folder)`` named by ``base``: a record (``entry`` and ``cases_root``,
-    both required: a record has no ambient cases root) or a case folder (``case``, run as ``--case`` runs it).
+) -> tuple[Any, Path, bool, dict[str, Any] | None]:
+    """The ``(record, cases_root, is_case_folder, case_resolution)`` named by ``base``: a record (``entry`` and
+    ``cases_root``, both required: a record has no ambient cases root; its case resolved under the root) or a case
+    folder (``case``, run as ``--case`` runs it).
     A relative ``cases_root`` or ``case`` is read against the root of the repository the stack was selected
     with (``--repo``), and refused by name when there is none."""
     base = sweep_spec.get("base", {})
@@ -127,7 +129,7 @@ def _sweep_record(
                 )
             case = driver_context.repository.root / case
         record, cases_root = case_folder_record(case, driver_context=driver_context)
-        return record, cases_root, True
+        return record, cases_root, True, None
     if entry is None:
         raise TutorialRecordError(
             "sweep.json's 'base' must name the tutorial record to sweep as 'entry', or a case folder as 'case'"
@@ -150,7 +152,8 @@ def _sweep_record(
                 "--repo; pass --repo, or write an absolute path"
             )
         cases_root = repository.root / cases_root
-    return record, cases_root, False
+    record, case_resolution = resolve_record_case(record, cases_root, driver_context=driver_context)
+    return record, cases_root, False, case_resolution
 
 
 def _staged_case_root(
@@ -204,6 +207,7 @@ def _record_sweep_plan(
     output_dir: Path, case_folder: bool = False, cli_study: Mapping[str, Any] | None = None,
     inputs: Mapping[str, str | Path] | None = None,
     environment_source: str | None = None,
+    case_resolution: Mapping[str, Any] | None = None,
     driver_context: "DriverContext",
 ) -> dict[str, Any]:
     _validate_record_sweep_upfront(record, sweep_spec, driver_context=driver_context)
@@ -222,7 +226,7 @@ def _record_sweep_plan(
             commit_result, spec = commit_and_build_record_spec(
                 record, case_id=case.case_id, cases_root=cases_root,
                 staged_case_root=staged_case_root, study_by_source=study_by_source,
-                driver_context=driver_context, inputs=inputs,
+                driver_context=driver_context, inputs=inputs, case_resolution=case_resolution,
             )
             report = _strict_plan_for_spec(
                 record.name, spec, environment_source=environment_source, driver_context=driver_context,
@@ -259,6 +263,7 @@ def _record_sweep_run(
     cli_study: Mapping[str, Any] | None = None,
     inputs: Mapping[str, str | Path] | None = None,
     environment_source: str | None = None,
+    case_resolution: Mapping[str, Any] | None = None,
     driver_context: "DriverContext",
 ) -> dict[str, Any]:
     """Plan and run every case of a record sweep fresh and in sequence, writing a manifest; no resume or skip."""
@@ -323,7 +328,7 @@ def _record_sweep_run(
                     record, cases_root, case_root, case_folder=case_folder, driver_context=driver_context,
                 ),
                 study_by_source=study_by_source,
-                driver_context=driver_context, inputs=inputs,
+                driver_context=driver_context, inputs=inputs, case_resolution=case_resolution,
             )
             commit_status = commit_result.status
             unchanged_patches = [
@@ -573,13 +578,14 @@ def sweep_plan(
         # answer. Same shape, zero cases, one explicit reason.
         return {"case_count": 0, "cases": [], "spec_error": str(exc), "code": "spec_unreadable"}
     check_case_count_cap(sweep_spec, max_cases=max_cases)
-    record, cases_root, case_folder = _sweep_record(sweep_spec, driver_context=driver_context)
+    record, cases_root, case_folder, case_resolution = _sweep_record(sweep_spec, driver_context=driver_context)
     refuse_inside_cases_root(output_dir, cases_root, name="sweep output directory", flag="--output-dir")
     # Resolved to absolute before staging: a relative --output-dir otherwise
     # reaches commit_record_case unresolved.
     return _record_sweep_plan(
         record, cases_root, sweep_spec, output_dir=Path(output_dir).resolve(), case_folder=case_folder,
-        cli_study=cli_study, inputs=inputs, environment_source=environment_source, driver_context=driver_context,
+        cli_study=cli_study, inputs=inputs, environment_source=environment_source,
+        case_resolution=case_resolution, driver_context=driver_context,
     )
 
 
@@ -609,7 +615,7 @@ def sweep_run(
     """
     sweep_spec = _load_spec(spec_path)
     check_case_count_cap(sweep_spec, max_cases=max_cases)
-    record, cases_root, case_folder = _sweep_record(sweep_spec, driver_context=driver_context)
+    record, cases_root, case_folder, case_resolution = _sweep_record(sweep_spec, driver_context=driver_context)
     refuse_inside_cases_root(output_dir, cases_root, name="sweep output directory", flag="--output-dir")
     # Resolved to absolute before staging: commit_record_case requires
     # CaseMutationRequest.case_root to be absolute.
@@ -648,7 +654,8 @@ def sweep_run(
     return _record_sweep_run(
         record, cases_root, sweep_spec, resolved_cases, output_dir=output_dir,
         case_timeout_s=case_timeout_s, case_folder=case_folder, cli_study=cli_study,
-        inputs=inputs, environment_source=environment_source, driver_context=driver_context,
+        inputs=inputs, environment_source=environment_source, case_resolution=case_resolution,
+        driver_context=driver_context,
     )
 
 

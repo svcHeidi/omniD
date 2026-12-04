@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from .plugin_interface import DriverContext
 
 from .capability_manifest import capability_manifest
+from .case_signature import resolve_record_case
 from .plugin_discovery import discover_plugins
 from .scripts import list_scripts
 from .tutorial_records import TutorialRecord, TutorialRecordError, lookup_record
@@ -82,6 +83,7 @@ def describe_stack(driver_context: "DriverContext") -> dict[str, Any]:
             {
                 "name": name,
                 "native_case_relpath": record.native_case_relpath,
+                "case_signature": None if record.signature is None else record.signature.to_json(),
                 "axes": sorted(record.axis_names()),
                 "inputs": sorted(input_.name for input_ in record.inputs),
                 "serial_only": record.serial_only,
@@ -145,6 +147,7 @@ def describe_entry(
             "(there is no ambient cases root to discover)"
         )
     cases_root = Path(cases_root_value)
+    record, case_resolution = resolve_record_case(record, cases_root, driver_context=driver_context)
     preview = preview_record_case(
         record,
         cases_root=cases_root,
@@ -158,7 +161,9 @@ def describe_entry(
         supplied=inputs, benchmarks=benchmarks,
     )
     return {
-        "entry": {"entry_name": record.name, "entry_path": record.native_case_relpath},
+        "entry": {
+            "entry_name": record.name, "entry_path": record.native_case_relpath, "case_resolution": case_resolution,
+        },
         "record_preview": preview,
         "record_surface": surface,
     }

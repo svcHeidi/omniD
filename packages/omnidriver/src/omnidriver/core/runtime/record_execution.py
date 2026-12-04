@@ -869,6 +869,7 @@ def commit_and_build_record_spec(
     study_by_source: Mapping[str, Mapping[str, Any]],
     driver_context: "DriverContext",
     inputs: Mapping[str, str | Path] | None = None,
+    case_resolution: Mapping[str, Any] | None = None,
 ) -> tuple[RecordCommitResult, Any]:
     """Stage and commit one record case and build its ``TutorialSpec``: the
     one sequence both ``sweep_runner`` (a case of a sweep) and
@@ -887,6 +888,7 @@ def commit_and_build_record_spec(
         resolved_inputs=commit_result.resolved_inputs,
         notes=commit_result.notes,
         driver_context=driver_context,
+        case_resolution=case_resolution,
     )
     return commit_result, spec
 
@@ -903,6 +905,7 @@ def record_case_spec(
     resolved_inputs: tuple[ResolvedInput, ...] = (),
     notes: "tuple[StrictDiagnostic, ...]" = (),
     driver_context: "DriverContext | None" = None,
+    case_resolution: Mapping[str, Any] | None = None,
 ) -> Any:
     """Build the ``TutorialSpec`` a committed record case's workflow plans and
     runs through. The case's content was written by ``commit_record_case``
@@ -940,6 +943,8 @@ def record_case_spec(
         metadata["inputs"] = [resolved.to_json() for resolved in resolved_inputs]
     if notes:
         metadata["study_notes"] = [dataclasses.asdict(note) for note in notes]
+    if case_resolution is not None:
+        metadata["case_resolution"] = dict(case_resolution)
     return TutorialSpec(
         name=case_id,
         case_root=case_root,

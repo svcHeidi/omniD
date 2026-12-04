@@ -1,0 +1,177 @@
+"""A record with a case signature finds its case by physics; its path is a hint."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from omnidriver.core.case_signature import resolve_record_case
+from omnidriver.core.introspection import describe_entry
+from omnidriver.core.plugin_interface import driver_context
+from omnidriver.core.plugin_profile import CaseFileRule
+from omnidriver.core.strict_planning import strict_plan
+from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord, TutorialRecordError, WorkflowStep
+
+from plugins.toy import ToyProvider, ToyStack, _profile
+
+_SIGNATURE = CaseSignature(
+    selections={"constant/model.json:solver": "wave", "constant/model.json:scheme.type": ("upwind", "central")},
+)
+
+
+def _record(hint: str | None, signature: CaseSignature = _SIGNATURE) -> TutorialRecord:
+    return TutorialRecord(
+        name="signed", native_case_relpath=hint, signature=signature,
+        workflow_steps=(WorkflowStep(
+            step_id="solve", command=("touch", "solved.marker"), consumes=("constant/model.json",),
+            produces=("solved.marker",),
+        ),),
+    )
+
+
+class _Signed(ToyStack):
+    RECORDS = {"signed": _record("old/place")}
+
+
+class _SignedWithRegression(_Signed):
+    RECORDS = {"signed": _record("old/place", CaseSignature(selections={"constant/model.json:solver": "wave"}, regression=True))}
+
+    def get_profile(self):
+        return _profile(self, (CaseFileRule(
+            path="regression/run.sh", kind="case_script", role="case.regression_test", required="conditional",
+        ),))
+
+
+def _case(root: Path, relpath: str, solver: str = "wave", scheme: str = "upwind") -> Path:
+    case = root / relpath
+    (case / "constant").mkdir(parents=True)
+    (case / "constant" / "model.json").write_text(json.dumps({"solver": solver, "scheme": {"type": scheme}}))
+    return case
+
+
+def _resolve(provider, root: Path, record: TutorialRecord | None = None):
+    context = driver_context(provider, source="test:case-signature")
+    return resolve_record_case(record or provider.RECORDS["signed"], root, driver_context=context)
+
+
+def _refusal(provider, root: Path, record: TutorialRecord | None = None) -> TutorialRecordError:
+    with pytest.raises(TutorialRecordError) as caught:
+        _resolve(provider, root, record)
+    return caught.value
+
+
+def test_a_hinted_case_whose_physics_matches_is_used(tmp_path):
+    _case(tmp_path, "old/place")
+    _case(tmp_path, "elsewhere")
+    record, resolution = _resolve(_Signed(), tmp_path)
+    assert record.native_case_relpath == "old/place"
+    assert resolution["by"] == "hint" and resolution["path"] == "old/place"
+
+
+def test_a_moved_case_is_found_by_its_physics_and_its_new_path_reported(tmp_path):
+    _case(tmp_path, "new/place", scheme="central")
+    _case(tmp_path, "other", solver="heat")
+    record, resolution = _resolve(_Signed(), tmp_path)
+    assert record.native_case_relpath == "new/place"
+    assert resolution == {
+        "by": "signature", "path": "new/place", "hint": "old/place", "signature": _SIGNATURE.to_json(),
+    }
+
+
+def test_a_record_with_no_hint_is_found_by_its_physics(tmp_path):
+    _case(tmp_path, "somewhere")
+    record, resolution = _resolve(_Signed(), tmp_path, _record(None))
+    assert record.native_case_relpath == "somewhere" and resolution["hint"] is None
+
+
+def test_a_hinted_case_whose_physics_differs_is_refused_naming_what_differs(tmp_path):
+    _case(tmp_path, "old/place", solver="heat")
+    _case(tmp_path, "new/place")
+    refused = _refusal(_Signed(), tmp_path)
+    assert refused.code == "record_case_differs"
+    detail = refused.diagnostics[0].detail
+    assert detail["differs"] == ["constant/model.json:solver"]
+    assert detail["declares"]["constant/model.json:solver"] == "heat"
+    assert detail["matching_elsewhere"] == ["new/place"]
+
+
+def test_no_matching_case_is_refused_listing_what_each_candidate_declares(tmp_path):
+    _case(tmp_path, "a", solver="heat")
+    _case(tmp_path, "b", scheme="spectral")
+    refused = _refusal(_Signed(), tmp_path)
+    assert refused.code == "record_case_not_found"
+    candidates = refused.diagnostics[0].detail["candidates"]
+    assert [item["path"] for item in candidates] == ["a", "b"]
+    assert candidates[1]["declares"]["constant/model.json:scheme.type"] == "spectral"
+
+
+def test_several_matching_cases_are_refused_never_guessed(tmp_path):
+    _case(tmp_path, "a")
+    _case(tmp_path, "b", scheme="central")
+    refused = _refusal(_Signed(), tmp_path)
+    assert refused.code == "record_case_ambiguous"
+    assert [item["path"] for item in refused.diagnostics[0].detail["candidates"]] == ["a", "b"]
+
+
+def test_a_hidden_directory_is_no_candidate(tmp_path):
+    _case(tmp_path, "new/place")
+    _case(tmp_path, ".git/copy")
+    record, _ = _resolve(_Signed(), tmp_path)
+    assert record.native_case_relpath == "new/place"
+
+
+def test_a_signature_asking_for_the_regression_script_matches_only_a_case_carrying_it(tmp_path):
+    _case(tmp_path, "without")
+    with_script = _case(tmp_path, "with")
+    (with_script / "regression").mkdir()
+    (with_script / "regression" / "run.sh").write_text("true\n")
+    record, resolution = _resolve(_SignedWithRegression(), tmp_path)
+    assert record.native_case_relpath == "with" and resolution["signature"]["regression"] is True
+
+
+def test_a_stack_with_no_reader_cannot_resolve_a_signed_record(tmp_path):
+    _case(tmp_path, "old/place")
+    provider = ToyProvider(tutorial_records={"signed": _record("old/place")})
+    context = driver_context(provider, source="test:case-signature")
+    with pytest.raises(TutorialRecordError) as caught:
+        resolve_record_case(_record("old/place"), tmp_path, driver_context=context)
+    assert caught.value.code == "record_case_unreadable"
+
+
+def test_a_record_with_no_signature_is_taken_at_its_path(tmp_path):
+    record = TutorialRecord(name="plain", native_case_relpath="anywhere", workflow_steps=())
+    resolved, resolution = _resolve(_Signed(), tmp_path, record)
+    assert resolved is record and resolution == {"by": "path", "path": "anywhere"}
+
+
+@pytest.mark.parametrize("selections", [
+    {}, {"no-separator": "x"}, {"doc:": "x"}, {"doc:a..b": "x"}, {"../doc:key": "x"}, {"doc:key": ""}, {"doc:key": ()},
+    {"doc:key": 1.5},
+])
+def test_a_malformed_signature_is_refused(selections):
+    with pytest.raises(TutorialRecordError):
+        CaseSignature(selections=selections)
+
+
+def test_a_record_needs_a_hint_or_a_signature():
+    with pytest.raises(TutorialRecordError, match="native_case_relpath or a signature"):
+        TutorialRecord(name="nowhere", native_case_relpath=None, workflow_steps=())
+
+
+def test_describe_and_plan_report_where_the_case_was_found(tmp_path):
+    cases_root = tmp_path / "cases"
+    _case(cases_root, "new/place")
+    context = driver_context(_Signed(), source="test:case-signature")
+    described = describe_entry("signed", overrides={"cases_root": str(cases_root)}, driver_context=context)
+    assert described["entry"]["entry_path"] == "new/place"
+    assert described["entry"]["case_resolution"]["by"] == "signature"
+
+    report = strict_plan(
+        "signed", overrides={"cases_root": str(cases_root)}, driver_context=context, scratch_root=tmp_path / "scratch",
+    )
+    assert report.resolved_entry["entry_path"] == "new/place"
+    assert report.resolved_entry["case_resolution"]["hint"] == "old/place"
+    assert report.run_document.resolvedEntry["caseResolution"]["path"] == "new/place"
+    moved = [d for d in report.run_document.validation["diagnostics"] if d["code"] == "record_case_found_by_signature"]
+    assert [d["level"] for d in moved] == ["info"]

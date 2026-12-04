@@ -518,12 +518,66 @@ class Derivation:
         return {"name": self.name, "description": self.description}
 
 
+_SELECTION_VALUE = (str, int, bool)
+
+
+@dataclass(frozen=True)
+class CaseSignature:
+    """What a record's case physically is, so it is found by physics inside a supplied cases root.
+
+    ``selections`` maps a study-key slot (``document:dotted.key``) to the value the case's file makes there, as the
+    file spells it, or a tuple of values any of which matches (a selection the record's own axes switch).
+    ``regression`` asks that the case carry the stack's regression script (the ``case.regression_test`` role).
+    Tolerances and parameter values are no part of a signature: tutorials change them legitimately.
+    """
+
+    selections: Mapping[str, Any]
+    regression: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.selections, Mapping) or not self.selections:
+            raise TutorialRecordError("a case signature needs at least one selection; an empty one matches every case")
+        normalised: dict[str, tuple[Any, ...]] = {}
+        for slot, value in self.selections.items():
+            document, separator, dotted = str(slot).partition(":")
+            if not separator or not document or not dotted or any(not part for part in dotted.split(".")):
+                raise TutorialRecordError(f"case signature slot {slot!r} is not a document:dotted.key study name")
+            try:
+                _check_case_relative(f"case signature slot {slot!r}'s document", document)
+            except ValueError as exc:
+                raise TutorialRecordError(str(exc)) from exc
+            values = tuple(value) if isinstance(value, (tuple, list)) else (value,)
+            if not values or not all(isinstance(item, _SELECTION_VALUE) and item != "" for item in values):
+                raise TutorialRecordError(
+                    f"case signature slot {slot!r} needs one or more non-empty word, integer or boolean values, not {value!r}"
+                )
+            normalised[slot] = values
+        object.__setattr__(self, "selections", normalised)
+        if not isinstance(self.regression, bool):
+            raise TutorialRecordError(f"a case signature's regression is a boolean, not {self.regression!r}")
+
+    def slots(self) -> tuple[tuple[str, str, tuple[str, ...], tuple[Any, ...]], ...]:
+        """``(slot, document, key_path, values)`` per selection, in declaration order."""
+        return tuple(
+            (slot, slot.partition(":")[0], tuple(slot.partition(":")[2].split(".")), values)
+            for slot, values in self.selections.items()
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "selections": {slot: list(values) for slot, values in self.selections.items()},
+            "regression": self.regression,
+        }
+
+
 @dataclass(frozen=True)
 class TutorialRecord:
     """A tutorial as inert data: where its native case lives, what may vary.
 
     Resolving a record calls no plugin code until an axis it names runs.
     ``native_case_relpath`` is relative to a cases root the caller supplies.
+    With a ``signature`` it is a hint (``None`` for none): the case is the one
+    the signature finds under the root (``case_signature.resolve_record_case``).
 
     ``axes`` are the record's own :class:`AxisContract`s; a bare study name
     resolves against these only, so one name may mean different things in two
@@ -539,7 +593,7 @@ class TutorialRecord:
     """
 
     name: str
-    native_case_relpath: str
+    native_case_relpath: str | None
     workflow_steps: tuple[WorkflowStep, ...]
     #: Data a step reads that is not in the native case folder: each input's
     #: destinations are excluded from the native-case copy at staging time
@@ -566,18 +620,23 @@ class TutorialRecord:
     serial_only: bool = False
     #: Values the native script derives from others when not given them.
     derivations: tuple[Derivation, ...] = ()
+    #: What the case physically is; ``None`` takes ``native_case_relpath`` as given.
+    signature: CaseSignature | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
             raise TutorialRecordError("a tutorial record must have a non-empty name")
-        if not self.native_case_relpath:
+        if self.signature is not None and not isinstance(self.signature, CaseSignature):
+            raise TutorialRecordError(f"tutorial record {self.name!r}'s signature must be a CaseSignature")
+        if not self.native_case_relpath and self.signature is None:
             raise TutorialRecordError(
-                f"tutorial record {self.name!r} must declare a native_case_relpath"
+                f"tutorial record {self.name!r} must declare a native_case_relpath or a signature"
             )
-        _check_case_relative(
-            f"tutorial record {self.name!r}'s native_case_relpath",
-            self.native_case_relpath,
-        )
+        if self.native_case_relpath:
+            _check_case_relative(
+                f"tutorial record {self.name!r}'s native_case_relpath",
+                self.native_case_relpath,
+            )
         if isinstance(self.axes, (Mapping, AxisContract, str)):
             raise TutorialRecordError(
                 f"tutorial record {self.name!r} axes must be a sequence of AxisContract, "

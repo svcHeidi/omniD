@@ -11,7 +11,9 @@ from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from omnidriver.core.case_signature import regression_script, resolve_record_case
 from omnidriver.core.environment_connection import load_environment, solver_environment_diagnostics
+from omnidriver.core.refusal import failure
 from omnidriver.core.runtime.process_control import run_child
 from omnidriver.core.runtime.record_execution import _stage
 from omnidriver.core.runtime.repository_staging import copy_repository_scripts, staged_case_path
@@ -24,7 +26,6 @@ if TYPE_CHECKING:
     from omnidriver.core.plugin_interface import DriverContext
     from omnidriver.core.repository import Repository
 
-REGRESSION_ROLE = "case.regression_test"
 REGRESSION_TIMEOUT_S = 3600.0
 #: What a native script exits with to say the case does not apply to this build.
 _SKIPPED = 77
@@ -32,15 +33,6 @@ _SKIPPED = 77
 
 def _tail(text: str) -> str:
     return text[-1500:]
-
-
-def regression_script(driver_context: "DriverContext", native_case: Path) -> Path | None:
-    """The record's native regression script, where the stack's case-file
-    rules put it, or ``None``."""
-    for rule in driver_context.stack.call("get_profile").case_files:
-        if rule.role == REGRESSION_ROLE and (native_case / rule.path).is_file():
-            return native_case / rule.path
-    return None
 
 
 def _regression(
@@ -128,6 +120,11 @@ def check_report(
         reported.append(entry)
         if record.conformance is None:
             entry["status"] = "no_study"
+            continue
+        try:
+            record, entry["case_resolution"] = resolve_record_case(record, cases_root, driver_context=driver_context)
+        except TutorialRecordError as exc:
+            entry.update(status="case_unresolved", refusal=failure(exc))
             continue
         absent = [command for command in record.conformance.requires if shutil.which(command) is None]
         if absent:
