@@ -43,10 +43,10 @@ def test_the_active_tension_odesolver_sub_dictionary_is_optional_and_for_the_lan
 
 
 def test_the_eikonal_ecg_wave_vector_sits_under_the_ecg_domain():
-    entry = _ELECTRO["$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.k"]
+    entry = _ELECTRO["ecgDomains.<name>.verificationModel.k"]
     assert entry.value_kind == "vector3"
     assert entry.applicable_when == {
-        "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ("manufacturedEikonalECGVerifier",)
+        "ecgDomains.<name>.verificationModel.type": ("manufacturedEikonalECGVerifier",)
     }
 
 
@@ -61,7 +61,7 @@ def test_the_active_tension_templates_are_the_personalized_templates_under_the_t
     """sequentialElectroMechanical hands activeTensionTemplates to the same ionicTemplates reader as eikonalECG."""
     signal = _EM[_COEFFS + "activeTensionSignal"]
     assert (signal.enum_values, signal.default) == (("electro", "templates"), "electro")
-    personalized = "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates."
+    personalized = "ecgDomains.<name>.personalizedTemplates."
     leaves = {path.removeprefix(personalized) for path in _ELECTRO if path.startswith(personalized)}
     templates = {path.removeprefix(_COEFFS + "activeTensionTemplates."): entry for path, entry in _EM.items()
                  if path.startswith(_COEFFS + "activeTensionTemplates.")}

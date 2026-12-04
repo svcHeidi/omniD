@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from omnidriver.core.contracts.catalogue_paths import slot_key
 from omnidriver.core.plugin_interface import KeyPartition
 from omnidriver.openfoam.case_rules import match_dynamic_entry
 from omnidriver.openfoam.record_key_validation import (
@@ -30,6 +31,16 @@ _PRE_PACING_TOKEN = "$PRE_PACING"
 _ELECTRO_ENTRIES_BY_PATH = {
     entry.driver_path: entry for group in ELECTRO_PROPERTY_ENTRY_GROUPS.values() for entry in group
 }
+#: The entries of keys that sit outside every ``<solver>Coeffs`` block (top-level keys and top-level blocks such as
+#: ``ecgDomains``, whose ``<name>`` is an author's own instance label), and those inside one. A dynamic match strips
+#: the scope token from both sides, so each kind is matched only among its own: a key under ``<solver>Coeffs`` is
+#: never a top-level block's.
+_TOP_LEVEL_ELECTRO_ENTRIES = tuple(
+    entry for path, entry in _ELECTRO_ENTRIES_BY_PATH.items() if slot_key(path) == path
+)
+_COEFFS_ELECTRO_ENTRIES = tuple(
+    entry for path, entry in _ELECTRO_ENTRIES_BY_PATH.items() if slot_key(path) != path
+)
 _PHYSICS_ENTRIES_BY_PATH = {entry.driver_path: entry for entry in PHYSICS_PROPERTY_ENTRIES}
 _PRE_PACING_ENTRIES_BY_PATH = {entry.driver_path: entry for entry in PRE_PACING_PROPERTY_ENTRIES}
 
@@ -58,15 +69,17 @@ def _electro_match(key_path: "tuple[str, ...]"):
     entry = _ELECTRO_ENTRIES_BY_PATH.get(dotted)
     if entry is not None and not dotted.startswith(f"{_COEFFS_TOKEN}."):
         return entry, {}
+    if key_path[0] not in _coeffs_names():
+        return match_dynamic_entry(dotted, _TOP_LEVEL_ELECTRO_ENTRIES)
     # A match through the token needs a legal <solver>Coeffs first segment: an
     # arbitrary one, or the token itself, must not stand in for it.
-    if len(key_path) == 1 or key_path[0] not in _coeffs_names():
+    if len(key_path) == 1:
         return None
     templated = ".".join(_tokenised(key_path))
     entry = _ELECTRO_ENTRIES_BY_PATH.get(templated)
     if entry is not None:
         return entry, {}
-    return match_dynamic_entry(templated, _ELECTRO_ENTRIES_BY_PATH.values())
+    return match_dynamic_entry(templated, _COEFFS_ELECTRO_ENTRIES)
 
 
 def _electro_declares_members(key_path: "tuple[str, ...]") -> bool:

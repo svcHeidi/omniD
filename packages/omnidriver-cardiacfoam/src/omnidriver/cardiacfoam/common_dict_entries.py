@@ -172,7 +172,7 @@ def _active_tension_template_entries() -> tuple[DictEntry, ...]:
     """``activeTensionTemplates``, which ``templateSignalProvider`` hands to the same ``ionicTemplates::generate`` as
     eikonalECG's ``personalizedTemplates``: that block's entries, re-rooted under the electromechanical Coeffs and
     applying when ``activeTensionSignal`` is ``templates``."""
-    ecg = "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>."
+    ecg = "ecgDomains.<name>."
     block = ecg + "personalizedTemplates."
     here = _EM_COEFFS + "activeTensionTemplates."
 

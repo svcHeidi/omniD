@@ -7,6 +7,12 @@ from omnidriver.openfoam.polymesh import POLY_MESH_FILES
 #: The cardiacFoam dictionary every record in this package patches.
 ELECTRO_PROPERTIES = "constant/electroProperties"
 
+
+def electro_slot(key: str, *, document: str = ELECTRO_PROPERTIES) -> str:
+    """A case signature's slot for the dotted ``key`` as ``document`` holds it."""
+    return f"{document}:{key}"
+
+
 #: ``electroModel::end`` renames and rewrites the dictionary at the end of a
 #: run. Written by every solver that calls it (bidomain, eikonalECG, the
 #: monodomain solver), not by ``singleCellSolver``, which overrides ``end``

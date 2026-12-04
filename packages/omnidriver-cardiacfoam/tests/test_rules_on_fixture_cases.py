@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from omnidriver.cardiacfoam.validation import case_diagnostics
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
@@ -72,16 +73,30 @@ def test_a_misspelled_key_is_a_warning_and_never_fails_the_plan(tmp_path):
     assert [(d.field, d.level) for d in warnings] == [("writeFrequenc", "warning")]
 
 
-def test_a_misspelled_myocardium_solver_is_refused_as_a_missing_solver(tmp_path):
+def _single_cell_without_a_solver(tmp_path) -> Path:
     cases_root = tmp_path / "tutorials"
     shutil.copytree(TUTORIALS, cases_root)
     ep = cases_root / "electrophysiologyProtocols" / "singleCell" / "constant" / "electroProperties"
     ep.write_text(ep.read_text().replace("myocardiumSolver ", "myocardiumSolvr ", 1))
-    with pytest.raises(TutorialRecordError, match="names no myocardiumSolver whose <solver>Coeffs block it holds: KeyError"):
+    return cases_root
+
+
+def test_a_case_that_names_no_myocardium_solver_is_no_longer_the_records_case(tmp_path):
+    cases_root = _single_cell_without_a_solver(tmp_path)
+    with pytest.raises(TutorialRecordError) as exc:
         strict_plan(
             "singleCell", overrides={"cases_root": str(cases_root)},
             scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
         )
+    assert exc.value.code == "record_case_differs"
+    assert exc.value.diagnostics[0].detail["differs"] == ["constant/electroProperties:myocardiumSolver"]
+
+
+def test_a_misspelled_myocardium_solver_is_reported_as_a_missing_solver(tmp_path):
+    case = _single_cell_without_a_solver(tmp_path) / "electrophysiologyProtocols" / "singleCell"
+    found = case_diagnostics(case)
+    assert [(d.code, d.field) for d in found] == [("missing_solver", "myocardiumSolver")]
+    assert "names no myocardiumSolver whose <solver>Coeffs block it holds: KeyError" in found[0].message
 
 
 def test_switching_the_ionic_model_refuses_the_keys_it_leaves_stale(tmp_path):

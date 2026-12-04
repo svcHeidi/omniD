@@ -289,6 +289,30 @@ def test_ecg_anisotropic_yes_rejected_when_tissue_verifier_is_not_anisotropic():
     assert any("must match the tissue verifier" in d.message for d in diagnostics)
 
 
+_CUBE_ELECTRO = Path(__file__).parent / "fixtures" / "case_signature" / "cube" / "electroProperties"
+
+
+def _cube_case(tmp_path, *, anisotropic: str) -> Path:
+    """The monodomain manufactured cube's dictionary, whose top-level ``ecgDomains`` holds the pseudo-ECG verifier."""
+    (tmp_path / "constant").mkdir(parents=True)
+    text = _CUBE_ELECTRO.read_text()
+    assert "anisotropic    yes;" in text
+    (tmp_path / "constant" / "electroProperties").write_text(text.replace("anisotropic    yes;", f"anisotropic    {anisotropic};"))
+    return tmp_path
+
+
+def test_the_ecg_rules_read_the_top_level_ecg_domains_of_a_case_file(tmp_path):
+    from omnidriver.cardiacfoam.validation import case_diagnostics
+
+    def errors(case):
+        return [d for d in case_diagnostics(case) if d.level == "error"]
+
+    assert errors(_cube_case(tmp_path / "native", anisotropic="yes")) == []
+    [refused] = errors(_cube_case(tmp_path / "mismatched", anisotropic="no"))
+    assert refused.field == "ecgDomains.ECG.verificationModel.anisotropic"
+    assert "must be yes" in refused.message
+
+
 def test_batched_integrator_does_not_constrain_active_tension_model():
     """Batched active-tension models always use explicit Euler and never read it (``batchedActiveTensionModel::advanceSubstep``)."""
     from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
