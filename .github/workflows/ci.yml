@@ -176,6 +176,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The problems' mathematics is read from cardiac-mms, at the tag the tests are written against; numpy is
+      # what its reference modules import.
+      - uses: actions/checkout@v4
+        with:
+          repository: svcHeidi/cardiac-mms
+          ref: v1
+          path: cardiac-mms
+
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -187,10 +195,12 @@ jobs:
       - name: Install omnidriver + omnidriver-verifier
         run: |
           pip install -e packages/omnidriver \
-                      -e "packages/omnidriver-verifier[symbolic]" \
-                      pytest
+                      -e packages/omnidriver-verifier \
+                      pytest numpy
 
       - name: Run tests
+        env:
+          CARDIAC_MMS_ROOT: ${{ github.workspace }}/cardiac-mms
         run: python -m pytest packages/omnidriver-verifier/tests -q
 
   # TorchCor runs in its own venv and is never installed here: the plugin's

@@ -828,9 +828,15 @@ A benchmark is judged against references, and spread is a result. A
 verification problem checks a solver against an exact solution: model parity
 and convergence order. `omnidriver-verify` holds the problems as data
 (`omnidriver.verifier.problems`, one TOML each) and answers in JSON; a refusal
-has the shape and codes above, and a check that fails exits 1.
+has the shape and codes above, and a check that fails exits 1. A TOML declares
+the solver and run side of a problem and names the generator of a cardiac-mms
+checkout that states its mathematics (parameters, fields, exact solution, cell
+model, source, the derived `Beta`); the checkout is supplied, never searched
+for.
 
 ```bash
+git clone --branch v1 https://github.com/svcHeidi/cardiac-mms
+export CARDIAC_MMS_ROOT=$PWD/cardiac-mms                    # or --mms-root <dir> on a command
 omnidriver-verify problems                                  # id, title, dimensions, mesh_progression
 omnidriver-verify show fda_monodomain                       # the whole definition
 omnidriver-verify residual fda_monodomain                   # the exact fields in the problem's own equations
@@ -839,11 +845,15 @@ omnidriver-verify norms fda_monodomain --values field.json
 omnidriver-verify compare fda_monodomain --results a.json b.json [--temporal]
 ```
 
-- `residual` and `cell-model` need the `symbolic` extra (sympy); without it
-  they refuse with `required_check_unavailable`. Each answers `{problem,
-  equation, status, dimensions}`, with one entry per dimension holding its
-  residuals, source, boundary, initial values, derived constants and
-  parameters, each `passed` or `failed`.
+- `problems` reads the TOML files alone. Every other command needs the
+  checkout, and is refused as `mms_root_not_supplied` without one;
+  `mms_root_invalid` is a directory with no generator, a generator already
+  imported from another checkout, or one that does not state what the verifier
+  reads from it.
+- `residual` and `cell-model` answer `{problem, equation, status,
+  dimensions}`, with one entry per dimension holding its residuals, source,
+  boundary, initial values, derived constants and parameters, each `passed` or
+  `failed`.
 - `cell-model` is gate 1 on a generated cell model: `model.json` holds
   `rates` (one per state), `Iion` and `parameters` in the problem's names, and
   optionally `pde_parameters` (what the solver's PDE was given) and
@@ -1180,6 +1190,8 @@ expression of other parameters is a string under its own key
 | `sweep_stopped` | a signal stopped the sweep |
 | `unknown_problem` | a problem library holds no problem of that id |
 | `problem_invalid` | a problem definition breaks its library's schema |
+| `mms_root_not_supplied` | a verification command that needs a problem's mathematics needs --mms-root or CARDIAC_MMS_ROOT |
+| `mms_root_invalid` | the supplied cardiac-mms checkout lacks a generator, holds another version of one already imported, or does not state what the verifier reads from it |
 | `results_invalid` | a solver's results for a verification problem are malformed, repeat a level or give a field at only some levels |
 | `non_finite_values` | a field to be compared holds a NaN or an infinity, so it has no error norm |
 | `errors_unusable` | an error that is not finite and positive has no convergence order |

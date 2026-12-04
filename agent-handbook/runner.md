@@ -34,8 +34,10 @@ with `--repo <solver repository>` or, for a solver with no repository,
    "Comparing results as quantities".
 7. `omnidriver-verify`, for a verification task: a manufactured problem's
    definition, a solver's field against its exact solution as error norms, and
-   observed against stated convergence orders. `AGENT_GUIDE.md`: "Verifying
-   against a manufactured solution: `omnidriver-verify`".
+   observed against stated convergence orders. Every command but `problems`
+   needs a cardiac-mms checkout, supplied with `--mms-root` or
+   `CARDIAC_MMS_ROOT`. `AGENT_GUIDE.md`: "Verifying against a manufactured
+   solution: `omnidriver-verify`".
 
 Rules:
 - Stage only. The native case and supplied inputs are never written; the

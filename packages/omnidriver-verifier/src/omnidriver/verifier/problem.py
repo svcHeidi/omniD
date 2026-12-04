@@ -1,13 +1,18 @@
-"""The problem library: each manufactured problem is one TOML file under ``problems/``, validated on load."""
+"""The problem library: each manufactured problem is one TOML file under ``problems/`` that declares what the
+solver and run side need and names the cardiac-mms generator that states its mathematics; a problem is the two
+together, validated on load."""
 from __future__ import annotations
 
 import ast
 import math
 import tomllib
 from importlib.resources import files
+from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from omnidriver.core.refusal import Refusal
+
+from .mms import GENERATORS, generate
 
 EQUATIONS = ("monodomain",)
 BOUNDARY_KINDS = ("zero_normal_gradient",)
@@ -55,7 +60,8 @@ SOURCE = "source"
 
 _BLOCKS: dict[str, frozenset[str] | None] = {
     "id": None, "title": None, "equation": None, "dimensions": None, "mesh_progression": None, "cites": None,
-    "native": None, "pde": frozenset({"equation", "unknown", "parameters", "tensors"}),
+    "native": None, "mms": frozenset({"generator"}),
+    "pde": frozenset({"equation", "unknown", "parameters", "tensors"}),
     "units": frozenset({"system", "system_reason", "native", "Iion", "Iion_reason", "fixed_capacitance"}),
     "domain": frozenset({"box", "dimension_d_uses"}), "time": frozenset({"start", "end", "report_when"}),
     "parameters": None,
@@ -67,8 +73,11 @@ _BLOCKS: dict[str, frozenset[str] | None] = {
     "provenance": None,
 }
 _DERIVED_KEYS = frozenset({"expression", "native", "use", "use_reason", "tolerance", "tolerance_reason"})
-_TRACED = ("pde", "units", "domain", "time", "parameters", "derived", "fields", "exact", "cell_model", "source",
-           "boundary", "initial", "refinement", "norms")
+#: What the generator states: whole blocks, and keys of two blocks the TOML fills the rest of.
+_GENERATED_BLOCKS = ("parameters", "fields", "exact", "source")
+_GENERATED_KEYS = {"cell_model": frozenset({"rates", "Iion"}), "derived": frozenset({"expression", "native"})}
+# The blocks that come from cardiacFOAM; the generated ones are traced by [mms].
+_TRACED = ("pde", "units", "domain", "time", "boundary", "initial", "refinement", "norms")
 # The owner's ladder departs from an exact h**2 scaling by 0.45% between its two coarsest levels.
 _LADDER_SCALING_TOLERANCE = 0.01
 _ALLOWED_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Call, ast.Name, ast.Load, ast.Constant,
@@ -89,14 +98,33 @@ def problem_ids() -> list[str]:
     return sorted(entry.name.removesuffix(".toml") for entry in _library().iterdir() if entry.name.endswith(".toml"))
 
 
-def load_problem(problem_id: str) -> dict[str, Any]:
-    """The validated definition of ``problem_id``; :class:`ProblemError` when it is unknown or invalid."""
+def load_declaration(problem_id: str) -> dict[str, Any]:
+    """What ``problem_id``'s TOML declares, validated apart from the mathematics its generator states; it needs no
+    cardiac-mms checkout. :class:`ProblemError` when the id is unknown or the file breaks the schema."""
     if problem_id not in problem_ids():
         raise ProblemError(f"no problem {problem_id!r}; the library holds {problem_ids()}", code="unknown_problem")
-    problem = tomllib.loads(_library().joinpath(f"{problem_id}.toml").read_text())
+    declaration = tomllib.loads(_library().joinpath(f"{problem_id}.toml").read_text())
+    validate_declaration(declaration)
+    if declaration["id"] != problem_id:
+        raise ProblemError(f"problems/{problem_id}.toml names itself {declaration['id']!r}")
+    return declaration
+
+
+def load_problem(problem_id: str, mms_root: str | Path | None = None) -> dict[str, Any]:
+    """The validated definition of ``problem_id``: its declaration with the mathematics its cardiac-mms generator
+    states, read from the checkout ``mms_root`` or ``CARDIAC_MMS_ROOT`` names. :class:`ProblemError` when it is
+    unknown or invalid; :class:`~omnidriver.verifier.mms.MmsRootError` when no checkout is supplied or it is not
+    a usable one."""
+    declaration = load_declaration(problem_id)
+    generated = generate(declaration["mms"]["generator"], mms_root)
+    if set(declaration["derived"]) != set(generated["derived"]):
+        raise ProblemError(f"derived: the declaration names {sorted(declaration['derived'])}, but "
+                           f"{declaration['mms']['generator']} states {sorted(generated['derived'])}")
+    problem = {**declaration, **{name: generated[name] for name in _GENERATED_BLOCKS}}
+    for name, entry in problem["derived"].items():
+        entry.update(generated["derived"][name])
+    problem["cell_model"].update(generated["cell_model"])
     validate_problem(problem)
-    if problem["id"] != problem_id:
-        raise ProblemError(f"problems/{problem_id}.toml names itself {problem['id']!r}")
     return problem
 
 
@@ -118,6 +146,21 @@ def tensor_layout(tensor: Mapping[str, Any], dimension: int) -> list[list[str | 
     upper = iter(entries)
     filled = {(i, j): next(upper) for i in range(axes) for j in range(i, axes)}
     return [[filled[min(i, j), max(i, j)] for j in range(dimension)] for i in range(dimension)]
+
+
+def validate_declaration(declaration: Mapping[str, Any]) -> None:
+    """Refuse a TOML with an unknown or missing key, one the generator is the source of, or a generator the
+    library does not know."""
+    blocks = {name: keys for name, keys in _BLOCKS.items() if name not in _GENERATED_BLOCKS}
+    _keys("", declaration, frozenset(blocks), required=True)
+    for name, keys in blocks.items():
+        if keys is not None:
+            _keys(f"{name}.", _table(name, declaration[name]), keys - _GENERATED_KEYS.get(name, frozenset()),
+                  required=True)
+    for name, entry in _table("derived", declaration["derived"]).items():
+        _keys(f"derived.{name}.", _table(f"derived.{name}", entry), _DERIVED_KEYS - _GENERATED_KEYS["derived"],
+              required=True)
+    _menu("mms.generator", declaration["mms"]["generator"], tuple(GENERATORS))
 
 
 def validate_problem(problem: Mapping[str, Any]) -> None:

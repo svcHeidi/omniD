@@ -7,11 +7,18 @@ from importlib.resources import files
 import pytest
 
 from omnidriver.core.refusal import failure
-from omnidriver.verifier.problem import ProblemError, load_problem, problem_ids, tensor_layout, validate_problem
+from omnidriver.verifier import problem as library
+from omnidriver.verifier.mms import MMS_ROOT_ENV
+from omnidriver.verifier.problem import (
+    ProblemError, load_declaration, load_problem, problem_ids, tensor_layout, validate_declaration, validate_problem)
 
 
 def _shipped() -> dict:
-    return tomllib.loads(files("omnidriver.verifier").joinpath("problems/fda_monodomain.toml").read_text())
+    return load_problem("fda_monodomain")
+
+
+def _declared(problem_id: str = "fda_monodomain") -> dict:
+    return tomllib.loads(files("omnidriver.verifier").joinpath(f"problems/{problem_id}.toml").read_text())
 
 
 def test_the_library_holds_the_fda_and_the_anisotropic_monodomain_problems():
@@ -74,8 +81,8 @@ def test_a_refinement_with_unequal_ladders_is_refused():
 
 def test_a_block_without_provenance_is_refused():
     problem = _shipped()
-    del problem["provenance"]["cell_model"]
-    assert "cell_model" in _refused(problem)
+    del problem["provenance"]["units"]
+    assert "provenance.units" in _refused(problem)
 
 
 def test_a_parameter_the_equation_names_is_required():
@@ -209,7 +216,7 @@ def test_a_symmetric_tensor_names_the_six_upper_entries_by_rows():
     "entries", [["sigma_xx", "sigma_xy", "sigma_xz", "sigma_yy", "sigma_yz"],
                 ["sigma_xx", "sigma_xy", "sigma_xz", "sigma_yy", "sigma_yz", "sigma_qq"]])
 def test_a_symmetric_tensor_of_the_wrong_size_or_naming_a_stranger_is_refused(entries):
-    problem = tomllib.loads(files("omnidriver.verifier").joinpath("problems/anisotropic_monodomain.toml").read_text())
+    problem = load_problem("anisotropic_monodomain")
     problem["pde"]["tensors"]["sigma"]["symmetric"] = entries
     assert "pde.tensors.sigma" in _refused(problem)
 
@@ -231,3 +238,51 @@ def test_the_temporal_ladders_steps_reach_the_end_time_at_every_dt():
     problem = load_problem("fda_monodomain")
     ladder = problem["refinement"]["temporal"]
     assert all(steps * dt == pytest.approx(problem["time"]["end"]) for dt, steps in zip(ladder["dt"], ladder["steps"]))
+
+
+def test_a_declaration_loads_without_a_checkout_and_leaves_out_the_mathematics(monkeypatch):
+    monkeypatch.delenv(MMS_ROOT_ENV)
+    for problem_id in problem_ids():
+        declaration = load_declaration(problem_id)
+        assert declaration["id"] == problem_id
+        assert not {"parameters", "fields", "exact", "source"} & set(declaration)
+        assert not {"rates", "Iion"} & set(declaration["cell_model"])
+        assert all(not {"expression", "native"} & set(entry) for entry in declaration["derived"].values())
+
+
+def test_the_generator_supplies_what_the_declaration_leaves_out():
+    problem = load_problem("fda_monodomain")
+    assert set(problem["exact"]) == {"V", "u1", "u2", "u3"} and set(problem["fields"]) == {"F", "G"}
+    assert set(problem["derived"]["Beta"]) >= {"expression", "native", "use", "tolerance"}
+    assert set(problem["cell_model"]) >= {"rates", "Iion"}
+    assert set(load_problem("anisotropic_monodomain")["fields"]) == {"F", "G", "LF"}
+
+
+@pytest.mark.parametrize(
+    ("edit", "reported"),
+    [
+        (lambda d: d.__setitem__("parameters", {"Cm": 2}), "parameters"),
+        (lambda d: d.__setitem__("exact", {"V": "F"}), "exact"),
+        (lambda d: d["cell_model"].__setitem__("Iion", "0"), "cell_model.Iion"),
+        (lambda d: d["derived"]["Beta"].__setitem__("native", {"1": 0}), "derived.Beta.native"),
+        (lambda d: d["mms"].__setitem__("generator", "bidomain_mms"), "mms.generator"),
+        (lambda d: d["mms"].__setitem__("version", "v1"), "mms.version"),
+        (lambda d: d.pop("mms"), "mms"),
+        (lambda d: d["cell_model"].pop("states"), "cell_model.states"),
+    ],
+)
+def test_a_declaration_that_states_the_mathematics_or_names_no_known_generator_is_refused(edit, reported):
+    declaration = _declared()
+    edit(declaration)
+    with pytest.raises(ProblemError) as caught:
+        validate_declaration(declaration)
+    assert reported in str(caught.value)
+
+
+def test_a_declaration_and_a_generator_that_disagree_on_the_derived_constants_are_refused(monkeypatch):
+    declaration = _declared("anisotropic_monodomain")
+    declaration["derived"]["Beta"] = {"use": "native", "use_reason": "r", "tolerance": 1e-6, "tolerance_reason": "r"}
+    monkeypatch.setattr(library, "load_declaration", lambda problem_id: declaration)
+    with pytest.raises(ProblemError) as caught:
+        load_problem("anisotropic_monodomain")
+    assert "derived" in str(caught.value) and caught.value.code == "problem_invalid"

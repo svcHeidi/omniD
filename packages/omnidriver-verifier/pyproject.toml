@@ -5,12 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "omnidriver-verifier"
 version = "0.1.0"
-description = "Manufactured problems as data, and the deterministic checks that tie each to the code it was transcribed from."
+description = "Manufactured problems as data, whose mathematics is read from a cardiac-mms checkout, and the deterministic checks on solvers' results."
 requires-python = ">=3.11"
-dependencies = ["omnidriver~=0.1.0"]
-
-[project.optional-dependencies]
-symbolic = ["sympy>=1.12"]
+dependencies = ["omnidriver~=0.1.0", "sympy>=1.12"]
 
 [project.scripts]
 omnidriver-verify = "omnidriver.verifier.cli:main"

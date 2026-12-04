@@ -113,7 +113,7 @@ the rules already settle are on `audit/2026-10-26`:
   new cardiacFOAM manifests, the utility-manifest drift scan, the openCARP
   catalogue regenerated against v18.1 with `menu_labels`.
 - **Verifier and harness:** the `cell-model` and `norms` verbs; a missing
-  `symbolic` extra fails the drift gates; the harness counts only coded
+  sympy fails the drift gates; the harness counts only coded
   refusals and records the omniD binary that ran.
 - **Clean:** history, hashes and dead code removed with their tests.
 
@@ -300,8 +300,9 @@ built from other source.
    N):
    - whether to report openCARP v18.1's Line-element defect upstream
      (quadrature on [-1, 1] against shape functions on [0, 1]);
-   - the verifier's two problem files and their drift fixtures pin a #59
-     commit, interim provenance until the v0.1 tag replaces it;
+   - the run-side drift fixtures of the verifier's two problem files pin a #59
+     commit (`native.cardiacfoam.commit`), interim provenance until the v0.1
+     tag replaces it; their mathematics is read from cardiac-mms v1;
    - cardiacFOAM with `gradSchemes Gauss linear` does not converge on gmsh
      tets (FDA and rotated problems alike); the tutorial's base case uses
      `leastSquares` and converges at second order. On hex, Gauss linear
