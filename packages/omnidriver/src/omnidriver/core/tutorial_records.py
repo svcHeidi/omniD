@@ -529,11 +529,15 @@ class CaseSignature:
     ``selections`` maps a study-key slot (``document:dotted.key``) to the value the case's file makes there, as the
     file spells it, or a tuple of values any of which matches (a selection the record's own axes switch).
     ``regression`` asks that the case carry the stack's regression script (the ``case.regression_test`` role).
-    Tolerances and parameter values are no part of a signature: tutorials change them legitimately.
+    ``documents`` names case-relative files the case must hold, by presence only: what tells a case from its siblings
+    when no value does, such as a dictionary only that case's workflow reads. A document a selection already reads is
+    refused as redundant. Tolerances and parameter values are no part of a signature: tutorials change them
+    legitimately.
     """
 
     selections: Mapping[str, Any]
     regression: bool = False
+    documents: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.selections, Mapping) or not self.selections:
@@ -556,6 +560,23 @@ class CaseSignature:
         object.__setattr__(self, "selections", normalised)
         if not isinstance(self.regression, bool):
             raise TutorialRecordError(f"a case signature's regression is a boolean, not {self.regression!r}")
+        if not isinstance(self.documents, (tuple, list)):
+            raise TutorialRecordError(f"a case signature's documents are a tuple of case-relative files, not {self.documents!r}")
+        read = {slot.partition(":")[0] for slot in normalised}
+        for document in self.documents:
+            if not isinstance(document, str) or not document:
+                raise TutorialRecordError(f"case signature document {document!r} is not a case-relative file")
+            try:
+                _check_case_relative(f"case signature document {document!r}", document)
+            except ValueError as exc:
+                raise TutorialRecordError(str(exc)) from exc
+            if document in read:
+                raise TutorialRecordError(
+                    f"case signature document {document!r} is read by a selection, which already requires it"
+                )
+        if len(set(self.documents)) != len(self.documents):
+            raise TutorialRecordError(f"case signature documents name a file twice: {list(self.documents)!r}")
+        object.__setattr__(self, "documents", tuple(self.documents))
 
     def slots(self) -> tuple[tuple[str, str, tuple[str, ...], tuple[Any, ...]], ...]:
         """``(slot, document, key_path, values)`` per selection, in declaration order."""
@@ -568,6 +589,7 @@ class CaseSignature:
         return {
             "selections": {slot: list(values) for slot, values in self.selections.items()},
             "regression": self.regression,
+            "documents": list(self.documents),
         }
 
 

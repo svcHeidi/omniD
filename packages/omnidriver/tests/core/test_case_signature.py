@@ -147,6 +147,49 @@ def test_a_signature_asking_for_the_regression_script_matches_only_a_case_carryi
     assert record.native_case_relpath == "with" and resolution["signature"]["regression"] is True
 
 
+_WITH_DOCUMENT = dataclasses.replace(_SIGNATURE, documents=("system/extraDict",))
+
+
+def test_a_signature_naming_a_document_matches_only_a_case_holding_it(tmp_path):
+    _case(tmp_path, "without", scheme="central")
+    with_document = _case(tmp_path, "with")
+    (with_document / "system").mkdir()
+    (with_document / "system" / "extraDict").write_text("{}\n")
+    record, resolution = _resolve(_Signed(), tmp_path, _record("old/place", _WITH_DOCUMENT))
+    assert record.native_case_relpath == "with"
+    assert resolution["signature"]["documents"] == ["system/extraDict"]
+
+
+def test_a_hinted_case_missing_a_signature_document_is_refused_naming_it(tmp_path):
+    _case(tmp_path, "old/place")
+    refused = _refusal(_Signed(), tmp_path, _record("old/place", _WITH_DOCUMENT))
+    assert refused.code == "record_case_differs"
+    detail = refused.diagnostics[0].detail
+    assert detail["differs"] == ["system/extraDict"] and detail["declares"]["system/extraDict"] is False
+
+
+def test_a_case_missing_a_signature_document_is_still_listed_as_a_near_miss(tmp_path):
+    _case(tmp_path, "a")
+    refused = _refusal(_Signed(), tmp_path, _record("old/place", _WITH_DOCUMENT))
+    assert refused.code == "record_case_not_found"
+    assert refused.diagnostics[0].detail["candidates"] == [{
+        "path": "a",
+        "declares": {
+            "constant/model.json:solver": "wave", "constant/model.json:scheme.type": "upwind",
+            "system/extraDict": False,
+        },
+        "differs": ["system/extraDict"],
+    }]
+
+
+@pytest.mark.parametrize("documents", [
+    "system/extraDict", ("",), ("../outside",), ("/absolute",), (1,), ("constant/model.json",), ("a", "a"),
+])
+def test_malformed_signature_documents_are_refused(documents):
+    with pytest.raises(TutorialRecordError):
+        CaseSignature(selections={"constant/model.json:solver": "wave"}, documents=documents)
+
+
 def test_a_stack_with_no_reader_cannot_resolve_a_signed_record(tmp_path):
     _case(tmp_path, "old/place")
     provider = ToyProvider(tutorial_records={"signed": _record("old/place")})
@@ -183,6 +226,7 @@ def test_describe_and_plan_report_where_the_case_was_found(tmp_path):
     described = describe_entry("signed", overrides={"cases_root": str(cases_root)}, driver_context=context)
     assert described["entry"]["entry_path"] == "new/place"
     assert described["entry"]["case_resolution"]["by"] == "signature"
+    assert described["entry"]["case_resolution"]["signature"]["documents"] == []
 
     report = strict_plan(
         "signed", overrides={"cases_root": str(cases_root)}, driver_context=context, scratch_root=tmp_path / "scratch",
