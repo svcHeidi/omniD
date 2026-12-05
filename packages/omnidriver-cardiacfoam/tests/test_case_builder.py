@@ -626,7 +626,7 @@ class TestEikonalECGHeterogeneity(unittest.TestCase):
                 coeffs + "stimulusLocationMin": "(0 0 0)", coeffs + "stimulusLocationMax": "(1 1 1)",
                 "ecgDomains.ECG.ecgSolver": "eikonalECG",
                 "ecgDomains.ECG.sampling.start": "0", "ecgDomains.ECG.sampling.end": "1",
-                "ecgDomains.ECG.sampling.deltaT": "0.01",
+                "ecgDomains.ECG.sampling.deltaT": "0.01", "ecgDomains.ECG.sigmaExtracellular": "0.2",
             },
         )
         with tempfile.TemporaryDirectory() as temp:

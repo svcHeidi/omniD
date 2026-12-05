@@ -1175,11 +1175,14 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         DictEntry(
             driver_path='ecgDomains.<name>.sigmaExtracellular',
             phases=frozenset({'physics'}),
-            description='Extracellular conductivity fallback value used by pseudoECG solver if a 3D tensor field is not available.',
-            source_refs=('src/electroModels/ecgModels/pseudoECGSolver/pseudoECGSolver.H',),
+            description='Scalar extracellular conductivity of the infinite homogeneous medium whose lead field pseudoECG and eikonalECG use: the unipolar potential is scaled by 1/(4 pi sigmaExtracellular).',
+            source_refs=('src/electroModels/ecgModels/infiniteMediumLeadField/infiniteMediumLeadField.C',),
             value_kind='scalar',
+            unit='S/m',
+            exclusive_minimum=0,
             allowed_bindings={"<name>": None},
-            applicable_when={"$ecgDomains_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": ("pseudoECG", "eikonalECG")},
+            required_when={"ecgDomains.<name>.ecgSolver": ("pseudoECG", "eikonalECG")},
         ),
         DictEntry(
             driver_path='ecgDomains.<name>.conductivitySource',
