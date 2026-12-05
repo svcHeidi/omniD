@@ -4,6 +4,7 @@ It gates nothing: a solver under development that fails a check is the report do
 from __future__ import annotations
 
 import dataclasses
+import os
 import shutil
 import subprocess
 import time
@@ -51,9 +52,11 @@ def _regression(
         _stage(record, cases_root=cases_root, staged_case_root=case, driver_context=driver_context, inputs=inputs)
     except (TutorialRecordError, OSError) as exc:
         return {"status": "failed", "detail": f"the case could not be staged: {exc}", "case": str(case)}
+    extra = driver_context.stack.call("get_regression_environment", native_case=native_case)
+    env = {**os.environ, **extra} if extra else None
     started = time.monotonic()
     try:
-        proc = run_child(["bash", str(case / script.relative_to(native_case))], cwd=case, timeout=timeout_s)
+        proc = run_child(["bash", str(case / script.relative_to(native_case))], cwd=case, env=env, timeout=timeout_s)
     except subprocess.TimeoutExpired:
         return {"status": "failed", "detail": f"timed out after {timeout_s}s", "case": str(case)}
     status = "skipped" if proc.returncode == _SKIPPED else "passed" if proc.returncode == 0 else "failed"

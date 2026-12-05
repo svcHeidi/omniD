@@ -1092,7 +1092,8 @@ omnidriver check --repo <cardiacFOAM> --scratch-dir <dir> --record singleCell --
 
 `check` runs the conformance checks C1 to C14, and with `--regression` the
 record's native regression script (the one its case-file rules name) in a copy
-under the scratch root, against the solver your shell holds, and prints the
+under the scratch root, with any variables the stack names for it
+(`get_regression_environment`), against the solver your shell holds, and prints the
 verdicts as JSON, each `passed`, `failed` or `not_applicable` (the check verifies
 nothing for this record: C12 with no step declaring an output format, C13 and C14 with
 no declared quantity, C13 for a serial-only record), with the three counted

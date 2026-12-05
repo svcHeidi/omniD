@@ -95,6 +95,15 @@ class CardiacFoamPlugin:
 
         return solver_dependencies(env)
 
+    def get_regression_environment(self, *, native_case: Path) -> dict[str, str]:
+        """``CARDIAC_REGRESSION_LIB``, the override a tutorial's ``regressionTest.sh`` reads, set to the
+        ``regression/lib.sh`` its own lookup finds walking up from the native case."""
+        for directory in (native_case, *native_case.parents):
+            library = directory / "regression" / "lib.sh"
+            if library.is_file():
+                return {"CARDIAC_REGRESSION_LIB": str(library)}
+        return {}
+
     def get_artifact_value_reader(self, artifact_format: str):
         """Reader for a cardiac artifact format, or None if unsupported."""
         from omnidriver.cardiacfoam.runtime_evidence import (

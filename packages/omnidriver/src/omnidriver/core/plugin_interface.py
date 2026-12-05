@@ -353,6 +353,10 @@ class SolverPlugin(Protocol):
         ``environment.mpi_launcher`` (``None`` when it declares none). Raises
         ``ValueError`` to refuse."""
 
+    def get_regression_environment(self, *, native_case: Path) -> Mapping[str, str]:
+        """Variables a staged copy of ``native_case``'s regression script needs for what it finds from the
+        case's native place in the repository, added to the environment the script runs in."""
+
     # -- case writing ---------------------------------------------------------
     def resolve_case_mutation(self, request: Any, *, driver_context: Any) -> Any:
         """A ``ResolvedMutation`` for the request. Pure: reads and writes

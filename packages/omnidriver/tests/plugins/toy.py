@@ -261,6 +261,14 @@ def write_toy_native_case(cases_root: Path) -> Path:
 TOY_PLUGIN = "plugins.toy:ToyStack"
 
 
+class RegressionEnvironmentPlugin(ToyStack):
+    def get_regression_environment(self, *, native_case):
+        return {"TOY_NATIVE_CASE": str(native_case)}
+
+
+REGRESSION_ENVIRONMENT_PLUGIN = "plugins.toy:RegressionEnvironmentPlugin"
+
+
 def toy_conformance_target(tmp_path: Path, *, plugin: str = TOY_PLUGIN) -> ConformanceTarget:
     cases_root = tmp_path / "native"
     write_toy_native_case(cases_root)
