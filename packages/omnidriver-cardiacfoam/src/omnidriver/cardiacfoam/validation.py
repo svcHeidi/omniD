@@ -28,12 +28,11 @@ def _catalogued(driver_path: str, value: Any) -> bool:
     return entry is not None and value in entry.enum_values
 
 
-# Block-presence virtual keys: a catalogue entry gated on `$..._present` or
-# `$..._configured` applies only to a context that holds a leaf under the
-# block. Without one the block stays off, so plain bidomain gets no bath
-# leaves.
+# Block-presence virtual keys: a catalogue entry gated on `$..._present`
+# applies only to a context that holds a leaf under the block. Without one the
+# block stays off, so plain bidomain gets no torso leaves.
 _VIRTUAL_PRESENCE_TRIGGERS: tuple[tuple[str, str], ...] = (
-    ("bathPotentialDomain.", "$bathPotentialDomain_configured"),
+    ("torso.", "$torso_present"),
     ("ecgDomains.", "$ecgDomains_present"),
     ("conductionNetworkDomains.", "$conductionNetworkDomains_present"),
     # A single-cell run with no stimulus is legal: stimulusIO returns a
@@ -457,6 +456,7 @@ def _evaluate_tissue_compatibility(context: dict[str, Any]) -> list["StrictDiagn
 
 
 _ECG_DOMAIN_PREFIX = "ecgDomains."
+_TORSO_PREFIX = "torso."
 _PERSONALIZED_TEMPLATES_SUFFIX = ".personalizedTemplates."
 
 
@@ -1050,8 +1050,8 @@ def _evaluate_pvj_stability(
         and (coupler != _RPVJ_COUPLER or context.get(key[: -len(_COUPLER_SUFFIX)] + ".couplingMode") == "unidirectional")
     ]
     blocks = [(block, network) for block, network in blocks if network in graphs]
-    if not blocks or context.get("myocardiumSolver") not in ("monodomainSolver", "bidomainSolver") or any(
-        key.startswith("bathPotentialDomain.") for key in context
+    if not blocks or context.get("myocardiumSolver") not in ("monodomainSolver", "bidomainSolver") or (
+        context.get("torsoCoupling") == "bath"
     ):
         return []
     try:
@@ -1201,9 +1201,10 @@ def cross_field_diagnostics(context: dict[str, Any]) -> list["StrictDiagnostic"]
 
 def electro_rule_context(electro_path: Path) -> dict[str, Any]:
     """The rule context of the ``electroProperties`` at ``electro_path``: ``myocardiumSolver``, the leaves of its
-    ``<solver>Coeffs`` block and those of the top-level ``ecgDomains`` block (under ``ecgDomains.``), with the virtual
-    presence keys they imply (:func:`infer_virtual_presence`). Raises ``OSError``, ``ValueError`` or ``KeyError``
-    when the document cannot be read or names no solver whose block it holds."""
+    ``<solver>Coeffs`` block, ``torsoCoupling`` and the leaves of the top-level ``torso`` and ``ecgDomains`` blocks
+    (under ``torso.`` and ``ecgDomains.``), with the virtual presence keys they imply (:func:`infer_virtual_presence`).
+    Raises ``OSError``, ``ValueError`` or ``KeyError`` when the document cannot be read or names no solver whose block
+    it holds."""
     from foamlib import FoamFile
 
     from omnidriver.openfoam.case_rules import flatten
@@ -1212,9 +1213,13 @@ def electro_rule_context(electro_path: Path) -> dict[str, Any]:
     solver = parsed.get("myocardiumSolver")
     coeffs = parsed[f"{solver}Coeffs"]
     context = {"myocardiumSolver": str(solver), **flatten(coeffs)}
-    ecg_domains = parsed.get("ecgDomains")
-    if hasattr(ecg_domains, "keys"):
-        context.update(flatten(ecg_domains, _ECG_DOMAIN_PREFIX))
+    coupling = parsed.get("torsoCoupling")
+    if coupling is not None:
+        context["torsoCoupling"] = str(coupling)
+    for block, prefix in (("torso", _TORSO_PREFIX), ("ecgDomains", _ECG_DOMAIN_PREFIX)):
+        value = parsed.get(block)
+        if hasattr(value, "keys"):
+            context.update(flatten(value, prefix))
     # The C++ takes the stimulus boxes from externalStimulus whenever it is found, empty or not.
     held = frozenset(name for name in ("externalStimulus",) if hasattr(coeffs.get(name), "keys"))
     infer_virtual_presence(context, empty_blocks=held)
@@ -1253,7 +1258,7 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     document = electro_path.relative_to(case_root).as_posix()
     entries = tuple(_ELECTRO_ENTRIES_BY_PATH.values())
     found = [
-        item if item.field in ("", "myocardiumSolver") or item.field.startswith(_ECG_DOMAIN_PREFIX)
+        item if item.field in ("", "myocardiumSolver", "torsoCoupling") or item.field.startswith((_ECG_DOMAIN_PREFIX, _TORSO_PREFIX))
         else replace(item, field=f"{solver}Coeffs.{item.field}")
         for item in rule_diagnostics(entries, rule_context, document=document, mapping=mapping, catalogue=catalogue)
     ]

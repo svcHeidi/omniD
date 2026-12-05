@@ -6,7 +6,7 @@
   `activeTensionModel` changes those of `outputVariables.activeTension.*`. A
   study that switches either sets those keys too.
 - **A map replaces a whole sub-dictionary.** A listed key ending in a
-  `<name>` segment (`bathPotentialDomain.groundPatches.<patch>`) also takes,
+  `<name>` segment (`torso.groundPatches.<patch>`) also takes,
   without that segment, a map such as `{"xMin": 0}`: the case's sub-dictionary
   becomes exactly the map's members. This is how a patch moves between maps.
 - **A Purkinje graph is selected, never edited.** No study key addresses the

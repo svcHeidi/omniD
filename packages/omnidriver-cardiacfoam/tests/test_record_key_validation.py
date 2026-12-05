@@ -131,7 +131,7 @@ def test_a_dynamic_path_binding_is_checked_against_its_declared_domain():
         )
 
 
-_BATH = ("bidomainSolverCoeffs", "bathPotentialDomain")
+_TORSO = ("torso",)
 
 
 @pytest.mark.parametrize("value", [{"xMax": 0.01}, {"xMin": 0}, {}])
@@ -139,14 +139,14 @@ def test_a_whole_patch_map_validates_member_by_member(value):
     """An empty map is real: ``groundPatches {}`` is the native electrodePair state."""
     for name in ("groundPatches", "surfaceCurrentPatches"):
         assert record_key_validator(
-            "constant/electroProperties", _BATH + (name,), value,
+            "constant/electroProperties", _TORSO + (name,), value,
         ) == ("mapping", True)
 
 
 def test_a_patch_map_member_of_the_wrong_kind_is_refused_by_name():
     with pytest.raises(ValueError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", _BATH + ("groundPatches",), {"xMin": "zero"},
+            "constant/electroProperties", _TORSO + ("groundPatches",), {"xMin": "zero"},
         )
     assert "groundPatches.xMin" in str(excinfo.value)
 
@@ -154,7 +154,7 @@ def test_a_patch_map_member_of_the_wrong_kind_is_refused_by_name():
 def test_a_map_at_a_key_with_no_catalogued_members_is_refused():
     with pytest.raises(TutorialRecordError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", _BATH + ("groundPatchez",), {"xMin": 0},
+            "constant/electroProperties", _TORSO + ("groundPatchez",), {"xMin": 0},
         )
     assert "groundPatchez" in str(excinfo.value)
 
