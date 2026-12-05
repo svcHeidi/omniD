@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from .planning_types import diagnostic
+from .plugin_interface import ConfigValueUndetermined
 from .provider_stack import MemberAbsent
 from .tutorial_records import ABSENT, CaseSignature, TutorialRecord, TutorialRecordError
 
@@ -23,6 +24,8 @@ REGRESSION_ROLE = "case.regression_test"
 _REGRESSION_SLOT = "regression"
 _ABSENT_SHOWN = "absent"
 _PRESENT_SHOWN = "present"
+_UNDETERMINED_SHOWN = "undetermined"
+_UNREADABLE_SHOWN = "unreadable"
 
 
 def regression_script(driver_context: "DriverContext", case: Path) -> Path | None:
@@ -37,20 +40,12 @@ def _shown(value: Any) -> Any:
     return value if value is None or isinstance(value, (str, int, float, bool)) else str(value)
 
 
-class _Unreadable(Exception):
-    """A document a signature reads exists and the stack's reader refused it."""
-
-    def __init__(self, document: Path, error: Exception) -> None:
-        super().__init__(f"{document}: {error}")
-        self.document = document
-        self.error = error
-
-
 class _Reading:
     """What one directory declares at each slot of a signature, and which slots disagree with it.
 
     A key the reader finds no value for in a document the case holds is absent, a fact a signature may require; a
-    missing document is no absence, and a document the reader refuses is unreadable, never absent.
+    missing document is no absence. A slot the reader cannot settle (it refuses the document, or the case alone
+    cannot tell what the document sets there) is ``unresolved``: neither a match nor a difference.
     """
 
     def __init__(
@@ -59,16 +54,20 @@ class _Reading:
     ) -> None:
         self.declares: dict[str, Any] = {}
         self.differs: list[str] = []
+        self.unresolved: list[dict[str, str]] = []
         for slot, document, key_path, values in signature.slots():
-            path = case / document
-            if not path.is_file():
+            if not (case / document).is_file():
                 self.declares[slot] = None
                 self.differs.append(slot)
                 continue
             try:
                 current = read(case, document, key_path)
+            except ConfigValueUndetermined as exc:
+                self._unresolved(slot, document, _UNDETERMINED_SHOWN, exc)
+                continue
             except (ValueError, OSError) as exc:
-                raise _Unreadable(path, exc) from exc
+                self._unresolved(slot, document, _UNREADABLE_SHOWN, exc)
+                continue
             if current is None:
                 self.declares[slot] = _ABSENT_SHOWN
                 matches = ABSENT in values
@@ -89,9 +88,25 @@ class _Reading:
             if script is None:
                 self.differs.append(_REGRESSION_SLOT)
 
+    def _unresolved(self, slot: str, document: str, status: str, error: Exception) -> None:
+        self.declares[slot] = status
+        self.unresolved.append({"slot": slot, "document": document, "status": status, "reason": str(error)})
+
     @property
     def matches(self) -> bool:
-        return not self.differs
+        return not self.differs and not self.unresolved
+
+    @property
+    def unchecked(self) -> bool:
+        """Whether the directory might match, and only a slot the reader could not settle stands in the way."""
+        return not self.differs and bool(self.unresolved)
+
+    def unchecked_entry(self, path: str) -> dict[str, Any]:
+        first = self.unresolved[0]
+        return {
+            "path": path, "document": first["document"], "status": first["status"], "reason": first["reason"],
+            "slots": [item["slot"] for item in self.unresolved],
+        }
 
 
 def _candidates(cases_root: Path, signature: CaseSignature, excluded: Path | None) -> list[Path]:
@@ -132,8 +147,10 @@ def resolve_record_case(
     physics matches (``by: hint``); when there is no hinted case, the one case under the root that matches is used
     and named (``by: signature``, with the ``hint`` it replaces). Refused by name: a hinted case whose physics
     differs (``record_case_differs``), no match (``record_case_not_found``), several (``record_case_ambiguous``),
-    and a stack that cannot read a case or a document it refuses (``record_case_unreadable``). Each refusal lists what
-    the cases declare. The search skips the supplied repository's ``configuration_checks``; a hint may point into it.
+    and a stack that cannot read a case, or a hinted case whose slots the reader cannot settle
+    (``record_case_unreadable``). Each refusal lists what the cases declare. A searched directory the reader cannot
+    settle is no match and no refusal: the search lists it as ``unchecked``. The search skips the supplied
+    repository's ``configuration_checks``; a hint may point into it.
     """
     hint = record.native_case_relpath
     signature = record.signature
@@ -151,39 +168,42 @@ def resolve_record_case(
     expected = signature.to_json()
     excluded = _configuration_checks(driver_context)
 
-    def reading(case: Path) -> _Reading:
-        try:
-            return _Reading(case, signature, read, agree, driver_context)
-        except _Unreadable as exc:
-            raise _refusal(
-                record, "record_case_unreadable",
-                f"{relpath(exc.document)} cannot be read, so whether it sets the signature's keys is unknown",
-                {"path": relpath(case), "document": relpath(exc.document), "error": str(exc.error)},
-            ) from exc
-
     def relpath(case: Path) -> str:
         return case.relative_to(root).as_posix()
 
-    def matching_elsewhere(skip: Path | None = None) -> list[tuple[Path, _Reading]]:
+    def search(skip: Path | None = None) -> list[tuple[Path, _Reading]]:
         return [
-            (case, found) for case in _candidates(root, signature, excluded) if case != skip
-            for found in (reading(case),) if found.matches
+            (case, _Reading(case, signature, read, agree, driver_context))
+            for case in _candidates(root, signature, excluded) if case != skip
         ]
+
+    def unchecked(readings: list[tuple[Path, _Reading]]) -> list[dict[str, Any]]:
+        return [found.unchecked_entry(relpath(case)) for case, found in readings if found.unchecked]
 
     hinted = root / hint if hint else None
     if hinted is not None and hinted.is_dir():
-        found = reading(hinted)
+        found = _Reading(hinted, signature, read, agree, driver_context)
         if found.matches:
             return record, {"by": "hint", "path": hint, "signature": expected}
+        if found.unchecked:
+            entry = found.unchecked_entry(hint)
+            raise _refusal(
+                record, "record_case_unreadable",
+                f"{entry['document']} in the hinted case {hint!r} is {entry['status']}, so whether it sets the "
+                f"signature's keys is unknown",
+                {**entry, "error": entry["reason"]},
+            )
         raise _refusal(
             record, "record_case_differs",
             f"the case at {hint!r} declares other physics than the record's signature ({', '.join(found.differs)})",
             {
                 "path": hint, "signature": expected, "declares": found.declares, "differs": found.differs,
-                "matching_elsewhere": [relpath(case) for case, _ in matching_elsewhere(skip=hinted)],
+                "matching_elsewhere": [relpath(case) for case, other in search(skip=hinted) if other.matches],
             },
         )
-    matches = matching_elsewhere()
+    readings = search()
+    matches = [(case, found) for case, found in readings if found.matches]
+    skipped = unchecked(readings)
     if len(matches) == 1:
         case = relpath(matches[0][0])
         # An input that is the record's own case folder (a variant file overlaid onto the name the solver reads)
@@ -193,19 +213,20 @@ def resolve_record_case(
             for item in record.inputs
         )
         return dataclasses.replace(record, native_case_relpath=case, inputs=inputs), {
-            "by": "signature", "path": case, "hint": hint, "signature": expected,
+            "by": "signature", "path": case, "hint": hint, "signature": expected, "unchecked": skipped,
         }
     where = f"the hinted case {hint!r} is gone, and " if hint else ""
-    searched = {"excluded": str(excluded)} if excluded is not None else {}
+    searched = {"unchecked": skipped, **({"excluded": str(excluded)} if excluded is not None else {})}
     if not matches:
-        candidates = []
-        for case in _candidates(root, signature, excluded):
-            found = reading(case)
-            candidates.append({"path": relpath(case), "declares": found.declares, "differs": found.differs})
+        candidates = [
+            {"path": relpath(case), "declares": found.declares, "differs": found.differs}
+            for case, found in readings if not found.unchecked
+        ]
         candidates.sort(key=lambda item: (len(item["differs"]), item["path"]))
         raise _refusal(
             record, "record_case_not_found",
-            f"{where}no case under {str(root)!r} matches the record's signature",
+            f"{where}no case under {str(root)!r} matches the record's signature"
+            + (f"; {len(skipped)} could not be checked" if skipped else ""),
             {"hint": hint, "signature": expected, "candidates": candidates, **searched},
         )
     raise _refusal(
@@ -219,13 +240,23 @@ def resolve_record_case(
 
 
 def case_resolution_note(resolution: dict[str, Any]) -> tuple:
-    """A plan note when the record's case was found away from its hint, so an agent sees the move."""
+    """Plan notes when the record's case was found away from its hint, so an agent sees the move, and a warning
+    naming each searched directory that could not be checked."""
     if resolution.get("by") != "signature":
         return ()
     hint = resolution.get("hint")
     moved = f"is not at its hint {hint!r}" if hint else "names no path"
-    return (diagnostic(
+    notes = (diagnostic(
         "info", "record_case_found_by_signature",
         f"the record's case {moved}; its signature found it at {resolution['path']!r}",
         source="record", detail=dict(resolution),
     ),)
+    skipped = resolution.get("unchecked") or ()
+    if skipped:
+        notes += (diagnostic(
+            "warning", "record_case_search_unchecked",
+            f"the signature search could not check {len(skipped)} case(s), any of which might also match: "
+            + ", ".join(f"{item['path']} ({item['document']}: {item['reason']})" for item in skipped),
+            source="record", detail={"unchecked": list(skipped)},
+        ),)
+    return notes
