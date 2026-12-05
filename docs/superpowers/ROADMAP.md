@@ -8,7 +8,7 @@ What is true now and what is open. Evidence about a solver is in
 | repository | follows | open |
 |---|---|---|
 | omniD (`svcHeidi/omniD`) | `main`, the only long-lived branch | — |
-| cardiacFOAM (`solids4foam/cardiacFoam`) | `main`; all 16 records plan `ok` | v0.1 not tagged |
+| cardiacFOAM (`solids4foam/cardiacFoam`) | `main`; all 18 records plan `ok` | v0.1 not tagged |
 | cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main`; 9 utilities, all 3 records plan `ok` | — |
 | openCARP | v18.1 | — |
 | TorchCor | 1.0.6, run through its repository's `scripts/run_case.py` | — |
@@ -18,9 +18,8 @@ What is true now and what is open. Evidence about a solver is in
 
 1. **Tag cardiacFOAM v0.1**, so omniD can name a release.
 2. **Which cardiacFOAM tutorials get a record.** 18 of the 31 cases with an
-   `Allrun` have none, and three sweep entries name a record omniD lacks
-   (`niederer2011Bidomain`, `manufacturedLeadFieldECG`,
-   `manufacturedLeadFieldECGShell`). The decisions are in
+   `Allrun` have none, and one sweep entry names a record omniD lacks
+   (`niederer2011Bidomain`). The decisions are in
    `plans/2026-12-02-cardiacfoam-tutorial-alignment.md` §3.
 3. **Electromechanics** is parked: it needs per-region documents
    (`constant/<region>/`), which validation does not address.
@@ -58,6 +57,12 @@ What is true now and what is open. Evidence about a solver is in
   its old digest, so plans warn `stale_build`.
 - **The scanner** misses a `found()`-guarded one-of (`stimulusIO.C`), and the
   merged fvSchemes interpolation tables pass `Gauss upwind` in `gradSchemes`.
+- **The lead-field records** do not restate the box Allrun's `-snGrad`,
+  `-dt`, `-endTime` and `-solveTolerance` (a study sets those keys), nor the
+  shell's `-solution` and `-interface`; a parallel run ends with
+  `reconstructPar`, which the Allrun does not run.
+- **The case writer adds no key the case lacks**, so an axis that needs one
+  (the layered verifier's `layerInterfaces`) writes its block whole.
 - **Refusals that name no code** still report `unclassified`.
 - **A step whose binary cannot load its libraries** fails with no named reason.
 - **Small defects, fixed when met:** a study's dimensioned `chi` is refused as
