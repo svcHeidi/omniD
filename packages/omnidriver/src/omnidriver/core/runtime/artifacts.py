@@ -9,53 +9,41 @@ DRIVER_PRODUCED_BY = "omnidriver"
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
-from omnidriver.core.utility_catalog import ProducesEntry
 from .models import DataArtifact, TutorialSpec
 
 if TYPE_CHECKING:
     from ..plugin_interface import DriverContext
 
 
-
-
-def _produces_entry_to_artifact(
-    entry: "ProducesEntry",
-    utility_name: str,
-) -> DataArtifact:
-    """Translate a utility manifest's ProducesEntry into a DataArtifact; produced_by defaults to the utility name when blank."""
-    return DataArtifact(
-        artifact_id=entry.artifact_id,
-        path_pattern=entry.path_pattern,
-        format=entry.format,
-        variables=entry.variables,
-        description=entry.description,
-        produced_by=entry.produced_by or utility_name,
-        optional=entry.optional,
-        instance_indexed=entry.instance_indexed,
-    )
-
-
 def _predict_from_workflow_utilities(
     spec: TutorialSpec,
     driver_context: "DriverContext",
+    declared: tuple[DataArtifact, ...],
 ) -> tuple[DataArtifact, ...]:
-    """Emit DataArtifacts from each workflow_dag step whose command matches an active plugin utility manifest."""
-    dag = spec.metadata.get("workflow_dag") if spec.metadata else None
-    if not dag:
-        return ()
-    steps = dag.get("steps", ())
-    if not steps:
-        return ()
-    utilities = driver_context.stack.call("get_utility_manifests")
-    derived: list[DataArtifact] = []
+    """Each output a repository utility's description names that no ``declared`` artifact does, for each workflow step
+    running that utility. It has no format, so no value reader, and is optional: what a step must write is what the
+    step declares."""
+    from ..tutorial_records import PLAIN_FILE_FORMAT
+    from ..utility_catalog import repository_utilities
+
+    steps = ((spec.metadata or {}).get("workflow_dag") or {}).get("steps", ())
+    utilities = repository_utilities(driver_context) if steps else {}
+    paths = {artifact.path_pattern for artifact in declared}
+    derived: dict[str, DataArtifact] = {}
     for step in steps:
-        command = step.get("command")
-        if not command or command not in utilities:
-            continue
-        manifest = utilities[command]
-        for produce in manifest.produces:
-            derived.append(_produces_entry_to_artifact(produce, command))
-    return tuple(derived)
+        utility = utilities.get(step.get("command"))
+        for index, pattern in enumerate(utility.outputs if utility is not None else ()):
+            if pattern not in paths:
+                derived.setdefault(f"utility.{utility.name}.{index}", DataArtifact(
+                    artifact_id=f"utility.{utility.name}.{index}",
+                    path_pattern=pattern,
+                    format=PLAIN_FILE_FORMAT,
+                    description=f"{utility.name} writes it, by its description",
+                    produced_by=utility.name,
+                    optional=True,
+                    instance_indexed="{instance}" in pattern,
+                ))
+    return tuple(derived.values())
 
 
 def _merge_static_override(
@@ -116,8 +104,6 @@ def predict_data_artifacts(
     static_tuple = tuple(static_override)
 
     plugin_derived = driver_context.stack.call("predict_data_artifacts", case_root, spec)
-    utility_derived = _predict_from_workflow_utilities(spec, driver_context)
-    
+    utility_derived = _predict_from_workflow_utilities(spec, driver_context, plugin_derived + static_tuple)
     derived = _core_artifacts(spec) + plugin_derived + utility_derived
-    
     return _merge_static_override(derived, static_tuple)

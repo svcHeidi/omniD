@@ -1,0 +1,33 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      coordinatesConventionDict;
+}
+
+// The idealized heart carries fiberFOAM's per-chamber coordinate fields
+// (tm/tv/apicobasal): ENDO_LV/ENDO_RV boundary cells read tv=0/tv=1; both
+// endocardia read tm=1 and the epicardium tm=0; the base reads apicobasal=1.
+// `apicobasal` already matches the canonical default name, so only tm/tv are
+// named here.
+coordinateSystem fiberfoam;
+
+coordinates
+{
+    transmuralField       "tm";
+    intraventricularField "tv";
+}
+
+intraventricularChambers
+{
+    LV 0.0;
+    RV 1.0;
+}
+
+transmural
+{
+    endocardium 1.0;
+    epicardium  0.0;
+}

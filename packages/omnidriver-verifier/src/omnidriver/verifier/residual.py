@@ -5,19 +5,13 @@ import copy
 import math
 from typing import Any, Mapping
 
-from omnidriver.core.refusal import Refusal
+import sympy
 
 from .problem import CURRENT, FUNCTIONS, SOURCE, SPACE, TIME, ProblemError, pde_sides, tensor_layout, validate_problem
 
 
 # A mapped value is a ratio of the problem's decimals: equal to the given one up to the float's own rounding.
 _SAME = 1e-12
-
-
-class SymbolicUnavailable(Refusal):
-    """The residual check needs sympy: install ``omnidriver-verifier[symbolic]``."""
-
-    code = "required_check_unavailable"
 
 
 def residual_verdict(problem: Mapping[str, Any]) -> dict[str, Any]:
@@ -74,8 +68,7 @@ def cell_model_verdict(
 
 def _verdict(problem: Mapping[str, Any], cell: Mapping[str, Any], given: Mapping[str, Any],
              pde_overrides: Mapping[str, float], fixed: float | None) -> dict[str, Any]:
-    sympy = _sympy()
-    entries = [_dimension(sympy, problem, cell, given, pde_overrides, fixed, d) for d in problem["dimensions"]]
+    entries = [_dimension(problem, cell, given, pde_overrides, fixed, d) for d in problem["dimensions"]]
     return {
         "problem": problem["id"],
         "equation": problem["equation"],
@@ -84,30 +77,20 @@ def _verdict(problem: Mapping[str, Any], cell: Mapping[str, Any], given: Mapping
     }
 
 
-def _sympy() -> Any:
-    try:
-        import sympy
-    except ImportError:
-        raise SymbolicUnavailable(
-            "the residual check needs sympy; install omnidriver-verifier[symbolic]"
-        ) from None
-    return sympy
-
-
-def _symbol(sympy: Any, name: str, lower: float) -> Any:
+def _symbol(name: str, lower: float) -> Any:
     # Only the assumption the data supplies: a coordinate whose interval starts at or above zero is nonnegative.
     return sympy.Symbol(name, real=True, nonnegative=True) if lower >= 0 else sympy.Symbol(name, real=True)
 
 
-def _dimension(sympy: Any, problem: Mapping[str, Any], cell: Mapping[str, Any], given: Mapping[str, Any],
+def _dimension(problem: Mapping[str, Any], cell: Mapping[str, Any], given: Mapping[str, Any],
                pde_overrides: Mapping[str, float], fixed: float | None, d: int) -> dict[str, Any]:
     key = str(d)
 
     def at(value: Any) -> Any:
         return value[key] if isinstance(value, Mapping) else value
 
-    space = [_symbol(sympy, name, interval[0]) for name, interval in zip(SPACE[:d], problem["domain"]["box"])]
-    t = _symbol(sympy, TIME, problem["time"]["start"])
+    space = [_symbol(name, interval[0]) for name, interval in zip(SPACE[:d], problem["domain"]["box"])]
+    t = _symbol(TIME, problem["time"]["start"])
     names: dict[str, Any] = {symbol.name: symbol for symbol in (*space, t)}
     names["pi"] = sympy.pi
     for function in FUNCTIONS:
@@ -119,7 +102,7 @@ def _dimension(sympy: Any, problem: Mapping[str, Any], cell: Mapping[str, Any], 
     def parse(text: str, local: Mapping[str, Any] = names) -> Any:
         return sympy.parse_expr(text, local_dict=dict(local), evaluate=True)
 
-    mapped, fixed_report = _mapped(sympy, problem, names, parse, fixed)
+    mapped, fixed_report = _mapped(problem, names, parse, fixed)
     pde_given = {**problem["parameters"], **mapped, **pde_overrides}
     pde_names = {**names, **{name: sympy.Rational(str(value)) for name, value in pde_given.items()}}
 
@@ -165,11 +148,11 @@ def _dimension(sympy: Any, problem: Mapping[str, Any], cell: Mapping[str, Any], 
                                  CURRENT: on_solution(cell[CURRENT])})
     declared_source = parse(problem["source"]["expression"])
 
-    residuals = {"pde": _simplified(sympy, implied_source - declared_source)}
+    residuals = {"pde": _simplified(implied_source - declared_source)}
     for state in cell["states"]:
-        residuals[state] = _simplified(sympy, sympy.diff(exact[state], t) - on_solution(cell["rates"][state]))
+        residuals[state] = _simplified(sympy.diff(exact[state], t) - on_solution(cell["rates"][state]))
     boundary = {
-        f"{x.name}={side}": _simplified(sympy, sympy.diff(exact[unknown], x).subs(x, sympy.Rational(str(side))))
+        f"{x.name}={side}": _simplified(sympy.diff(exact[unknown], x).subs(x, sympy.Rational(str(side))))
         for x, sides in zip(space, problem["domain"]["box"]) for side in sides
     }
     start = sympy.Rational(str(problem["time"]["start"]))
@@ -197,9 +180,9 @@ def _dimension(sympy: Any, problem: Mapping[str, Any], cell: Mapping[str, Any], 
         "dimension": d,
         "status": "passed" if passed else "failed",
         "residuals": residuals,
-        SOURCE: {"derived": _simplified(sympy, implied_source), "declared": _simplified(sympy, declared_source)},
+        SOURCE: {"derived": _simplified(implied_source), "declared": _simplified(declared_source)},
         "boundary": boundary,
-        "initial": {name: _simplified(sympy, field.subs(t, start)) for name, field in exact.items()},
+        "initial": {name: _simplified(field.subs(t, start)) for name, field in exact.items()},
         "derived": derived,
         "parameters": parameters,
     }
@@ -208,7 +191,7 @@ def _dimension(sympy: Any, problem: Mapping[str, Any], cell: Mapping[str, Any], 
     return entry
 
 
-def _mapped(sympy: Any, problem: Mapping[str, Any], names: Mapping[str, Any], parse: Any,
+def _mapped(problem: Mapping[str, Any], names: Mapping[str, Any], parse: Any,
             fixed: float | None) -> tuple[dict[str, float], dict[str, Any] | None]:
     """The PDE values ``units.fixed_capacitance`` maps to for a capacitance fixed at ``fixed``, and its report:
     each product it keeps, as the mapped minus the original (``"0"`` when kept)."""
@@ -219,7 +202,7 @@ def _mapped(sympy: Any, problem: Mapping[str, Any], names: Mapping[str, Any], pa
     value = sympy.Rational(str(fixed))
     scope = {**names, mapping["value"]: value, CURRENT: current}
     after = {mapping["parameter"]: value, **{name: parse(text, scope) for name, text in mapping["maps"].items()}}
-    keeps = {text: _simplified(sympy, parse(text, {**names, **after}) - parse(text, {**names, CURRENT: current}))
+    keeps = {text: _simplified(parse(text, {**names, **after}) - parse(text, {**names, CURRENT: current}))
              for text in mapping["keeps"]}
     report = {
         mapping["value"]: fixed,
@@ -230,5 +213,5 @@ def _mapped(sympy: Any, problem: Mapping[str, Any], names: Mapping[str, Any], pa
     return {name: float(expression) for name, expression in after.items() if name != CURRENT}, report
 
 
-def _simplified(sympy: Any, expression: Any) -> str:
+def _simplified(expression: Any) -> str:
     return str(sympy.simplify(expression))

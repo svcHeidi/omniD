@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.contracts.dictionary_catalog import DictionaryCatalog
+from omnidriver.core.plugin_interface import KeyPartition
 
 
 @lru_cache(maxsize=1)
@@ -41,6 +42,22 @@ def layer_record_key_catalog(case_root: Path, *, catalogue: DictionaryCatalog) -
         *control_dict_listing(Path(case_root)), *fv_schemes_listing(case_root),
         *open_system_documents(case_root, exclude=closed),
     )
+
+
+def layer_partition_record_keys(partition: KeyPartition, case_root: Path) -> KeyPartition:
+    """``partition`` with the keys of the layer's documents the case holds sorted by the case's own state
+    (``record_key_validation.partition_by_case``)."""
+    from .case_rules import held_leaves
+    from .control_dict import CONTROL_DICT_DOCUMENT, CONTROL_DICT_ENTRIES
+    from .fv_schemes import FV_SCHEMES_DOCUMENT, FV_SCHEMES_ENTRIES
+    from .record_key_validation import partition_by_case
+
+    for document, entries in ((CONTROL_DICT_DOCUMENT, CONTROL_DICT_ENTRIES), (FV_SCHEMES_DOCUMENT, FV_SCHEMES_ENTRIES)):
+        partition = partition_by_case(
+            partition, document=document, entries={entry.driver_path: entry for entry in entries},
+            context=held_leaves(Path(case_root) / document),
+        )
+    return partition
 
 
 def layer_run_semantics(case_root: Path) -> tuple[Any, ...]:

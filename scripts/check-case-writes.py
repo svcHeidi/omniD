@@ -28,16 +28,16 @@ PLANNERS_SRC = (
 OPENCARP_RECORDS_SRC = (
     REPO_ROOT / "packages/omnidriver-opencarp/src/omnidriver/opencarp/records"
 )
-# cardiacSubstrateFOAM's record modules: workflow steps and anatomy inputs are pure data.
-CARDIACSUBSTRATE_RECORDS_SRC = (
-    REPO_ROOT / "packages/omnidriver-cardiacsubstrate/src/omnidriver/cardiacsubstrate/records"
+# cond2cardiacFOAM's record modules: workflow steps and anatomy inputs are pure data.
+COND2CARDIAC_RECORDS_SRC = (
+    REPO_ROOT / "packages/omnidriver-cond2cardiac/src/omnidriver/cond2cardiac/records"
 )
 # TorchCor's record modules: the record is pure data.
 TORCHCOR_RECORDS_SRC = (
     REPO_ROOT / "packages/omnidriver-torchcor/src/omnidriver/torchcor/records"
 )
 SCANNED_ROOTS: tuple[Path, ...] = (
-    AXES_SRC, RECORDS_SRC, PLANNERS_SRC, OPENCARP_RECORDS_SRC, CARDIACSUBSTRATE_RECORDS_SRC, TORCHCOR_RECORDS_SRC,
+    AXES_SRC, RECORDS_SRC, PLANNERS_SRC, OPENCARP_RECORDS_SRC, COND2CARDIAC_RECORDS_SRC, TORCHCOR_RECORDS_SRC,
 )
 
 # Importing any name from these modules (or a submodule) is a writer import.
@@ -442,7 +442,7 @@ def main() -> int:
 
     print(
         "Case-write boundaries OK: no writer import or call in "
-        "openfoam/axes, cardiacfoam/records, cardiacsubstrate/records, "
+        "openfoam/axes, cardiacfoam/records, cond2cardiac/records, "
         "opencarp/records, torchcor/records or openfoam/case_planning.py."
     )
     return 0

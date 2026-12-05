@@ -3,22 +3,26 @@ ECG, Purkinje, verification and active-tension block declare, and the utility st
 from __future__ import annotations
 
 import fnmatch
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from omnidriver.cardiacfoam.artifacts_predictor import _predict_verification, predict_cardiac_artifacts
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime.artifacts import predict_data_artifacts as _predict
+from utility_tree import with_utilities
 from omnidriver.core.runtime.models import (
     DataArtifact,
     TutorialSpec,
 )
 
 
-def predict_data_artifacts(case_root, spec):
+def predict_data_artifacts(case_root, spec, *, driver_context=None):
     """What the stack predicts beyond the driver's own state and log records."""
-    predicted = _predict(case_root, spec, driver_context=load_plugin_context("cardiacfoam"))
+    predicted = _predict(case_root, spec, driver_context=driver_context or load_plugin_context("cardiacfoam"))
     return tuple(a for a in predicted if a.produced_by != "omnidriver")
 
 
@@ -524,40 +528,8 @@ class TestPredictorECG(unittest.TestCase):
 
 
 class TestPredictorPurkinje(unittest.TestCase):
-    """When conductionNetworkDomains is declared, the predictor must add the Purkinje time-series and VTK series artifacts."""
-
-    def test_purkinje_artifacts_emitted_when_block_present(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            case_root = Path(temp) / "case"
-            case_root.mkdir()
-            (case_root / "constant").mkdir(parents=True, exist_ok=True)
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver monodomainSolver;\n"
-                "monodomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "}\n"
-                "conductionNetworkDomains\n{\n"
-                "    purk\n    {\n"
-                "        purkinjeGraphModelCoeffs\n        {\n"
-                "            conductionSystemSolver monodomain1DSolver;\n"
-                "            graphFile purkinjeGraph;\n"
-                "        }\n"
-                "    }\n"
-                "}\n"
-            )
-            spec = _make_spec(case_root)
-            artifacts = predict_data_artifacts(case_root, spec)
-            ids = {a.artifact_id for a in artifacts}
-            self.assertIn("purkinje_network_time_series", ids)
-            self.assertIn("purkinje_network_vtk_series", ids)
-            vtk = next(
-                a for a in artifacts
-                if a.artifact_id == "purkinje_network_vtk_series"
-            )
-            self.assertEqual(
-                vtk.path_pattern,
-                "postProcessing/purkinjeNetworkVTK/purkinjeNetwork_*.vtk",
-            )
+    """The conduction network's outputs are predicted from the block the solver reads, inside ``<solver>Coeffs``; the
+    case files that declare one are the tutorials' own, in ``test_a_tutorials_conduction_network_is_predicted``."""
 
     def test_no_purkinje_when_block_absent(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -618,10 +590,12 @@ class TestPredictorVerification(unittest.TestCase):
 
 
 class TestPredictorComposesUtilityProduces(unittest.TestCase):
-    """When a spec's workflow_dag declares utility steps, the predictor merges every matching utility's `produces` entries into its output."""
+    """When a spec's workflow_dag runs a utility of the supplied repository, the predictor adds the outputs its
+    manifest names."""
 
     def test_workflow_dag_utility_step_contributes_produces(self) -> None:
-        """A monodomain spec whose workflow_dag includes `setTorsoOrganConductivityField` (a real utility) must carry that utility's produces entries in the predicted set."""
+        """A monodomain spec whose workflow_dag runs `setTorsoOrganConductivityField` carries the output its
+        manifest names, optional and with no format."""
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
@@ -631,8 +605,13 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
                 ionic_model="TNNP",
             )
             spec = _make_spec(case_root)
-            # Inject a workflow_dag step naming a real utility from
-            # UTILITY_CATALOG. setTorsoOrganConductivityField declares produces.
+            context = with_utilities(
+                load_plugin_context("cardiacfoam"), Path(temp) / "repository", "setTorsoOrganConductivityField",
+                manifests={"setTorsoOrganConductivityField": (
+                    'name = "setTorsoOrganConductivityField"\ndescription = "d"\n'
+                    'outputs = ["0/bodyAndOrgansConductivity"]\n'
+                )},
+            )
             spec_with_dag = TutorialSpec(
                 name=spec.name,
                 case_root=spec.case_root,
@@ -651,23 +630,15 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
                 },
             )
 
-            artifacts = predict_data_artifacts(case_root, spec_with_dag)
-            ids = {a.artifact_id for a in artifacts}
-            # The setTorsoOrganConductivityField manifest declares produces
-            # entries — at least one should appear. The exact artifact_id
-            # depends on the manifest; produced_by is stable.
-            produced_by_utility = [
-                a for a in artifacts
-                if a.produced_by == "setTorsoOrganConductivityField"
-            ]
-            self.assertGreater(
-                len(produced_by_utility), 0,
-                f"expected at least one produces entry from "
-                f"setTorsoOrganConductivityField; got ids: {ids}",
+            artifacts = predict_data_artifacts(case_root, spec_with_dag, driver_context=context)
+            self.assertEqual(
+                [(a.path_pattern, a.format, a.optional) for a in artifacts
+                 if a.produced_by == "setTorsoOrganConductivityField"],
+                [("0/bodyAndOrgansConductivity", "file", True)],
             )
 
     def test_unknown_utility_in_dag_is_silently_skipped(self) -> None:
-        """If workflow_dag mentions a command that isn't in UTILITY_CATALOG (e.g. `blockMesh`, which is an OpenFOAM built-in, not a cardiacFoam utility), the predictor proceeds without error."""
+        """If workflow_dag mentions a command the supplied repository does not build (e.g. `blockMesh`, which is an OpenFOAM built-in, not a cardiacFoam utility), the predictor proceeds without error."""
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
@@ -944,3 +915,28 @@ def test_the_eikonal_verifier_summary_is_its_own_file_not_the_ecgs(tmp_path):
 
     artifacts = _predict_verification(case_root)
     assert artifacts[0].path_pattern == "postProcessing/manufacturedEikonalActivationTime.dat"
+
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+# Each declares ``conductionNetworkDomains`` inside its ``<solver>Coeffs``, as the solver reads it.
+_PURKINJE_TUTORIAL_FILES = (
+    pytest.param(_FIXTURES / "case_signature" / "coupled1D3DCube" / "electroProperties", id="coupled1D3DCube"),
+    pytest.param(
+        _FIXTURES / "tutorials" / "electrophysiologyProtocols" / "purkinjeRestitution2D" / "constant"
+        / "electroProperties.antegrade",
+        id="purkinjeRestitution2D",
+    ),
+)
+
+
+@pytest.mark.parametrize("tutorial_file", _PURKINJE_TUTORIAL_FILES)
+def test_a_tutorials_conduction_network_is_predicted(tmp_path, tutorial_file):
+    constant = tmp_path / "constant"
+    constant.mkdir()
+    shutil.copy(tutorial_file, constant / "electroProperties")
+
+    artifacts = {a.artifact_id: a for a in predict_data_artifacts(tmp_path, _make_spec(tmp_path))}
+
+    assert artifacts["purkinje_network_time_series"].path_pattern == "postProcessing/purkinjeNetwork.dat"
+    assert artifacts["purkinje_network_vtk_series"].path_pattern == "postProcessing/purkinjeNetworkVTK/purkinjeNetwork_*.vtk"

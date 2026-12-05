@@ -16,9 +16,9 @@ outputs -- core has no business validating spellings it does not own."""
 class DataArtifact:
     """Declarative description of a raw data output produced by a run or utility.
 
-    Shared vocabulary between the engine and ``utility.manifest.toml`` ``produces``
-    entries (which declare what a utility writes). Agents consume both through
-    the same shape.
+    Shared vocabulary between the engine, a record step's ``produces`` and the
+    outputs a repository utility's description names. Agents consume all of
+    them through the same shape.
 
     ``path_pattern`` is case-relative. The only recognised placeholders are
     ``{case_id}`` (the sweep case identifier) and ``{instance}`` (one of the

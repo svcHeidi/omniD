@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from omnidriver.core.contracts.dictionary import DictEntry
+from omnidriver.core.contracts.dictionary import DictEntry, Spelling
 from omnidriver.openfoam.case_rules import flatten, read_leaves, rule_diagnostics
 
 
@@ -146,6 +146,21 @@ def test_a_value_outside_the_menu_is_refused_and_a_value_inside_is_not():
     }
 
 
+def test_a_menu_that_depends_on_a_selector_judges_the_value_and_each_element_of_a_list():
+    menus = {"model": {"a": ("x", "AV_y"), "b": ("z",)}}
+    entries = [
+        _entry("$S.model", value_kind="enum", enum_values=("a", "b", "c")),
+        _entry("$S.pick", menu_when=menus),
+        _entry("$S.export", value_kind="word_list", menu_when=menus, menu_spelling=Spelling(True, "_", "av")),
+    ]
+    assert _violations(entries, {"model": "a", "pick": "x", "export": ["X", "y", "av_x"]}) == set()
+    assert _violations(entries, {"model": "b", "pick": "x", "export": ["z", "x"]}) == {
+        ("pick", "pick holds 'x', which model=b does not offer. Its menu: z."),
+        ("export", "export holds 'x', which model=b does not offer. Its menu: z."),
+    }
+    assert _violations(entries, {"model": "c", "pick": "q", "export": ["q"]}) == set()
+
+
 def test_leaves_are_read_through_blocks(tmp_path):
     path = tmp_path / "dict"
     path.write_text(
@@ -167,8 +182,11 @@ def test_a_listing_shows_the_relations_a_case_is_judged_by_and_omits_what_an_ent
     listing = listed_entry("system/dict", "depth", entry)
     assert listing["required"] is True and listing["required_when"] == {"mode": ["deep", "abyssal"]}
     assert (listing["mutually_exclusive_with"], listing["notes"], listing["examples"]) == (["$S.height"], "metres", ["3"])
-    assert not {"forbidden_when", "co_required_with", "required_one_of", "allowed_bindings", "constraints"} & set(listing)
+    assert not {
+        "forbidden_when", "co_required_with", "required_one_of", "allowed_bindings", "constraints", "menu_when",
+    } & set(listing)
     assert listed_entry("system/dict", "max", _entry("$S.max", required_one_of=("$S.maxList",)))["required_one_of"] == ["$S.maxList"]
+    assert listed_entry("system/dict", "pick", _entry("$S.pick", menu_when={"model": {"a": ("x",)}}))["menu_when"] == ["model"]
 
 
 def test_an_absent_selector_is_read_as_the_default_the_catalogue_states():
@@ -201,24 +219,34 @@ def test_a_default_reaches_a_block_instance_and_the_listing():
     assert listed_entry("doc", "kind", entries[0])["default"] == "slow"
 
 
-def test_only_a_relation_on_a_selector_key_is_judged_against_the_selectors():
-    from omnidriver.core.contracts.dictionary import DictEntry
-    from omnidriver.openfoam.case_rules import applicable_given
+def test_only_a_relation_on_a_selector_rules_a_key_out():
+    from omnidriver.core.plugin_interface import KeyPartition
+    from omnidriver.openfoam.record_key_validation import listed_entry, partition_by_case
 
-    def entry(path, **relations):
-        return DictEntry(driver_path=path, description="", value_kind="word", **relations)
+    entries = {e.driver_path: e for e in (
+        _entry("a", applicable_when={"solver": ("one", "two")}),
+        _entry("b", applicable_when={"solver": ("three",)}),
+        _entry("c", applicable_when={"model": ("x",)}),
+        _entry("d", applicable_when={"solver": ("three",), "model": ("x",)}),
+        _entry("e", forbidden_when={"solver": ("one",)}),
+        _entry("f"),
+    )}
+    listed = KeyPartition(active=(
+        *(listed_entry("constant/props", path, entry) for path, entry in entries.items()),
+        {"document": "system/controlDict", "key": "<any>", "validated": False},
+    ))
 
-    gated_on_solver = entry("a", applicable_when={"solver": ("one", "two")})
-    gated_on_other_solver = entry("b", applicable_when={"solver": ("three",)})
-    gated_on_a_setting = entry("c", applicable_when={"model": ("x",)})
-    both = entry("d", applicable_when={"solver": ("three",), "model": ("x",)})
-    forbidden = entry("e", forbidden_when={"solver": ("one",)})
-    ungated = entry("f")
-    kept = applicable_given(
-        [gated_on_solver, gated_on_other_solver, gated_on_a_setting, both, forbidden, ungated], {"solver": "one"},
-    )
-    assert [e.driver_path for e in kept] == ["a", "c", "f"]
-    assert applicable_given([gated_on_other_solver], {}) == [gated_on_other_solver]
+    def partition(context):
+        return partition_by_case(
+            listed, document="constant/props", entries=entries, selectors=("solver",), context=context,
+        )
+
+    split = partition({"solver": "one"})
+    assert [e["key"] for e in split.active] == ["a", "f", "<any>"]
+    assert [(g.name, [e["key"] for e in g.keys]) for g in split.reachable] == [("when:model=x", ["c"])]
+    assert [e["key"] for e in split.ruled_out] == ["b", "d", "e"]
+    assert len(split.ruled_out_why) == 1 and "solver" in split.ruled_out_why[0]
+    assert partition(None) == listed
 
 
 def test_a_listing_carries_the_attributes_of_menu_values():

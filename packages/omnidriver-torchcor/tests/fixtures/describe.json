@@ -1587,9 +1587,5 @@
   },
   "devices": [
     "cpu"
-  ],
-  "torchcor": {
-    "version": "1.0.6",
-    "commit": "b02daee87d4283888981cbfc3a6b00f57789a820"
-  }
+  ]
 }

@@ -40,8 +40,8 @@ class TorchCorPlugin:
         return values_agree
 
     def get_config_value_reader(self):
-        def _read(document_path: Path, key_path: tuple):
-            path = Path(document_path)
+        def _read(case_root: Path, document: str, key_path: tuple):
+            path = Path(case_root) / document
             return read_value(path.read_text(), ".".join(key_path)) if path.is_file() else None
 
         return _read

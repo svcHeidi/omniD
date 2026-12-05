@@ -30,6 +30,8 @@ def build_run_document(
             # A record case run in parallel says so, with the scheduler
             # allocation checked against; a serial one carries no key.
             **({"parallel": spec.metadata["parallel"]} if "parallel" in spec.metadata else {}),
+            # How the record's case was found under the cases root.
+            **({"caseResolution": spec.metadata["case_resolution"]} if "case_resolution" in spec.metadata else {}),
             # Every input this case resolved; absent when the record declares none.
             **({"inputs": spec.metadata["inputs"]} if "inputs" in spec.metadata else {}),
         },

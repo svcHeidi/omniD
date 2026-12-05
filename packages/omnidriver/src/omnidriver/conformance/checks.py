@@ -15,6 +15,7 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping
 
+from omnidriver.core.case_signature import resolve_record_case
 from omnidriver.core.introspection import describe_entry
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.provider_stack import MemberAbsent, provider_profile
@@ -29,7 +30,7 @@ from omnidriver.core.runtime.planned_programs import PROGRAM_NOT_ON_PATH, planne
 from omnidriver.core.runtime.process_control import run_child
 from omnidriver.core.runtime.case_records import build_sweep_context
 from omnidriver.core.runtime.provenance_inputs import enumerate_case_inputs
-from omnidriver.core.runtime.record_surface import lists_key
+from omnidriver.core.runtime.record_surface import lists_key, record_key_partition
 from omnidriver.core.runtime.record_execution import commit_record_case
 from omnidriver.core.repository import read_repository
 from omnidriver.core.runtime.run_command import omnidriver_run_command
@@ -96,11 +97,12 @@ def _context(target: ConformanceTarget):
     return dataclasses.replace(context, repository=read_repository(target.repository))
 
 
-def _record(ctx, name: str):
+def _record(ctx, target: ConformanceTarget):
+    """The target's record, its case resolved under the target's cases root."""
     records = ctx.stack.call("get_tutorial_records")
-    if name not in records:
-        raise LookupError(f"{name!r} is not a tutorial record of this stack; it has {sorted(records)}")
-    return records[name]
+    if target.record not in records:
+        raise LookupError(f"{target.record!r} is not a tutorial record of this stack; it has {sorted(records)}")
+    return resolve_record_case(records[target.record], target.cases_root, driver_context=ctx)[0]
 
 
 def check_load(target: ConformanceTarget) -> CheckVerdict:
@@ -117,7 +119,7 @@ def check_load(target: ConformanceTarget) -> CheckVerdict:
     roots = [pid for pid in ids if pid not in required]
     if len(roots) != 1:
         return _verdict("C1", False, f"stack {ids} has {len(roots)} unrequired providers {roots}; expected exactly one root")
-    _record(ctx, target.record)
+    _record(ctx, target)
     return _verdict("C1", True, f"stack {ids}, root {roots[0]}")
 
 
@@ -180,7 +182,7 @@ def _split_study_key(name: str) -> tuple[str, tuple[str, ...]]:
 def check_patch_preserves(target: ConformanceTarget) -> CheckVerdict:
     """C4: a one-key patch changes that key and leaves ``untouched`` as it was."""
     ctx = _context(target)
-    record = _record(ctx, target.record)
+    record = _record(ctx, target)
     staged = _stage(target, record, "C4")
     try:
         reader = ctx.stack.call("get_config_value_reader")
@@ -189,21 +191,21 @@ def check_patch_preserves(target: ConformanceTarget) -> CheckVerdict:
     except MemberAbsent as exc:
         return _verdict("C4", False, str(exc))
     untouched_doc, untouched_key = target.untouched
-    before = reader(staged / untouched_doc, untouched_key)
+    before = reader(staged, untouched_doc, untouched_key)
     if before is None:
         return _verdict("C4", False, f"target misconfigured: {untouched_doc}:{'.'.join(untouched_key)} is absent from the native case")
     patch_name, patch_value = target.patch
     patch_doc, patch_key = _split_study_key(patch_name)
     value_kind, _validated = validator(patch_doc, patch_key, patch_value)
-    if comparator(value_kind, patch_value, reader(staged / patch_doc, patch_key)):
+    if comparator(value_kind, patch_value, reader(staged, patch_doc, patch_key)):
         return _verdict("C4", False, f"target misconfigured: the native case already holds {patch_name} = {patch_value!r}")
     commit_record_case(
         record, cases_root=target.cases_root, staged_case_root=staged,
         study_by_source={"base": {patch_name: patch_value}}, driver_context=ctx,
         inputs=target.inputs,
     )
-    after_patched = reader(staged / patch_doc, patch_key)
-    after_untouched = reader(staged / untouched_doc, untouched_key)
+    after_patched = reader(staged, patch_doc, patch_key)
+    after_untouched = reader(staged, untouched_doc, untouched_key)
     problems = []
     if not comparator(value_kind, patch_value, after_patched):
         problems.append(f"{patch_name} reads {after_patched!r} after patching it to {patch_value!r}")
@@ -313,7 +315,7 @@ def check_sweep(target: ConformanceTarget) -> CheckVerdict:
     """C7: a two-point sweep stages, runs and reconciles both cases, and
     leaves the native case byte-identical."""
     ctx = _context(target)
-    record = _record(ctx, target.record)
+    record = _record(ctx, target)
     native = target.cases_root / record.native_case_relpath
     before = _tree_digest(native)
     work = target.scratch_root / "conformance" / "C7"
@@ -426,7 +428,7 @@ def check_discoverable(target: ConformanceTarget) -> CheckVerdict:
 
     The target's patch key is looked up through ``record_surface``'s key
     grammar (``[Int]``, ``<name>`` segments, open documents), so a catalogue
-    may list a named segment (cardiacFOAM's
+    may list a named segment (a plugin's
     ``regions.<region_name>.baseline``) or a document whose keys have no
     catalogue. Each listed axis's kind must match its contract's, and every
     bare study name the target itself uses (``base_study`` and
@@ -434,7 +436,7 @@ def check_discoverable(target: ConformanceTarget) -> CheckVerdict:
     must be listed: an agent reading ``describe`` must find the axes a real
     study of this record needs."""
     ctx = _context(target)
-    record = _record(ctx, target.record)
+    record = _record(ctx, target)
     payload = describe_entry(target.record, overrides={"cases_root": str(target.cases_root)}, driver_context=ctx)
     surface = payload.get("record_surface")
     if surface is None:
@@ -461,8 +463,10 @@ def check_discoverable(target: ConformanceTarget) -> CheckVerdict:
         problems.append(f"{len(incomplete)} catalogue entr(ies) lack one of {list(_REQUIRED_KEY_FIELDS)}, e.g. {incomplete[0]}")
     document, key_path = _split_study_key(target.patch[0])
     key = ".".join(key_path)
-    if not any(lists_key(e, document, key) for e in surface["keys"]):
-        problems.append(f"the target's own patch key {document}:{key} is not in the catalogue")
+    partition = record_key_partition(target.cases_root / record.native_case_relpath, driver_context=ctx)
+    discoverable = (*partition.active, *(k for group in partition.reachable for k in group.keys))
+    if not any(lists_key(e, document, key) for e in discoverable):
+        problems.append(f"the target's own patch key {document}:{key} is ruled out or not in the catalogue")
     if not surface["guidance"]:
         problems.append("no agent guidance")
     if "inputs" not in surface:
@@ -497,7 +501,7 @@ def check_restage_is_clean(target: ConformanceTarget) -> CheckVerdict:
     case holds), but content is not audited here.
     """
     ctx = _context(target)
-    record = _record(ctx, target.record)
+    record = _record(ctx, target)
     report = _plan(target, ctx)
     if report.status != "ok":
         return _verdict("C11", False, f"cannot check: plan failed: {report.error_messages()}")
@@ -562,7 +566,7 @@ def check_readable_quantities(target: ConformanceTarget) -> CheckVerdict:
     never calls ``read``, so a reader whose ``read`` always raises still
     passes C12."""
     ctx = _context(target)
-    record = _record(ctx, target.record)
+    record = _record(ctx, target)
     formats = sorted({step.produced_format(path) for step in record.workflow_steps for path in step.produces}
                      - {PLAIN_FILE_FORMAT})
     if not formats:
@@ -657,7 +661,7 @@ def check_parallel_agrees(target: ConformanceTarget) -> CheckVerdict:
     not applicable; one whose record is not serial-only fails when it lacks
     ``parallel_tolerance`` or ``rank_evidence``."""
     ctx = _context(target)
-    record = _record(ctx, target.record)
+    record = _record(ctx, target)
     declared = target.quantity
     if declared is None:
         return _not_applicable("C13", "the target declares no quantity, so there is nothing to compare")
@@ -711,7 +715,7 @@ def check_quantity_across_sweep(target: ConformanceTarget) -> CheckVerdict:
 
     A target that declares no quantity is not applicable."""
     ctx = _context(target)
-    _record(ctx, target.record)
+    _record(ctx, target)
     declared = target.quantity
     if declared is None:
         return _not_applicable("C14", "the target declares no quantity, so there is nothing to compare")

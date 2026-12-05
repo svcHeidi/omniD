@@ -36,9 +36,10 @@ def test_describe_with_no_entry_lists_the_records_the_scripts_and_the_installed_
     assert code == 0
     (record,) = payload["records"]
     assert record["name"] == "toyTutorial" and record["native_case_relpath"] == "toyTutorial"
-    assert set(record) == {"name", "native_case_relpath", "axes", "inputs", "serial_only"}
+    assert set(record) == {"name", "native_case_relpath", "case_signature", "axes", "inputs", "serial_only"}
+    assert record["case_signature"] is None
     assert payload["scripts"] == []
-    assert payload["utility_manifests"] == {}
+    assert payload["capability_manifest"]["utilities"] == {}
     assert payload["installed_plugins"] == sorted(discover_plugins())
     assert payload["plugin"]
 
@@ -129,8 +130,7 @@ NAMED = "plugins.toy:NamedCatalogPlugin"
 
 
 def test_describe_lists_a_catalogs_named_items_by_name_only(tmp_path, capsys):
-    write_toy_native_case(tmp_path)
-    code, payload = _run(capsys, "describe", "--plugin", NAMED, "--entry", "toyTutorial", "--cases-root", str(tmp_path))
+    code, payload = _run(capsys, "describe", "--plugin", NAMED)
     assert code == 0
     assert payload["plugin_catalogs"] == {"models": {
         "schema_version": "1.0", "models": ["alpha", "beta"], "rules": [{"valid": True}],

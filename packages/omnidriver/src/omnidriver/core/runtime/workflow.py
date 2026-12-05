@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import shlex
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import PurePath
 from typing import Any, Iterable, Mapping
 
@@ -10,6 +10,7 @@ from . import mpi
 from .models import DataArtifact
 from omnidriver.core.plugin_profile import entrypoint_relpaths
 from omnidriver.core.scripts import find_script
+from omnidriver.core.utility_catalog import repository_utilities
 
 
 STEP_STATUS_VALUES = ("pending", "running", "completed", "failed", "skipped")
@@ -138,7 +139,6 @@ def normalize_workflow_dag(
     raw_dag: dict[str, Any] | None,
     *,
     expected_artifacts: Iterable[DataArtifact] = (),
-    utility_produces: dict[str, tuple[str, ...]] | None = None,
     driver_context: Any,
 ) -> tuple[dict[str, Any] | None, tuple[WorkflowDiagnostic, ...]]:
     """Return an executable-shaped workflow DAG without executing it.
@@ -179,8 +179,8 @@ def normalize_workflow_dag(
     diagnostics: list[WorkflowDiagnostic] = []
     steps: list[WorkflowStep] = []
     seen_ids: set[str] = set()
-    utility_produces = utility_produces or {}
     claimed_artifacts: set[str] = set()
+    expected_artifacts = tuple(expected_artifacts)
     artifact_ids = tuple(artifact.artifact_id for artifact in expected_artifacts)
 
     for index, raw_step in enumerate(raw_steps):
@@ -228,11 +228,6 @@ def normalize_workflow_dag(
         if consumes_error is not None:
             diagnostics.append(consumes_error)
 
-        # Union with the utility manifest's own produces, never replace: a
-        # step's own ``produces`` dropping the manifest's ids would leave
-        # them unclaimed, and the unclaimed branch below would then credit
-        # them to the last solver step -- which fails for a file it never writes.
-        produces = tuple(dict.fromkeys((*produces, *utility_produces.get(command, ()))))
         if produces:
             claimed_artifacts.update(produces)
 
@@ -384,6 +379,7 @@ def normalize_workflow_dag(
     for step in steps:
         visit(step.id)
 
+    steps = _credit_utility_outputs(steps, expected_artifacts, claimed_artifacts, driver_context)
     unclaimed_artifacts = tuple(artifact_id for artifact_id in artifact_ids if artifact_id not in claimed_artifacts)
     if unclaimed_artifacts:
         # Only run-style steps may be credited with producing artifacts: the
@@ -430,6 +426,28 @@ def normalize_workflow_dag(
     }, tuple(diagnostics)
 
 
+def _credit_utility_outputs(
+    steps: list[WorkflowStep], artifacts: tuple[DataArtifact, ...], claimed: set[str], driver_context: Any,
+) -> list[WorkflowStep]:
+    """Each step running a repository utility takes the unclaimed outputs predicted for it (``produced_by`` names the
+    utility), so they are not credited to the last solver step, which never writes them. A solver the repository
+    builds keeps the solver steps' rule."""
+    utilities = set(repository_utilities(driver_context))
+    if utilities:
+        utilities -= driver_context.stack.call("get_solver_commands")
+    outputs: dict[str, list[str]] = {}
+    for artifact in artifacts:
+        if artifact.produced_by in utilities and artifact.artifact_id not in claimed:
+            outputs.setdefault(artifact.produced_by, []).append(artifact.artifact_id)
+    for command in {step.command for step in steps} & set(outputs):
+        claimed.update(outputs[command])
+    return [
+        replace(step, produces=tuple(dict.fromkeys((*step.produces, *outputs[step.command]))))
+        if step.command in outputs else step
+        for step in steps
+    ]
+
+
 def workflow_output_artifacts(
     artifacts: Iterable[DataArtifact],
 ) -> tuple[DataArtifact, ...]:
@@ -466,10 +484,26 @@ def _is_declared(command: str, driver_context: Any, env: Mapping[str, str] | Non
         | stack.call("get_auxiliary_commands")
     ):
         return True
-    manifest = stack.call("get_utility_manifests").get(command)
-    if manifest is not None:
-        return bool(manifest.produces)
+    if command in repository_utilities(driver_context):
+        return True
     return env is not None and bool(stack.call("is_installed_environment_command", command, env=env))
+
+
+def _malformed_utility_refusal(command: str, driver_context: Any, *, step_id: str, where: str) -> WorkflowDiagnostic | None:
+    """Refuses ``command`` when it is a utility of the supplied repository whose manifest could not be read: the
+    program is listed but described from its source alone, and no step may run it."""
+    utility = repository_utilities(driver_context).get(command)
+    if utility is None or not utility.manifest_problem:
+        return None
+    return WorkflowDiagnostic(
+        level="error",
+        code="utility_manifest_malformed",
+        message=(
+            f"step {step_id or '<unknown>'!r} runs the repository utility {command!r}, whose manifest is malformed: "
+            f"{utility.manifest_problem}"
+        ),
+        field=where,
+    )
 
 
 def validate_workflow_commands(
@@ -492,10 +526,6 @@ def validate_workflow_commands(
     drift. Runs on the *normalized* DAG (bare executable, args split out).
     """
     case_scripts = case_script_commands(driver_context)
-    if driver_context is not None:
-        utilities = driver_context.stack.call("get_utility_manifests")
-    else:
-        utilities = {}
 
     diagnostics: list[WorkflowDiagnostic] = []
     for step in (workflow_dag or {}).get("steps", ()):
@@ -538,10 +568,14 @@ def validate_workflow_commands(
             ))
             continue
         if _is_authorized(command, driver_context, env):
-            if command in mpi.LAUNCHERS:
-                payload = mpi.program(step.get("args", ()) or ())
-                if payload is not None and not _is_authorized(payload, driver_context, env):
-                    diagnostics.append(WorkflowDiagnostic(
+            refusal = _malformed_utility_refusal(command, driver_context, step_id=step_id, where=step_id)
+            payload = mpi.program(step.get("args", ()) or ()) if command in mpi.LAUNCHERS else None
+            if refusal is None and payload is not None:
+                payload_at = f"{step_id}.args" if step_id else "args"
+                if _is_authorized(payload, driver_context, env):
+                    refusal = _malformed_utility_refusal(payload, driver_context, step_id=step_id, where=payload_at)
+                else:
+                    refusal = WorkflowDiagnostic(
                         level="error",
                         code="unauthorized_mpi_payload",
                         message=(
@@ -549,29 +583,21 @@ def validate_workflow_commands(
                             "an MPI launcher, and that program is not in this "
                             "plugin's authorized command set"
                         ),
-                        field=f"{step_id}.args" if step_id else "args",
-                    ))
-            continue
-        manifest = utilities.get(command)
-        if manifest is not None:
-            # Present but declares no ``produces``: _is_authorized already
-            # decided this command is not authorized on that basis.
-            diagnostics.append(WorkflowDiagnostic(
-                level="error",
-                code="utility_without_produces",
-                message=f"Utility {command!r} has no authoritative produces entries.",
-                field=step_id,
-            ))
+                        field=payload_at,
+                    )
+            if refusal is not None:
+                diagnostics.append(refusal)
             continue
         diagnostics.append(WorkflowDiagnostic(
             level="error",
             code="unknown_workflow_command",
             message=(
                 f"Workflow command {command!r} is not a declared core, environment, "
-                "plugin, case-script, repository-script, or utility command."
+                "plugin, case-script, repository-script, or repository-utility command, "
+                "nor an installed application."
                 + (
                     "" if getattr(driver_context, "repository", None) is not None else
-                    " No repository was supplied, so no repository script is declared; "
+                    " No repository was supplied, so no repository script or utility is declared; "
                     "if it is one, pass --repo <repository>."
                 )
             ),

@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from .plugin_interface import DriverContext
 
 from .capability_manifest import capability_manifest
+from .case_signature import resolve_record_case
 from .plugin_discovery import discover_plugins
 from .scripts import list_scripts
 from .tutorial_records import TutorialRecord, TutorialRecordError, lookup_record
@@ -39,8 +40,8 @@ def _plugin_catalogs(driver_context: "DriverContext") -> dict[str, Any]:
     """The stack's named catalogs, each table of named items listed by name:
     ``omnidriver catalog --named <catalog> [--item <name>]`` gives the detail.
 
-    The catalog names and their contents are plugin vocabulary (e.g. the
-    cardiac plugin's ionic_model_catalog/active_tension_catalog); core only
+    The catalog names and their contents are plugin vocabulary (e.g. a
+    plugin's model catalogues); core only
     namespaces the whole mapping under this key and serializes it."""
     return {
         name: {
@@ -71,9 +72,10 @@ def named_catalog(driver_context: "DriverContext", name: str, item: str | None =
 def describe_stack(driver_context: "DriverContext") -> dict[str, Any]:
     """What the selected stack offers, for a caller that has not chosen a record:
     its records (with their axes, inputs and whether a run may be parallel), the
-    repository's scripts, each utility a step may run with its manifest (as
-    ``describe --entry`` lists them), and the plugin ids installed here (what
-    ``--plugin`` takes)."""
+    repository's scripts, the plugin catalogs, the capability manifest (what a
+    step may run, with each utility's manifest, and the plugin identity), and the
+    plugin ids installed here (what ``--plugin`` takes). ``describe --entry``
+    prints none of it again."""
     records = driver_context.stack.call("get_tutorial_records")
     return {
         "plugin": [provider["id"] for provider in driver_context.identity.to_json()["providers"]],
@@ -81,6 +83,7 @@ def describe_stack(driver_context: "DriverContext") -> dict[str, Any]:
             {
                 "name": name,
                 "native_case_relpath": record.native_case_relpath,
+                "case_signature": None if record.signature is None else record.signature.to_json(),
                 "axes": sorted(record.axis_names()),
                 "inputs": sorted(input_.name for input_ in record.inputs),
                 "serial_only": record.serial_only,
@@ -88,7 +91,11 @@ def describe_stack(driver_context: "DriverContext") -> dict[str, Any]:
             for name, record in sorted(records.items())
         ],
         "scripts": list_scripts(driver_context),
-        "utility_manifests": _serialize(capability_manifest(driver_context)["utility_manifests"]),
+        "plugin_catalogs": _plugin_catalogs(driver_context),
+        "capability_manifest": _serialize({
+            **capability_manifest(driver_context),
+            "plugin_identity": driver_context.identity.to_json(),
+        }),
         "installed_plugins": sorted(discover_plugins()),
     }
 
@@ -114,13 +121,15 @@ def describe_entry(
 
     ``record_surface`` is what an agent may address and should read first, in
     one shape for every solver: the record's axes with their value kinds, the
-    stack's key catalogue for the native case, the stack's agent guidance, and
+    stack's key catalogue for the native case in three tiers (``keys``, the
+    active keys in light form with the case's ``value``; ``reachable``, one
+    line per group a study could switch on, with the ``catalog`` call that
+    lists it; ``ruled_out``, a count and why), the stack's agent guidance, and
     the case's own ``case.documentation`` files. ``record_preview`` is each
     patch's document, key, value, status and validated flag, plus the command
-    arguments per workflow step. ``scripts`` lists the helper scripts of the
-    stack's repository (``DriverContext.repository``) with their usage lines,
-    beside ``records``: a record step may run one, and an agent may run one
-    by hand.
+    arguments per workflow step.
+    The stack-level content (records, scripts, catalogs, capability manifest)
+    is :func:`describe_stack`'s, printed once.
     """
     from .runtime.record_execution import preview_record_case
     from .runtime.record_surface import record_surface
@@ -138,6 +147,7 @@ def describe_entry(
             "(there is no ambient cases root to discover)"
         )
     cases_root = Path(cases_root_value)
+    record, case_resolution = resolve_record_case(record, cases_root, driver_context=driver_context)
     preview = preview_record_case(
         record,
         cases_root=cases_root,
@@ -151,14 +161,9 @@ def describe_entry(
         supplied=inputs, benchmarks=benchmarks,
     )
     return {
-        "entry": {"entry_name": record.name, "entry_path": record.native_case_relpath},
-        "records": sorted(driver_context.stack.call("get_tutorial_records")),
-        "scripts": list_scripts(driver_context),
-        "plugin_catalogs": _plugin_catalogs(driver_context),
+        "entry": {
+            "entry_name": record.name, "entry_path": record.native_case_relpath, "case_resolution": case_resolution,
+        },
         "record_preview": preview,
         "record_surface": surface,
-        "capability_manifest": _serialize({
-            **capability_manifest(driver_context),
-            "plugin_identity": driver_context.identity.to_json(),
-        }),
     }

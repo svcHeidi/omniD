@@ -1,8 +1,8 @@
 # cardiacFOAM's conduction graph: the 1D network, its coupling to the 3D myocardium, and their units
 
 **Method:** [`method.md`](method.md). **Tree:** a `git archive` of
-`origin/omnid/tutorials-are-pointers` (`e3e3fc8a`, which contains native main
-`0b1bf13c`). **Date:** 2026-10-05. **Question (owner):** what the graph file's
+`origin/omnid/tutorials-are-pointers` (of 2026-10-04, which contains native main
+at PR #51). **Date:** 2026-10-05. **Question (owner):** what the graph file's
 keys mean, why each exists, and their units, derived from the C++.
 
 The native code declares no units for the 1D network: `chi`, `cm`,
@@ -29,10 +29,10 @@ the 3D myocardium does declare with OpenFOAM dimension sets.
 | `points`, `pvjLocations` | `readGraphFile` | m | `pvjMapper` compares `pvjLocations` with `mesh.C()`; native graphs are in metres (idealizedHeart edges of 0.29 mm) |
 | `pvjRadius` | `pvjCoupler` | m | `pvjMapper` compares it with `cbrt(cell volume)` |
 | junction current `I_pvj` (`terminalCurrent`) | `reactionDiffusionPvjCoupler::couplingCurrentAtPvjs` | A on the tissue side | `pvjMapper::volumetricSource` divides it by the kernel-weighted sphere volume and adds it to `externalStimulusCurrent`, dimensioned `dimCurrent/dimVolume` |
-| `rPvj`, `pvjResistances` | the couplers; `conductionGraph` | Ω | the tissue side divides a voltage difference by `R` to get `I` in A, spread over the kernel-weighted junction volume; and the implicit scheme's coefficient `1/(R*V_sphere)` lands in `implicitSourceCoeff`, dimensioned `dimCurrent/(dimVolume*dimVoltage)`, so `R` is V/A. The network side applies `I` without a node volume at native main `0b1bf13c`, and divides it by the node volume `pi rho^2 L` from PR #53's branch (below) |
+| `rPvj`, `pvjResistances` | the couplers; `conductionGraph` | Ω | the tissue side divides a voltage difference by `R` to get `I` in A, spread over the kernel-weighted junction volume; and the implicit scheme's coefficient `1/(R*V_sphere)` lands in `implicitSourceCoeff`, dimensioned `dimCurrent/(dimVolume*dimVoltage)`, so `R` is V/A. The network side applies `I` without a node volume at native main (PR #51), and divides it by the node volume `pi rho^2 L` from PR #53's branch (below) |
 | junction source `IcouplingSource` | output only | A/m³ | the column is `pvj<i>_IcouplingSource_Am3` |
-| `I_pvj` on the network side, native main `0b1bf13c` | `assembleAppliedCurrent` | used as A/m³ | `appliedCurrent[pvjNode] -= terminalCurrent[i]`, then divided by `chi*Cm` only, with no cross-section or control length ([`cardiacfoam-pvj-coupling.md`](cardiacfoam-pvj-coupling.md)) |
-| `I_pvj` on the network side, PR #53's branch (`a6f0361d`) | `conductionSystemDomain::setTerminalConductances`, `monodomain1DSolver` | A, over m³ | in `couplingMode bidirectional` the junction current `G (Vn' - <V>)` in A is divided by the terminal node's volume `pi rho^2 L_k` (A/m³) before the cable's `chi*Cm`, with `Vn'` on the Hines diagonal and `<V>` the tissue Vm from before the tissue solve; `rho` is `purkinjeFibreRadius` (m) and `L_k` half of each incident edge. The tissue receives the same current |
+| `I_pvj` on the network side, native main (PR #51) | `assembleAppliedCurrent` | used as A/m³ | `appliedCurrent[pvjNode] -= terminalCurrent[i]`, then divided by `chi*Cm` only, with no cross-section or control length ([`cardiacfoam-pvj-coupling.md`](cardiacfoam-pvj-coupling.md)) |
+| `I_pvj` on the network side, PR #53's branch | `conductionSystemDomain::setTerminalConductances`, `monodomain1DSolver` | A, over m³ | in `couplingMode bidirectional` the junction current `G (Vn' - <V>)` in A is divided by the terminal node's volume `pi rho^2 L_k` (A/m³) before the cable's `chi*Cm`, with `Vn'` on the Hines diagonal and `<V>` the tissue Vm from before the tissue solve; `rho` is `purkinjeFibreRadius` (m) and `L_k` half of each incident edge. The tissue receives the same current |
 
 **The edge conductivity.** `monodomain1DSolver::advance` states its own
 discretisation:
@@ -142,7 +142,7 @@ A coupling is `domainCouplings.<name>` with `electroDomainCoupler` and
   `bidirectional` mode the tissue receives exactly the current the network
   solved, whatever the scheme, and the network loses it from the node volume
   `pi rho^2 L`, `rho` being `purkinjeFibreRadius`, which that mode requires.
-  Native main `0b1bf13c` applied the current to the network without a volume,
+  Native main (PR #51) applied the current to the network without a volume,
   and its implicit scheme was explicit for the explicit tissue; the
   measurements before and after PR #53's fixes are in
   [`cardiacfoam-pvj-coupling.md`](cardiacfoam-pvj-coupling.md).
@@ -236,11 +236,11 @@ below.
 - **`rPvj` and `pvjResistances` are Ω.** The tissue side divides a voltage
   difference by `R` to get the junction current in A, distributed over the
   kernel-weighted junction volume. The network side of
-  `reactionDiffusionPvjCoupler` in native main `0b1bf13c` applied the same
+  `reactionDiffusionPvjCoupler` in native main (PR #51) applied the same
   number to the node's applied-current buffer without a node volume
   (`appliedCurrent[terminalNodes_[i]] -= terminalCurrent_[i];`, then
   `dt*appliedCurrentBuffer_[i]/chiCm`); on cardiacFOAM PR #53's branch
-  (`a6f0361d`) a bidirectional coupling divides it by the node volume
+  a bidirectional coupling divides it by the node volume
   `pi rho^2 L`. The native
   `electroModels/ARCHITECTURE.md` labels the current `[A/m²]`, which neither
   side uses. [`cardiacfoam-pvj-coupling.md`](cardiacfoam-pvj-coupling.md) holds

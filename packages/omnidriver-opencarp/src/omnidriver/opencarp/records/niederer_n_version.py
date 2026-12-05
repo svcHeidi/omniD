@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisResult, DefaultArgument, ProducedPath, TutorialRecord, WorkflowStep,
+    AxisContract, AxisResult, CaseSignature, DefaultArgument, ProducedPath, TutorialRecord, WorkflowStep,
 )
 
 from ..lat_reader import LAT_FORMAT
@@ -43,11 +43,19 @@ IMBRICATION_AXIS = AxisContract(
     ),
 )
 
+# The model the case selects: monodomain and the ionic model of the benchmark. Resolution, time step and the
+# parameter values around them are no part of what the case is.
+SIGNATURE = CaseSignature(selections={
+    "nversion.par:bidomain": 0,
+    "nversion.par:imp_region[0].im": "tenTusscherPanfilov",
+})
+
 # tend, dt and mass_lumping are ordinary nversion.par keys, so a study names
 # them directly as nversion.par:<key> rather than through an axis.
 RECORD = TutorialRecord(
     name="niedererNVersion",
     native_case_relpath="02_EP_tissue/03E_study_resolution",
+    signature=SIGNATURE,
     axes=(DX_AXIS, IMBRICATION_AXIS),
     workflow_steps=(
         WorkflowStep(

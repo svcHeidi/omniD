@@ -83,10 +83,10 @@ jobs:
       - name: Run tests
         run: python -m pytest packages/omnidriver-cardiacfoam/tests -m "not slow" -q
 
-  # omnidriver-cardiacsubstrate depends on omnidriver-openfoam: its records, case
+  # omnidriver-cond2cardiac depends on omnidriver-openfoam: its records, case
   # rules and key validation are built on the OpenFOAM layer.
-  test-cardiacsubstrate:
-    name: test-cardiacsubstrate (py${{ matrix.python-version }})
+  test-cond2cardiac:
+    name: test-cond2cardiac (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -102,17 +102,17 @@ jobs:
           cache-dependency-path: |
             packages/omnidriver/pyproject.toml
             packages/omnidriver-openfoam/pyproject.toml
-            packages/omnidriver-cardiacsubstrate/pyproject.toml
+            packages/omnidriver-cond2cardiac/pyproject.toml
 
-      - name: Install omnidriver + omnidriver-openfoam + omnidriver-cardiacsubstrate
+      - name: Install omnidriver + omnidriver-openfoam + omnidriver-cond2cardiac
         run: |
           pip install -e packages/omnidriver \
                       -e packages/omnidriver-openfoam \
-                      -e packages/omnidriver-cardiacsubstrate \
+                      -e packages/omnidriver-cond2cardiac \
                       pytest
 
       - name: Run tests
-        run: python -m pytest packages/omnidriver-cardiacsubstrate/tests -q
+        run: python -m pytest packages/omnidriver-cond2cardiac/tests -q
 
   # openCARP drives a different binary entirely and needs no OpenFOAM, so this
   # job installs core and the opencarp adapter only -- which also proves the
@@ -176,6 +176,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The problems' mathematics is read from cardiac-mms, at the tag the tests are written against; numpy is
+      # what its reference modules import.
+      - uses: actions/checkout@v4
+        with:
+          repository: svcHeidi/cardiac-mms
+          ref: v1
+          path: cardiac-mms
+
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -187,10 +195,12 @@ jobs:
       - name: Install omnidriver + omnidriver-verifier
         run: |
           pip install -e packages/omnidriver \
-                      -e "packages/omnidriver-verifier[symbolic]" \
-                      pytest
+                      -e packages/omnidriver-verifier \
+                      pytest numpy
 
       - name: Run tests
+        env:
+          CARDIAC_MMS_ROOT: ${{ github.workspace }}/cardiac-mms
         run: python -m pytest packages/omnidriver-verifier/tests -q
 
   # TorchCor runs in its own venv and is never installed here: the plugin's
@@ -237,7 +247,7 @@ jobs:
             packages/omnidriver/pyproject.toml
             packages/omnidriver-openfoam/pyproject.toml
             packages/omnidriver-cardiacfoam/pyproject.toml
-            packages/omnidriver-cardiacsubstrate/pyproject.toml
+            packages/omnidriver-cond2cardiac/pyproject.toml
             packages/omnidriver-opencarp/pyproject.toml
             packages/omnidriver-torchcor/pyproject.toml
 
@@ -246,7 +256,7 @@ jobs:
           pip install -e packages/omnidriver \
                       -e packages/omnidriver-openfoam \
                       -e packages/omnidriver-cardiacfoam \
-                      -e packages/omnidriver-cardiacsubstrate \
+                      -e packages/omnidriver-cond2cardiac \
                       -e packages/omnidriver-opencarp \
                       -e packages/omnidriver-torchcor \
                       pytest

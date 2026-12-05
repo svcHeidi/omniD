@@ -1,5 +1,5 @@
 """``manufacturedMonodomainPseudoECG``, the monodomain manufactured-solution record with pseudo-ECG output.
-Native case: ``manufacturedSolutions/monodomain/cube``; hex and tet routes.
+Hex and tet routes.
 """
 
 from __future__ import annotations
@@ -7,18 +7,22 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omnidriver.core.tutorial_records import AxisContract, AxisPatch, AxisResult, TutorialRecord, TutorialRecordError
+from omnidriver.core.tutorial_records import (
+    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
+)
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
+from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, number_cells_axis, tet_number_cells_axis,
 )
 from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
 
-#: The `monodomainSolverCoeffs` scope, and the pseudo-ECG verifier's nested
-#: echo of the tissue dimension, which the `dimension` axis keeps in step.
+#: The `monodomainSolverCoeffs` scope, and the pseudo-ECG verifier's echo of the
+#: tissue dimension (`ecgDomains` is a top-level block of `electroProperties`),
+#: which the `dimension` axis keeps in step.
 _MONODOMAIN_SOLVER_COEFFS = ("monodomainSolverCoeffs",)
-_ECG_VERIFICATION_MODEL = ("ecgDomains", "ECG", "verificationModel")
+_ECG_DOMAINS = ("ecgDomains",)
+_ECG_VERIFICATION_MODEL = _ECG_DOMAINS + ("ECG", "verificationModel")
 
 _TET_TEMPLATE = "box.geo.template"
 _TET_MESH = "box.msh"
@@ -61,8 +65,7 @@ def field_axis(name: str) -> AxisContract:
                 value=verifier, value_kind="enum",
             ),
             AxisPatch(
-                document=ELECTRO_PROPERTIES,
-                key_path=_MONODOMAIN_SOLVER_COEFFS + _ECG_VERIFICATION_MODEL + ("anisotropic",),
+                document=ELECTRO_PROPERTIES, key_path=_ECG_VERIFICATION_MODEL + ("anisotropic",),
                 value=anisotropic, value_kind="boolean",
             ),
         ))
@@ -83,7 +86,7 @@ AXES = (
         "dimension", mesh_step_id="mesh",
         solver_coefficients=(ELECTRO_PROPERTIES, _MONODOMAIN_SOLVER_COEFFS),
         ecg_verification_scope=_ECG_VERIFICATION_MODEL,
-        ecg_domains=(ELECTRO_PROPERTIES, _MONODOMAIN_SOLVER_COEFFS + ("ecgDomains",)),
+        ecg_domains=(ELECTRO_PROPERTIES, _ECG_DOMAINS),
     ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
@@ -95,9 +98,24 @@ AXES = (
 #: from the resolved case rather than the step.
 _SOLVE_OUTPUTS = (WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat")
 
+
+#: The tissue verifier is either field's, since the ``field`` axis switches it; the dimension is no part of the
+#: signature, since the ``dimension`` axis switches it.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "monodomainSolver",
+        electro_slot("monodomainSolverCoeffs.ionicModel"): "monodomainFDAManufactured",
+        electro_slot("monodomainSolverCoeffs.verificationModel.type"): tuple(verifier for _, verifier, _ in _FIELDS.values()),
+        electro_slot("ecgDomains.ECG.ecgSolver"): "pseudoECG",
+        electro_slot("ecgDomains.ECG.verificationModel.type"): "manufacturedPseudoECGVerifier",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="manufacturedMonodomainPseudoECG",
     native_case_relpath="manufacturedSolutions/monodomain/cube",
+    signature=SIGNATURE,
     axes=AXES,
     derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN),),
     workflow_steps=(

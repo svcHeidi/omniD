@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from omnidriver.core.plugin_interface import driver_context
-from omnidriver.core.introspection import describe_entry
+from omnidriver.core.introspection import describe_entry, describe_stack
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import case_folder_record
 from plugins.toy import E2EFolderPlugin
@@ -57,9 +57,15 @@ def test_generic_plan_contains_no_cardiac_semantics(tmp_path, monkeypatch) -> No
 def test_generic_plan_still_produces_a_usable_contract(tmp_path, monkeypatch) -> None:
     """Emptiness is not the goal -- the plan must still be runnable."""
     payload = _generic_plan(tmp_path)
-    assert payload["workflow_dag"]["steps"], "generic plan must have runnable steps"
-    assert payload["capability_manifest"]["allowed_commands"]["utilities"] == {}
-    assert "cardiacFoam" not in payload["capability_manifest"]["allowed_commands"]["plugin"]
+    document = payload["run_document"]
+    assert document["workflowDag"]["steps"], "generic plan must have runnable steps"
+    assert "capability_manifest" not in payload
+
+
+def test_generic_describe_stack_names_no_cardiac_command(tmp_path) -> None:
+    manifest = describe_stack(driver_context(E2EFolderPlugin(), source="test"))["capability_manifest"]
+    assert manifest["allowed_commands"]["utilities"] == []
+    assert "cardiacFoam" not in manifest["allowed_commands"]["plugin"]
 
 
 def test_generic_describe_has_no_cardiac_semantics(tmp_path) -> None:
@@ -69,7 +75,7 @@ def test_generic_describe_has_no_cardiac_semantics(tmp_path) -> None:
     payload = describe_entry(record, overrides={"cases_root": str(cases_root)}, driver_context=context)
     blob = json.dumps({
         "record_surface": payload["record_surface"],
-        "plugin_catalogs": payload["plugin_catalogs"],
+        "plugin_catalogs": describe_stack(context)["plugin_catalogs"],
     })
     leaked = [token for token in _CARDIAC_TOKENS if token in blob]
     assert leaked == [], f"cardiac semantics leaked into a generic describe: {leaked}"

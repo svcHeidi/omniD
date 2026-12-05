@@ -70,8 +70,7 @@ MEMBERS: dict[str, tuple[str, Any]] = {
     "get_auxiliary_commands": ("set", None),
     "get_environment_commands": ("set", None),
     "is_installed_environment_command": ("single", None),
-    "get_utility_manifests": ("map", None),
-    "get_utility_manifest_scanner": ("single", None),
+    "get_utilities": ("map", None),
     "get_solve_step_commands": ("set", None),
     # planning and validation
     "validate_run_semantics": ("sequence", None),
@@ -97,7 +96,7 @@ MEMBERS: dict[str, tuple[str, Any]] = {
     # records
     "get_tutorial_records": ("map", None),
     "get_record_key_catalog": ("sequence", None),
-    "select_applicable_record_keys": ("chain", None),
+    "partition_record_keys": ("chain", None),
     "get_agent_guidance": ("sequence", None),
     "get_record_key_validator": ("single", _RECORD),
     "get_case_value_comparator": ("single", _RECORD),
@@ -108,19 +107,6 @@ MEMBERS: dict[str, tuple[str, Any]] = {
     "get_supported_mutation_modes": ("single", _WRITE),
     "render_case_files": ("sequence", _WRITE),
     "get_rendered_formats": ("set", None),
-}
-
-def _authorized_utilities(stack: "ProviderStack") -> frozenset:
-    # A manifest with no produces authorises nothing: strict planning credits a
-    # step's artifacts from them (``utility_without_produces`` refuses one).
-    return frozenset(name for name, manifest in stack.call("get_utility_manifests").items() if manifest.produces)
-
-
-#: member -> what the stack adds to its providers' answer, derived from
-#: another member so no provider restates it: each utility a manifest
-#: authorises is an auxiliary command.
-_DERIVED = {
-    "get_auxiliary_commands": _authorized_utilities,
 }
 
 #: member -> (the member it is derived from, the stack's whole answer). No
@@ -359,11 +345,6 @@ class ProviderStack:
             return self._profile
         if member in _DERIVED_ANSWERS:
             return _DERIVED_ANSWERS[member][1](self)
-        if member in _DERIVED:
-            implementers = self.implementers(member)
-            answer = _COMPOSE[shape](implementers, member, args, kwargs) if implementers else _EMPTY[shape](args)
-            derived = _DERIVED[member](self)
-            return answer | derived if shape == "set" else (*answer, *derived)
         implementers = self.implementers(member)
         if implementers:
             answer = _COMPOSE[shape](implementers, member, args, kwargs)

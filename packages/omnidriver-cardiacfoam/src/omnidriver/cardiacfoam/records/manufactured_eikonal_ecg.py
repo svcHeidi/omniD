@@ -1,5 +1,5 @@
 """``manufacturedEikonalECG``, the eikonal activation-time and template ECG manufactured-solution record.
-Native case: ``manufacturedSolutions/eikonal/cube``; hex, tet and the tet route with the error field."""
+Hex, tet and the tet route with the error field."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, TutorialRecord, TutorialRecordError, WorkflowStep,
+    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
+from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, dimension_axis, number_cells_axis, tet_number_cells_axis,
 )
@@ -22,7 +22,8 @@ _TET_MESH = "box.msh"
 #: The N ``Allrun`` meshes at when given no ``-N``, hex and tet alike.
 _ALLRUN_N = 20
 
-_ECG = ("eikonalSolverCoeffs", "ecgDomains", "ECG")
+_ECG_DOMAINS = ("ecgDomains",)
+_ECG = _ECG_DOMAINS + ("ECG",)
 
 #: ``Allrun -template``: what each manufactured template writes beneath the ECG domain. singleEvent is the case's own
 #: sampling (-6 to 92 by 0.25), so it sets the template word alone.
@@ -102,9 +103,7 @@ def electrodes_axis(name: str) -> AxisContract:
 #: no `dimension` key (unlike bidomain's and bath's), so it sets the mesh step's
 #: `-dict` argument and, in 1D and 2D, removes the 3D-only ECG.
 AXES = (
-    dimension_axis(
-        "dimension", mesh_step_id="mesh", ecg_domains=(ELECTRO_PROPERTIES, ("eikonalSolverCoeffs", "ecgDomains")),
-    ),
+    dimension_axis("dimension", mesh_step_id="mesh", ecg_domains=(ELECTRO_PROPERTIES, _ECG_DOMAINS)),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
     template_axis("template"),
@@ -130,9 +129,21 @@ _WRITE_CELL_CENTRES_STEP = WorkflowStep(
     # path for a time-varying instance), and staging drops it regardless.
 )
 
+#: The ``dimension`` axis removes the ECG domain below 3D, so the signature reads the case as it stands.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "eikonalSolver",
+        electro_slot("eikonalSolverCoeffs.verificationModel.type"): "manufacturedEikonalVerifier",
+        electro_slot("ecgDomains.ECG.ecgSolver"): "eikonalECG",
+        electro_slot("ecgDomains.ECG.verificationModel.type"): "manufacturedEikonalECGVerifier",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="manufacturedEikonalECG",
     native_case_relpath="manufacturedSolutions/eikonal/cube",
+    signature=SIGNATURE,
     axes=AXES,
     workflow_steps=(
         _MESH_STEP, _SOLVE_STEP, *gmsh_route(_TET_TEMPLATE_RELPATH, _TET_MESH, "internal", allrun_n=_ALLRUN_N),

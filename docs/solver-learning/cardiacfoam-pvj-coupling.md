@@ -1,14 +1,14 @@
 # cardiacFOAM's Purkinje-myocardium (PVJ) coupling: what native main did, and what the fixes do
 
-**Method:** [`method.md`](method.md). **Before the fixes:** native main `0b1bf13c`.
-The binary those runs used was built from the owner's working tree at `31c5dbea`,
+**Method:** [`method.md`](method.md). **Before the fixes:** native main (PR #51).
+The binary those runs used was built from the owner's working tree of 2026-09-28 (PR #50),
 whose PVJ sources (`pvjMapper`, `pvjCoupler`, `reactionDiffusionPvjCoupler`,
 `eikonalMonodomainPvjCoupler`, `conductionSystemDomain`, `monodomain1DSolver`,
-`monodomainSolver`) are byte-identical to `0b1bf13c`. **Date:** 2026-10-05.
-**After the fixes:** cardiacFOAM PR #53's branch at `a6f0361d` (1D-3D PVJ coupling
-fixes on top of `18f25c9d`); the evidence is in "After the fixes" below. Every
+`monodomainSolver`) are byte-identical to those of PR #51. **Date:** 2026-10-05.
+**After the fixes:** cardiacFOAM PR #53's branch (1D-3D PVJ coupling
+fixes on top of the branch of 2026-10-05 that built the pristine comparison); the evidence is in "After the fixes" below. Every
 section before it, the tables and measurements included, describes native main
-`0b1bf13c`. The catalogue describes the intended semantics. Keys and units are in
+at PR #51. The catalogue describes the intended semantics. Keys and units are in
 [`cardiacfoam-conduction-graph.md`](cardiacfoam-conduction-graph.md).
 
 The probe case is `electrophysiologyProtocols/purkinjeRestitution2D`, `monodomain`
@@ -43,7 +43,7 @@ error is 7.0e-6 to 7.1e-6 unidirectional, bidirectional and bidirectional-implic
 
 ## Explicit and implicit
 
-At native main `0b1bf13c`, the tissue update per combination, with `n` the old and `n+1` the new level, `G = 1/R`,
+At native main (PR #51), the tissue update per combination, with `n` the old and `n+1` the new level, `G = 1/R`,
 `w` the kernel weight, `<V>` the weighted mean of the tissue Vm over the junction's
 cells, `K` the finite-volume Laplacian and `D_t` the `ddtSchemes` operator:
 
@@ -55,7 +55,7 @@ cells, `K` the finite-volume Laplacian and `D_t` the `ddtSchemes` operator:
 | implicit | implicit | `chi*Cm D_t V + w G V^{n+1}/V_s = K V^{n+1} - chi*Cm Iion + S + w G Vn^{n+1}/V_s`: the coefficient is on the diagonal |
 
 `solutionAlgorithm` is read as `explicit` or else implicit: `Explicit` or a typo ran
-the implicit path without a message (unchanged by the fixes). At `0b1bf13c`,
+the implicit path without a message (unchanged by the fixes). At PR #51,
 `eikonalMonodomainPvjCoupler` never read `pvjCouplingScheme`, and the two rows with
 the implicit scheme put the coefficient on the old level or the diagonal as the table
 says, for the implicit tissue only. The network advances first with the tissue at level `n`, the
@@ -156,7 +156,7 @@ cells have more than 600000 faces is reported as unreadable, not read for minute
   voltage template at `t + 1 s`, past its end, and deposits 1.2e-8 A at `rPvj` 1000
   before activation.
 
-## What the code at `0b1bf13c` supports soundly
+## What the code at PR #51 supports soundly
 
 - `unidirectional` coupling of `reactionDiffusionPvjCoupler` is a one-way, non-loading
   coupling: the network acts as an unloaded source of the voltage `Vn`, and `rPvj` is a
@@ -171,11 +171,11 @@ cells have more than 600000 faces is reported as unreadable, not read for minute
 
 ## After the fixes
 
-**Build and probes.** `a6f0361d` built into a scratch install, every library loaded
+**Build and probes.** PR #53's branch built into a scratch install, every library loaded
 from it and none from the owner's tree. Probe case as above unless stated; evidence
 from the fixes log. The unidirectional runs with the explicit scheme (R 115) and the
 eikonal coupler's explicit scheme are byte-identical (time directories and
-`purkinjeNetwork.dat`) to a pristine build of `18f25c9d`.
+`purkinjeNetwork.dat`) to a pristine build of the branch before the fixes.
 
 **What the C++ now does.**
 

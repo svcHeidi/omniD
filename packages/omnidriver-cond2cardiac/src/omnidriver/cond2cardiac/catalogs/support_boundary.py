@@ -1,0 +1,9 @@
+"""What the cond2cardiacFOAM adapter does not support yet."""
+
+SUPPORT_BOUNDARY = {
+    "pending": (
+        "CObiveco VTU-to-legacy-VTK conversion with vector-field compatibility",
+        "A workflow step for the refine1Dgraph to c2c1DgraphToFoam graph hand-off, with -maxEdgeLength scaled from "
+        "the mesh length unit",
+    ),
+}

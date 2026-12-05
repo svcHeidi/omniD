@@ -1,7 +1,6 @@
 {
  "opencarp": {
-  "hash": "6eaa147d18b69a6037d05a90b841e23301048a59",
-  "tag": "v18.1"
+  "version": "v18.1"
  },
  "parameters": [
   {

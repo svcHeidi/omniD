@@ -40,7 +40,7 @@ class TestDictEntryCatalog(unittest.TestCase):
             "$ELECTRO_MODEL_COEFFS.externalStimulus.stimulusIntensity",
             "$ELECTRO_MODEL_COEFFS.eikonalAdvectionDiffusionApproach",
             "$ELECTRO_MODEL_COEFFS.bathPotentialDomain.bathCellZones",
-            "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver",
+            "ecgDomains.<name>.ecgSolver",
             "$ELECTRO_MODEL_COEFFS.activeTensionModel",
             "$ELECTRO_MODEL_COEFFS.couplingSignal",
         }
@@ -68,11 +68,11 @@ class TestDictEntryCatalog(unittest.TestCase):
         )
 
         ecg_entries = {entry.driver_path: entry for entry in ELECTRO_PROPERTY_ENTRY_GROUPS["ecg"]}
-        torso = ecg_entries["$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.torsoSurface"]
+        torso = ecg_entries["ecgDomains.<name>.torsoSurface"]
         self.assertEqual((torso.value_kind, torso.required), ("string", False))
         self.assertTrue(
             ecg_entries[
-                "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.electrodePositions.<electrode>"
+                "ecgDomains.<name>.electrodePositions.<electrode>"
             ].dynamic_path
         )
 
@@ -98,6 +98,10 @@ class TestDictEntryCatalog(unittest.TestCase):
             set(signal.applicable_when["activeTensionModel"]),
             {"NashPanfilov", "NashPanfilovBatched", "LandNiedererBatched", "LandNiedererTWorldBatched"},
         )
+
+    def test_each_recommended_export_is_a_name_the_model_offers(self):
+        for name, model in ACTIVE_TENSION_MODEL_CATALOG.items():
+            self.assertLessEqual(set(model.recommended_exports), set(model.output_variables), name)
 
 
 class TestConductionSystemSchemaContract(unittest.TestCase):
@@ -181,7 +185,7 @@ class TestConductionSystemSchemaContract(unittest.TestCase):
             for entry in ELECTRO_PROPERTY_ENTRY_GROUPS["ecg"]
         }
         prefix = (
-            "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates."
+            "ecgDomains.<name>.personalizedTemplates."
         )
         expected = {
             "ionicModelConfig.ionicModel",
@@ -204,22 +208,13 @@ class TestConductionSystemSchemaContract(unittest.TestCase):
             ecg_entries[prefix + "ionicModelConfig.singleCellStimulus.stim_period_S1"].unit,
             "ms",
         )
-        fixture = Path(__file__).with_name("fixtures") / "eikonal_ecg_personalized_templates.foam"
-        assert_foam_entry(
-            fixture, "ionicModel", "TWorldcompactBatched",
-            scope=("eikonalSolverCoeffs", "ecgDomains", "ECG", "personalizedTemplates", "ionicModelConfig"),
-        )
-        assert_foam_entry(
-            fixture, "nBeats", "10",
-            scope=("eikonalSolverCoeffs", "ecgDomains", "ECG", "personalizedTemplates"),
-        )
 
     def test_nested_ecg_verification_model_is_a_supported_source_alias(self):
         entries = {
             entry.driver_path: entry
             for entry in ELECTRO_PROPERTY_ENTRY_GROUPS["ecg"]
         }
-        prefix = "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel."
+        prefix = "ecgDomains.<name>.verificationModel."
         for leaf in ("type", "enabled", "dimension", "referenceQuadratureOrder", "checkQuadratureOrders"):
             self.assertIn(prefix + leaf, entries)
         self.assertEqual(
@@ -336,11 +331,18 @@ class TestElectroPropertiesPresenceScans(unittest.TestCase):
         from omnidriver.cardiacfoam.detection import electro_properties_has_block
         path = self._write(
             "myocardiumSolver monodomainSolver;\n"
-            "conductionNetworkDomains { purk { } }\n"
+            "ecgDomains { myECG { } }\n"
         )
-        self.assertTrue(
-            electro_properties_has_block(path, "conductionNetworkDomains")
+        self.assertTrue(electro_properties_has_block(path, "ecgDomains"))
+
+    def test_a_tutorials_conduction_network_is_in_the_coeffs_block_not_at_the_top(self) -> None:
+        from omnidriver.cardiacfoam.detection import coeffs_has_block, electro_properties_has_block
+        tutorial = (
+            Path(__file__).parent / "fixtures" / "case_signature" / "coupled1D3DCube" / "electroProperties"
         )
+        self.assertTrue(coeffs_has_block(tutorial, "conductionNetworkDomains"))
+        self.assertFalse(electro_properties_has_block(tutorial, "conductionNetworkDomains"))
+        self.assertFalse(coeffs_has_block(tutorial, "ecgDomains"))
 
     def test_has_block_ignores_substring_matches(self) -> None:
         from omnidriver.cardiacfoam.detection import electro_properties_has_block

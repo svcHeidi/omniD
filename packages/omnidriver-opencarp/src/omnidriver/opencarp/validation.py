@@ -98,7 +98,7 @@ def _catalog_check(document: str, key: str, value: Any) -> tuple[str, bool]:
     spec = catalog.parameters.get(template_name(key))
     if spec is None:
         raise TutorialRecordError(
-            f"{document}:{key} is not an openCARP {catalog.identity['tag']} parameter", code="unknown_key",
+            f"{document}:{key} is not an openCARP {catalog.identity['version']} parameter", code="unknown_key",
         )
     if spec.value_kind is None:
         raise TutorialRecordError(

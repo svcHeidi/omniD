@@ -19,7 +19,7 @@ is tested against the code; verify any other module path before relying on it.
 | Check a flat `{slot_key: value}` context against the catalogue's rules, its menus and, given the plugin's `cxx_mapping`, the keys its C++ requires | `rule_diagnostics(entries, context, document=, mapping=)` | `omnidriver.openfoam.case_rules` |
 | Synthesize a fresh `electroProperties` / `physicsProperties` | `build_electro_properties(...)`, `build_physics_properties(...)` | `omnidriver.cardiacfoam.case_builder` |
 | Build a runnable case from the catalogue when there is no native case | `omnidriver build --plugin cardiacfoam --out <dir>` (see "Build a case from the catalogue") | `omnidriver.cardiacfoam.case_builder` |
-| Locate predicted outputs | `strict_plan(...)`'s `expected_artifacts` field (also in `omnidriver plan --strict` JSON) | `omnidriver.core.strict_planning` |
+| Locate predicted outputs | `strict_plan(...)`'s `expected_artifacts` attribute (`expectedArtifacts` in the `run_document` of `omnidriver plan --strict` JSON) | `omnidriver.core.strict_planning` |
 | Verify outputs vs predictions | `artifact_reconciliation` in `run`/`step` JSON output | `omnidriver.core.runtime.reconciler` |
 | Plan/run a study over a record or a case folder | `omnidriver sweep-plan/sweep-run --spec sweep.json --output-dir <dir>` | `omnidriver.core.runtime.sweep_runner` |
 | Plan every native study of a repository, as a check | `omnidriver check --repo <repo> --studies <dir> --scratch-dir <scratch>` | `omnidriver.core.runtime.sweep_runner.plan_studies` |
@@ -28,14 +28,20 @@ is tested against the code; verify any other module path before relying on it.
 ## Selecting the stack
 
 A solver repository names itself in an `omnidriver.toml` at its root, with
-exactly four keys, each a path relative to the repository and inside it:
+four required keys and one optional key, each path relative to the repository
+and inside it:
 
 ```toml
 plugin = "cardiacfoam"
 tutorials = "tutorials"
 source = "src"
 scripts = "applications/scripts"
+configuration_checks = "tutorials/configurationChecks"
 ```
+
+`configuration_checks`, when set, names the folder of cases that exercise
+configurations rather than physical problems; a record's case-signature search
+skips it, though a record's path hint may point into it.
 
 omnidriver reads it only from a place you supply, never by searching upward
 from the working directory:
@@ -45,7 +51,7 @@ from the working directory:
   `source` must be where the plugin's `cxx_mapping` finds the C++ relative to
   the tutorials folder. omnidriver exports the profile's declared source
   variable (`OMNIDRIVER_NATIVE_TUTORIALS` for cardiacFOAM,
-  `OMNIDRIVER_CARDIACSUBSTRATE_TREE` for cardiacSubstrateFOAM) from the repository, and
+  `OMNIDRIVER_COND2CARDIAC_TREE` for cond2cardiacFOAM) from the repository, and
   refuses a variable already set to something else. `scripts` goes onto the
   stack itself (see "Repository scripts").
   TorchCor's repository names its runner's folder as `scripts` and the
@@ -119,15 +125,15 @@ axes, `parallel`) goes in a sweep spec. `describe --entry <record>` takes no
 study values; `sweep-plan` previews one.
 
 `plan --strict` stages the case, writes `run_document.json` under
-`launch.output_dir` and prints JSON: `status` (`ok`; `blocked` when the plan is
+`run_document.launch.outputDir` and prints JSON: `status` (`ok`; `blocked` when the plan is
 valid but its `environment_diagnostics` hold an error, as when the solver's shell
 is not sourced; or `failed`), `entry`,
 `resolved_entry`, `readiness_score` over the `simulation_audit` stages,
 `workflow_diagnostics`, `command_diagnostics`, `environment_diagnostics`,
-`plugin_diagnostics`, `workflow_dag`, `workflow_state`, `expected_artifacts`,
-`launch`, `run_document` and `capability_manifest`. `plugin_diagnostics` is
+`plugin_diagnostics` and `run_document`, which carries the plan itself:
+`launch`, `workflowDag`, `workflowState` and `expectedArtifacts`. `plugin_diagnostics` is
 the stack's own check (`get_plan_diagnostics`): errors fail the plan, warnings
-and notes never do. `plan --strict` exits 0 only for `ok`. For cardiacFOAM and cardiacSubstrateFOAM it compares the catalogue
+and notes never do. `plan --strict` exits 0 only for `ok`. For cardiacFOAM and cond2cardiacFOAM it compares the catalogue
 with the scanned C++ (see "The C++ scan") and reports `unknown_sampled_field`
 (see "Function objects") and `uncatalogued_case_dict_key` warnings; a key the
 scan reads is reported once, as the `uncatalogued` note.
@@ -236,7 +242,7 @@ entrypoint, in order, as the case's `args`:
 
 ```bash
 omnidriver plan --strict --repo <cardiacFOAM> --scratch-dir <scratch> \
-  --case <cardiacFOAM>/tutorials/manufacturedSolutions/monodomainPseudoECG \
+  --case <cardiacFOAM>/tutorials/manufacturedSolutions/monodomain/cube \
   -- -mesh hex -dim 1 -N 10 -field fda -dt 0.00892857
 ```
 
@@ -306,9 +312,9 @@ omnidriver step --repo <cardiacFOAM> --run-document run.json --step solve   # si
 2. Checks the document's plugin identity against the selected stack.
 3. Re-normalizes the supplied `workflowDag` and enforces the **command
    allowlist**: each step's command must be a known OpenFOAM/driver core
-   command, a recognized case script (`Allrun`-family), an entry in the
-   active plugin's utility manifests (`get_utility_manifests()`, declaring
-   `produces`), or an executable installed under the loaded environment's
+   command, a recognized case script (`Allrun`-family), a utility the
+   supplied repository builds (`get_utilities`; none without `--repo`), or an
+   executable installed under the loaded environment's
    `$FOAM_APPBIN`/`$FOAM_USER_APPBIN` (any core OpenFOAM app or your own
    compiled utility). Arbitrary non-OpenFOAM commands are rejected before
    anything runs. The installed applications are looked up in the
@@ -371,7 +377,8 @@ one step are refused per case).
 and keys.
 
 `niederer2011` is a **tutorial record** (`records/niederer_2011.py`), a thin,
-declarative pointer at the native case (`benchmarks/NiedererEtAl2011verification`). Its
+declarative pointer at the benchmark's monodomain case, which it finds by what the case's
+dictionaries select (`describe --entry niederer2011` names it). Its
 study names real `document:dotted.path` keys and its own `dx`/`tetDx` axes
 directly, in the case's own units (metres, seconds):
 
@@ -393,12 +400,12 @@ directly, in the case's own units (metres, seconds):
 }
 ```
 
-This is the native study
-`benchmarks/NiedererEtAl2011verification/setup/studies/cartesianConvergence/sweep_hex_convergence.json`:
+This is the study `setup/studies/cartesianConvergence/sweep_hex_convergence.json` of the
+record's own case:
 Niederer et al. (2011)'s grid, Δx 0.5/0.2/0.1 mm × Δt 0.05/0.01/0.005 ms,
 with `endTime` per Δx chosen so every probe has activated. Run it from
 the native repository root:
-`omnidriver sweep-plan --repo . --scratch-dir <scratch> --spec tutorials/benchmarks/NiedererEtAl2011verification/setup/studies/cartesianConvergence/sweep_hex_convergence.json`.
+`omnidriver sweep-plan --repo . --scratch-dir <scratch> --spec tutorials/<the niederer2011 case>/setup/studies/cartesianConvergence/sweep_hex_convergence.json`.
 
 One case with study values is the same spec with one-value axes:
 
@@ -417,7 +424,7 @@ gradient scheme into `local/` and a patch of `gradSchemes` would have no effect:
 ```json
 {
   "base": {
-    "case": "tutorials/manufacturedSolutions/monodomainPseudoECG",
+    "case": "tutorials/manufacturedSolutions/monodomain/cube",
     "parallel": 12,
     "system/decomposeParDict:numberOfSubdomains": 12
   },
@@ -828,9 +835,15 @@ A benchmark is judged against references, and spread is a result. A
 verification problem checks a solver against an exact solution: model parity
 and convergence order. `omnidriver-verify` holds the problems as data
 (`omnidriver.verifier.problems`, one TOML each) and answers in JSON; a refusal
-has the shape and codes above, and a check that fails exits 1.
+has the shape and codes above, and a check that fails exits 1. A TOML declares
+the solver and run side of a problem and names the generator of a cardiac-mms
+checkout that states its mathematics (parameters, fields, exact solution, cell
+model, source, the derived `Beta`); the checkout is supplied, never searched
+for.
 
 ```bash
+git clone --branch v1 https://github.com/svcHeidi/cardiac-mms
+export CARDIAC_MMS_ROOT=$PWD/cardiac-mms                    # or --mms-root <dir> on a command
 omnidriver-verify problems                                  # id, title, dimensions, mesh_progression
 omnidriver-verify show fda_monodomain                       # the whole definition
 omnidriver-verify residual fda_monodomain                   # the exact fields in the problem's own equations
@@ -839,11 +852,15 @@ omnidriver-verify norms fda_monodomain --values field.json
 omnidriver-verify compare fda_monodomain --results a.json b.json [--temporal]
 ```
 
-- `residual` and `cell-model` need the `symbolic` extra (sympy); without it
-  they refuse with `required_check_unavailable`. Each answers `{problem,
-  equation, status, dimensions}`, with one entry per dimension holding its
-  residuals, source, boundary, initial values, derived constants and
-  parameters, each `passed` or `failed`.
+- `problems` reads the TOML files alone. Every other command needs the
+  checkout, and is refused as `mms_root_not_supplied` without one;
+  `mms_root_invalid` is a directory with no generator, a generator already
+  imported from another checkout, or one that does not state what the verifier
+  reads from it.
+- `residual` and `cell-model` answer `{problem, equation, status,
+  dimensions}`, with one entry per dimension holding its residuals, source,
+  boundary, initial values, derived constants and parameters, each `passed` or
+  `failed`.
 - `cell-model` is gate 1 on a generated cell model: `model.json` holds
   `rates` (one per state), `Iion` and `parameters` in the problem's names, and
   optionally `pde_parameters` (what the solver's PDE was given) and
@@ -873,12 +890,19 @@ omnidriver catalog --plugin cardiacfoam --entry niederer2011 --cases-root <tutor
     --document constant/electroProperties --key monodomainSolverCoeffs.ionicModel
 ```
 
-It prints the record's key catalogue as JSON, the same entries `describe`
-shows as `record_surface.keys` and the record-key validator refuses by.
-`--document` and `--key` filter it, and both are optional. A concrete key
+It prints the record's key catalogue as JSON in full detail: every key
+`describe` sorts into `record_surface`'s tiers (active, reachable, ruled out),
+the ones the record-key validator refuses by. `--document` and `--key` filter
+it, and both are optional. `--group <group>` prints one group in full: a
+`record_surface.reachable` entry's `catalog` field is exactly that call (for
+example `catalog --entry singleCell --group block:ecgDomains`; for a case
+folder, `catalog --case <folder> --group <group>`), and
+`record_surface.ruled_out`'s is `catalog --entry <record>` (or `--case
+<folder>`), which lists every key, ruled-out ones included (`--group` cannot
+select them). A concrete key
 such as `stim[0].start` finds its `stim[Int].start` template. Each entry
 names its `document`, `key`, `value_kind` and `description`. cardiacFOAM and
-cardiacSubstrateFOAM entries add `driver_path`, `unit`, `menu`, `typical_value`,
+cond2cardiacFOAM entries add `driver_path`, `unit`, `menu`, `typical_value`,
 `default` (stated only for a few selectors, so an absent key reads as it),
 `applicable_when` and `source_refs` (C++ files). An enum's `menu_attributes`
 state facts about each value: on the fvSchemes tables and cardiacFOAM's
@@ -891,7 +915,7 @@ settled (`settled_by`). openCARP entries add `default` (or
 
 `cxx_source` says whether the C++ was read. The source root is supplied,
 never discovered. For cardiacFOAM it is `$OMNIDRIVER_NATIVE_TUTORIALS/../src`,
-and for cardiacSubstrateFOAM `$OMNIDRIVER_CARDIACSUBSTRATE_TREE/..`; the plugin profile's
+and for cond2cardiacFOAM `$OMNIDRIVER_COND2CARDIAC_TREE/..`; the plugin profile's
 `cxx_mapping.source_root` declares both. When the root is supplied, the
 stack's scanner runs. Every entry whose values a C++ runtime-selection table
 registers (every `ionicModel`, say) then carries them as `cxx_values`.
@@ -916,7 +940,7 @@ unreadable or altered cache file is rescanned.
 Every plan lists, in its run document's `solverProvenance`, each solver it uses
 and each build of it the run runs: path, digest, and the source it was built
 from. How that source is known is the solver's: a wmake build (cardiacFOAM,
-cardiacSubstrateFOAM) through the build record `omnidriver build-record --repo <src>`
+cond2cardiacFOAM) through the build record `omnidriver build-record --repo <src>`
 writes beside the products after `./Allwmake` (`recorded`); openCARP from its
 own `-buildinfo` tag and hash (`self_reported`); TorchCor from the editable
 package the stack's `python3` imports (`live`). `build-record` credits the
@@ -1014,15 +1038,7 @@ describe it and add it to the catalogue. A suggested entry's `source_refs`
 are relative to the repository when the scanned root is its declared
 `source` (`repository.source_prefix`), and to the scanned root otherwise.
 
-Both commands also compare each utility manifest with the command line its
-C++ declares (the utility found by its `Make/files`; its `addOption`,
-`addBoolOption`, `addArgument` and `getOrDefault` literals), under
-`utility_manifests`: `compared`, then either `reason` (no manifests, no
-scanner, or no `--repo`) or `findings` and `not_built`. `--uncatalogued` lists
-an option the manifest lacks (`uncatalogued`) and a default or positional
-count stated differently (`disagreement`); `--unread` a flag the C++ never
-declares. A strict plan reports the same for each utility its DAG runs, and
-none of it fails a plan. Each plugin's
+None of the scan fails a plan. Each plugin's
 `dict_key_allowlist.json` records what the scan cannot establish:
 `unseen_reads` (catalogued keys read outside the source, such as by
 OpenFOAM's `Foam::Time`, or through a non-literal key) and, for
@@ -1038,7 +1054,7 @@ HYDRA_IFACE=lo0 omnidriver env --plugin opencarp
 Each plugin's manifest declares its environment: the variables you supply
 (each with why it is needed and whether it is required), the file to source,
 the directories to put first on `PATH`, and its MPI launcher. The OpenFOAM
-layer declares one shell for cardiacFOAM and cardiacSubstrateFOAM. `env` reads only
+layer declares one shell for cardiacFOAM and cond2cardiacFOAM. `env` reads only
 what is set; it never searches the disk, except that OpenFOAM's
 `OPENFOAM_BASHRC`, when unset, is resolved in the order `plan` and `run` use
 (see "Environment preflight" below). It prints JSON with:
@@ -1135,6 +1151,10 @@ expression of other parameters is a string under its own key
 |---|---|
 | `usage` | a command-line flag or argument is wrong or missing |
 | `unknown_record` | no record of the stack has the --entry name |
+| `record_case_differs` | the case at a record's hinted path declares other physics than the record's signature |
+| `record_case_not_found` | no case under the cases root matches the record's signature |
+| `record_case_ambiguous` | several cases under the cases root match the record's signature |
+| `record_case_unreadable` | the record declares a case signature and the stack has no reader or comparator for its files, or cannot read one it reads |
 | `unknown_key` | a study key the solver's catalogue does not declare and its C++ does not read there |
 | `unknown_document` | a study key names a document the solver does not read |
 | `catalog_rule` | a study value breaks its catalogue entry's rule (refusals[].detail.rule) |
@@ -1173,6 +1193,8 @@ expression of other parameters is a string under its own key
 | `sweep_stopped` | a signal stopped the sweep |
 | `unknown_problem` | a problem library holds no problem of that id |
 | `problem_invalid` | a problem definition breaks its library's schema |
+| `mms_root_not_supplied` | a verification command that needs a problem's mathematics needs a manufactured-solutions checkout, supplied with --mms-root or the environment variable the command names |
+| `mms_root_invalid` | the supplied manufactured-solutions checkout lacks a generator, holds another version of one already imported, or does not state what the verifier reads from it |
 | `results_invalid` | a solver's results for a verification problem are malformed, repeat a level or give a field at only some levels |
 | `non_finite_values` | a field to be compared holds a NaN or an infinity, so it has no error norm |
 | `errors_unusable` | an error that is not finite and positive has no convergence order |
@@ -1183,13 +1205,32 @@ expression of other parameters is a string under its own key
 
 1. **What does this stack offer?** `omnidriver describe --repo <tree>` (or
    `--plugin <id>`), with no `--entry`, lists `records` (name, native case,
-   axes, inputs, `serial_only`), the repository's `scripts`, and
-   `installed_plugins`, the ids `--plugin` takes. An unknown `--plugin` is
-   refused with the same list.
+   `case_signature`, axes, inputs, `serial_only`), the repository's `scripts`,
+   and `installed_plugins`, the ids `--plugin` takes. An unknown `--plugin` is
+   refused with the same list. A record with a `case_signature` (the model
+   selections its case's files make, and whether it carries the regression
+   script) finds its case by physics under the cases root; its native case
+   path is a hint. `describe --entry`, `plan` and `check` say how it was found
+   in `case_resolution` (`by`: `hint`, `signature` with the `hint` it replaced,
+   or `path` for a record with no signature); a plan of a moved case carries
+   the info diagnostic `record_case_found_by_signature`, and the warning
+   `record_case_search_unchecked` when the search could not check some cases
+   (`case_resolution.unchecked`).
 2. **What may I set in this record?** `describe --entry <record>`:
-   `record_surface.keys` lists the keys the record's own solver allows (a
-   relation on the solver selector holds), and `keys_omitted` counts the rest;
-   a key another setting makes apply stays listed.
+   `record_surface.keys` lists the keys active in the record's case in light
+   form (`document`, `key`, `value_kind`, `unit`, `menu`, `default`,
+   `required`, `validated: false` for an open document, and `value`; an empty
+   field is left out). `record_surface.reachable` names each group of keys a
+   study could switch on, with what switches it on (`enabled_by`) and its
+   `count`; `record_surface.ruled_out` counts the keys the record's own
+   solver rules out (and any key whose conditions no value meets together),
+   says why, and gives the `catalog` call that lists every key. A key another
+   setting makes apply is never ruled out: a key held back by a setting is
+   grouped by it (`when:<key>=<value>`), and one under a block the case lacks
+   by that block and every condition outside it (`block:<path>`, or
+   `block:<path>;<key>=<value>` when the block alone does not switch it on);
+   a block the case holds empty counts as held; in cardiacFOAM's
+   `electroProperties` both are spelled inside the `<solver>Coeffs` block.
    `omnidriver catalog --entry <record>` lists every key, narrowed with
    `--document` or `--key`. Each entry carries `driver_path`, `value_kind`,
    `menu`, `unit`, `typical_value` and its relations (`applicable_when`,
@@ -1213,17 +1254,25 @@ expression of other parameters is a string under its own key
    models). `omnidriver catalog --plugin P --named ionic_model_catalog` prints
    the catalog in full and `--item TNNP` one model: its states, compatible
    solvers and tissues, recommended exports.
-4. **What utilities may a step run?** `describe`, with or without `--entry`,
-   lists `utility_manifests`: each allowed utility's purpose, inputs, flags
-   with their defaults, positional arguments and `produces`. A manifest with
-   no `produces` authorises no step (`utility_without_produces`). Core names no
+4. **What utilities may a step run?** Plain `describe`
+   lists `capability_manifest.utilities`: each utility the supplied repository
+   builds (found by its `Make/files`), with the command line its C++ declares
+   (options with their defaults, positional arguments, the standard options
+   OpenFOAM's headers add) and, when the solver wrote a `utility.manifest.toml`
+   beside its `Make/`, its description, purpose, example and `outputs`. A step
+   may run any of them; an output a step does not declare is predicted as
+   optional, with no reader. A utility whose manifest is malformed is still
+   listed, with the command line its C++ declares and a `manifest_problem` that
+   names what is wrong; it is not among `allowed_commands.utilities`, and a step
+   that runs it is refused (`utility_manifest_malformed`). No other command is
+   affected. Without `--repo` none is listed (`utilities_note`). Core names no
    solver's utilities.
 5. **What does the C++ read that the catalogue lacks?** `omnidriver catalog --repo <tree> --uncatalogued`
    (see "The C++ scan" above). It fails by name when nothing was scanned (no C++
    source supplied, or a stack with no C++): an empty list would read as "all
    catalogued". (`omnidriver.plugins` is the entry-point group name, not a
    package path.)
-6. **What commands may a workflow step run, and what fields may a function object sample?** Read the `capability_manifest` block emitted by both `describe --entry <name>` and `plan --strict --entry <name>` (and `describe_entry(...)` / `strict_plan(...).to_json()` programmatically). It is the authoritative, machine-readable accept-surface: `allowed_commands` (`core`, `environment`, `plugin`, `case_scripts`, `utilities`) mirrors the command allowlist, beside the applications the loaded environment installs, and `samplable_fields` lists the field names the stack reports for no resolved model,
+6. **What commands may a workflow step run, and what fields may a function object sample?** Read the `capability_manifest` block of plain `describe` (and `describe_stack(...)` programmatically); `describe --entry` and `plan --strict` do not repeat it, and a plan's `run_document` carries the plan itself. It is the authoritative, machine-readable accept-surface: `allowed_commands` (`core`, `environment`, `plugin`, `case_scripts`, `utilities`) mirrors the command allowlist, beside the applications the loaded environment installs, and `samplable_fields` lists the field names the stack reports for no resolved model,
 keyed by region. A plan's `unknown_sampled_field` check judges against the
 resolved model's fields. **Both blocks are plugin-dependent.** For cardiacFOAM
 a single-region case's fields are under OpenFOAM's `region0`; read the keys
@@ -1243,14 +1292,17 @@ the rule's own message, and each rule as one of its `refusals`. The rules read t
 and the native case all count.
 
 - **Catalogue relations** (cardiacFOAM's `electroProperties`, `prePacingProperties`
-  and `system/controlDict`, each cardiacSubstrateFOAM utility dictionary and its `system/controlDict`)
+  and `system/controlDict`, each cond2cardiacFOAM utility dictionary and its `system/controlDict`)
   — `applicable_when` / `required_when` / `forbidden_when` / `mutually_exclusive_with` /
   `co_required_with` / `required_one_of`, once per instance of a `<name>` block. A
   predicate on a selector the case omits reads the selector's catalogued `default`
   where it has one. An enum value outside its menu is refused: the names the
   supplied C++'s selection table registers when the source is supplied, the
   catalogue's menu and the literals the C++ compares the value against otherwise.
-  A number outside its entry's `minimum` or `exclusive_minimum` is refused. Value
+  A value, or an element of a list, outside the menu that another key's value
+  selects (`menu_when`, listed by its selector key) is refused with that menu:
+  cardiacFOAM's `outputVariables.ionic` lists and `activeTensionModel` take
+  their menus from `ionicModel`. A number outside its entry's `minimum` or `exclusive_minimum` is refused. Value
   types are the C++'s: a study's value is checked against them when it is written.
 - **Keys the C++ requires** — a key the supplied C++ reads with `get<T>` or
   `lookup` and no default, in a class the case selects (a selection table
@@ -1465,7 +1517,7 @@ These are real limitations; the agent must not assume them:
   `run`; use `step --run-document` to rerun it manually.
 
 - **Environment preflight** is command-aware but not exhaustive. Strict planning
-  derives the executables your plan will run from its `workflow_dag` steps and
+  derives the executables your plan will run from its `workflowDag` steps (the plan's `run_document`) and
   errors (`environment_diagnostics`, a first-class report field) if any are missing
   from `PATH` (`program_not_on_path`, whose `field` names the program), if `WM_PROJECT_DIR` is unset, or if the plan is parallel but no
   `mpirun`/`mpiexec` is found. It warns on a partially-sourced environment
@@ -1484,7 +1536,7 @@ If your agent depends on any of these, expect failure and consider a workaround 
 - `omnidriver/core/contracts/dictionary.py` — `DictEntry`, the catalogue entry (core)
 - `omnidriver/cardiacfoam/dict_entries_catalog.py`, `omnidriver/cardiacfoam/common_dict_entries.py` — every dict key with its constraints (`omnidriver.plugins` is the entry-point group name, not a package)
 - `omnidriver/cardiacfoam/ionic_model_catalog.py` — every ionic model
-- `omnidriver/core/utility_catalog.py` — utility manifest schema and `load_utility_manifests()`; roots come from the active plugin, not an ambient catalog
+- `omnidriver/core/utility_catalog.py` — `Utility`, a repository utility as the stack describes it, and `repository_utilities()`; `omnidriver/openfoam/utility_scanner.py` reads them from a supplied OpenFOAM repository
 - `omnidriver/cardiacfoam/solver_coupling.py` — cross-domain coupler rules
 - `omnidriver/core/strict_planning.py` — strict preflight report and RunDocument v3 assembly
 - `omnidriver/core/runtime/run_model.py` — RunDocument v3 model (any other version is refused)
@@ -1493,160 +1545,6 @@ If your agent depends on any of these, expect failure and consider a workaround 
 - `omnidriver/core/runtime/workflow_runner.py` — low-level strict step executor
 - `omnidriver/schemas/run-document.json` (packaged resource) — canonical RunDocument v3 JSON Schema
 
-## Adding a New cardiacFoam Tutorial
+## Adding a tutorial record or a solver plugin
 
-Every cardiacFoam tutorial is a **tutorial record**
-(`docs/superpowers/specs/2026-09-24-tutorials-are-pointers-design.md`), a
-thin declarative pointer at a native case plus its studies, not Python that
-builds cases. Electromechanics has no tutorial record yet (see above).
-
-To add a new tutorial, add a `TutorialRecord` under
-`omnidriver/cardiacfoam/records/` and wire it into
-`records/__init__.py`'s `TUTORIAL_RECORDS`. `records/single_cell.py` is
-the smallest complete worked example; `records/manufactured_bidomain.py`
-shows a record with several studies and a shared axis. See the design doc
-above for the record/axis/workflow-step shape, and
-`docs/solver-learning/cardiacfoam.md` for what each tutorial's native case
-actually reads and writes.
-
-Once registered, drive it exclusively through `omnidriver`
-(plan/run/sweep) per `CLAUDE.md` — never a bespoke shell script.
-
----
-
-## Plugin Guide — Adding a New Solver to omnidriver
-
-This section is for **plugin authors** — developers or AI agents who need to
-add support for a new solver to omnidriver. End-users running existing
-solvers do not need to read this section.
-
-### What a plugin is
-
-A plugin is a stack of providers: a Python class implementing `SolverPlugin`
-(`omnidriver/core/plugin_interface.py`), layered on any environment it
-`requires:` in its profile (cardiacFOAM and cardiacSubstrateFOAM on the OpenFOAM layer;
-openCARP stands alone).
-
-**Only the identity is required:** `plugin_name`, `plugin_id` (reverse-DNS,
-matching the profile), `plugin_version`, `plugin_api_version` (`"3"`). Every
-other member of `SolverPlugin` is optional. `provider_stack.MEMBERS` says
-how a stack composes each member across providers and what the stack answers
-when no provider implements it: an empty value for most, and a refusal naming
-the member and the operation for those an operation cannot do without.
-Implement what your solver has; omit the rest. Do not write stubs.
-
-| operation | refused by name without | read when present |
-|---|---|---|
-| join a stack | — | `get_profile` (case files, C++ mapping, environment connection, `requires`) |
-| `describe`, `catalog` | — | `get_tutorial_records`, `get_record_key_catalog`, `select_applicable_record_keys`, `get_agent_guidance`, `get_named_catalogs`, `get_dictionary_catalog` (the stack derives `get_dict_entries` from it, and refuses a provider that implements that), `get_owned_documents`, `get_utility_manifests`, `get_dict_key_scanner`, `get_utility_manifest_scanner` |
-| strict plan | — (no `get_environment_diagnostics` is an `environment_capability_unavailable` error in the plan) | the command members, `predict_data_artifacts`, `get_plan_diagnostics`, `inspect_effective_configuration`, `get_case_runtime_conventions` |
-| run a record case | `get_record_key_validator`, `get_case_value_comparator`, `get_config_value_reader` | `validate_run_semantics`, `get_loaded_environment`, `explain_step_failure`, `get_step_log_files`, `get_log_redaction_patterns`, the provenance members |
-| write a case (a study patch) | `resolve_case_mutation` + `get_supported_mutation_modes`, `render_case_files` + `get_rendered_formats` (each pair from one provider) | — |
-| run in parallel | `get_parallel_steps` | `get_solve_step_commands` |
-| compare a quantity | — | `get_artifact_value_reader` (no reader: the quantity is `not_evaluated`) |
-
-The smallest provider that runs a record serially:
-
-```python
-class MySolver:
-    plugin_id = "org.example.mysolver"
-    plugin_name = "MySolver"
-    plugin_version = "0.1.0"
-    plugin_api_version = "3"
-
-    def get_solver_commands(self):
-        return frozenset({"mysolver"})
-
-    def get_tutorial_records(self):
-        return {"demo": DEMO_RECORD}           # core.tutorial_records.TutorialRecord
-
-    def get_record_key_validator(self, *, driver_context):
-        return validate_key                    # (document, key_path, value) -> (value_kind, validated)
-
-    def get_case_value_comparator(self):
-        return lambda kind, requested, current: requested == current
-
-    def get_config_value_reader(self):
-        return read_value                      # (path, key_path_tuple) -> value | None
-
-    def get_environment_diagnostics(self, workflow_dag, *, env=None, environment_source=None, driver_context=None):
-        return ()
-```
-
-`get_record_key_validator`, `get_record_key_catalog` and
-`validate_run_semantics` receive the stack's `driver_context` as a keyword,
-as `get_plan_diagnostics` does: a provider that needs the solver repository
-reads `driver_context.repository` (`None` with `--plugin` alone).
-`validate_plugin` refuses a public callable that names no member, so a
-misspelled member fails loudly; keep helpers private (`_name`). For a
-complete plugin outside OpenFOAM, read `OpenCARPPlugin`
-(`packages/omnidriver-opencarp/src/omnidriver/opencarp/plugin.py`); for an
-environment layer, `OpenFOAMEnvironmentPlugin`
-(`packages/omnidriver-openfoam/src/omnidriver/openfoam/environment.py`).
-`omnidriver check` runs the conformance checks C1–C14 against your solver, but
-only for a record that sets `conformance=` (`TutorialRecord.conformance`, a
-`ConformanceStudy`): without it the record is reported `no_study`. Its patch
-and sweep need the four write members (`resolve_case_mutation`,
-`get_supported_mutation_modes`, `render_case_files`, `get_rendered_formats`).
-
-### Files
-
-| File | Purpose |
-|---|---|
-| `my_solver_plugin.py` | the provider class |
-| `plugin.yaml` | optional profile: identity, `requires`, case-file rules, C++ mapping, environment connection |
-| `pyproject.toml` entry-point | `[project.entry-points."omnidriver.plugins"]` |
-| `omnidriver.toml` | In a solver's own repository, if it has one: `plugin`, `tutorials`, `source`, `scripts` (see "Selecting the stack") |
-
-### Entry-point registration
-
-```toml
-[project.entry-points."omnidriver.plugins"]
-mysolver = "my_package.my_solver_plugin:MySolverPlugin"
-
-[tool.setuptools.package-data]
-"my_package" = ["plugin.yaml"]
-```
-
-### Validation commands
-
-```bash
-# Verify entry-point is discoverable
-python -c "from importlib.metadata import entry_points; \
-           print(list(entry_points(group='omnidriver.plugins')))"
-
-# Load and validate
-python -c "
-from omnidriver.core.plugin_interface import load_plugin_context
-ctx = load_plugin_context('mysolver')
-print('OK:', ctx.identity)
-"
-
-# Strict plan
-omnidriver plan --strict --plugin mysolver --cases-root <tutorials> --scratch-dir <scratch> --entry <record>
-```
-
-### Common errors
-
-| Error | Cause |
-|---|---|
-| `KeyError: 'mysolver'` | Wrong entry-point group or not installed |
-| `TypeError: SolverPlugin is missing required members: X` | An identity property is absent |
-| `TypeError: ... X is not a plugin contract member` | A public callable names no member: a misspelling, or a helper to make private |
-| `TypeError: ... X() needs Y() from the same provider` | Half of a pair (resolver and modes, renderer and formats) |
-| `TypeError: profile id does not match plugin_id` | YAML id ≠ class property |
-| `TypeError: duplicate paths: X` | Two `DictEntry` share same `driver_path` |
-| `MemberAbsent: ... implements no X(), which <operation> needs` | The operation needs a member no provider implements |
-
-### See also
-
-- `omnidriver/core/plugin_interface.py` — the contract, member by member
-- `omnidriver/core/provider_stack.py` — `MEMBERS`: each member's composition and its answer when absent
-- `omnidriver/openfoam/environment.py` (`OpenFOAMEnvironmentPlugin`) — closest
-  in-repo example of a plugin with no domain-specific semantics
-- `omnidriver/opencarp/plugin.py` (`OpenCARPPlugin`) — the complete
-  non-OpenFOAM plugin example, passing C1–C14 against the real binary
-- `omnidriver/cardiacfoam/cardiacfoam_plugin.py` — full reference
-  (`omnidriver.plugins` is the entry-point group name, not a package; the
-  real path is `packages/omnidriver-cardiacfoam/src/omnidriver/cardiacfoam/cardiacfoam_plugin.py`)
-- `KEY_FILES.md` — navigational map for all reader types
+Builder material: `agent-handbook/builder.md`, sections "Adding a New cardiacFoam Tutorial" and "Plugin Guide — Adding a New Solver to omnidriver".

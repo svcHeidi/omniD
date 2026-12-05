@@ -45,6 +45,15 @@ _VIRTUAL_PRESENCE_TRIGGERS: tuple[tuple[str, str], ...] = (
     ("externalStimulus.", "$externalStimulus_present"),
 )
 
+_HETEROGENEITY_SUPPORTED = "$ionicHeterogeneity_supported"
+
+#: What a study writes to set each virtual key a catalogue predicate names: the block whose presence sets it, or the
+#: real key whose values do (a solver set by the record is not one a study can change).
+VIRTUAL_KEY_SOURCES: dict[str, dict[str, Any]] = {
+    **{virtual_key: {"block": prefix.removesuffix(".")} for prefix, virtual_key in _VIRTUAL_PRESENCE_TRIGGERS},
+    _HETEROGENEITY_SUPPORTED: {"ionicModel": sorted(HETEROGENEITY_MODELS)},
+}
+
 
 def infer_virtual_presence(ctx: dict[str, Any], *, empty_blocks: "frozenset[str]" = frozenset()) -> None:
     """Set, in place, the virtual keys that a leaf of `ctx` under a block
@@ -71,7 +80,7 @@ def infer_virtual_presence(ctx: dict[str, Any], *, empty_blocks: "frozenset[str]
         ctx[templates + "$regionStates_present"] = templates + "regionStates" in ctx
 
     if ctx.get("myocardiumSolver") == "eikonalSolver" or ctx.get("ionicModel") in HETEROGENEITY_MODELS:
-        ctx["$ionicHeterogeneity_supported"] = True
+        ctx[_HETEROGENEITY_SUPPORTED] = True
 
 
 
@@ -466,7 +475,7 @@ def _evaluate_personalized_templates(context: dict[str, Any]) -> list["StrictDia
         field = prefix + "personalizedTemplates"
         ecg_solver = context.get(prefix + "ecgSolver")
         if ecg_solver != "eikonalECG":
-            if not _catalogued("$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver", ecg_solver):
+            if not _catalogued("ecgDomains.<name>.ecgSolver", ecg_solver):
                 continue
             errors.append(_diagnostic_from_phase(
                 phase="physics", field=field,
@@ -1190,6 +1199,28 @@ def cross_field_diagnostics(context: dict[str, Any]) -> list["StrictDiagnostic"]
     )
 
 
+def electro_rule_context(electro_path: Path) -> dict[str, Any]:
+    """The rule context of the ``electroProperties`` at ``electro_path``: ``myocardiumSolver``, the leaves of its
+    ``<solver>Coeffs`` block and those of the top-level ``ecgDomains`` block (under ``ecgDomains.``), with the virtual
+    presence keys they imply (:func:`infer_virtual_presence`). Raises ``OSError``, ``ValueError`` or ``KeyError``
+    when the document cannot be read or names no solver whose block it holds."""
+    from foamlib import FoamFile
+
+    from omnidriver.openfoam.case_rules import flatten
+
+    parsed = FoamFile(electro_path)
+    solver = parsed.get("myocardiumSolver")
+    coeffs = parsed[f"{solver}Coeffs"]
+    context = {"myocardiumSolver": str(solver), **flatten(coeffs)}
+    ecg_domains = parsed.get("ecgDomains")
+    if hasattr(ecg_domains, "keys"):
+        context.update(flatten(ecg_domains, _ECG_DOMAIN_PREFIX))
+    # The C++ takes the stimulus boxes from externalStimulus whenever it is found, empty or not.
+    held = frozenset(name for name in ("externalStimulus",) if hasattr(coeffs.get(name), "keys"))
+    infer_virtual_presence(context, empty_blocks=held)
+    return context
+
+
 def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDiagnostic", ...]:
     """Every rule the resolved case at ``case_root`` violates: the catalogue's
     relations over its ``electroProperties``, ``prePacingProperties``
@@ -1197,9 +1228,7 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     keys the supplied C++ (``mapping``) requires, and cardiacFOAM's
     cross-field rules. A case with no ``electroProperties``
     violates none. ``physicsProperties``' one key is judged by ``physics_layout``."""
-    from foamlib import FoamFile
-
-    from omnidriver.openfoam.case_rules import flatten, read_leaves, rule_diagnostics
+    from omnidriver.openfoam.case_rules import read_leaves, rule_diagnostics
 
     from .cardiacfoam_plugin import CardiacFoamPlugin
     from .record_key_validation import _ELECTRO_ENTRIES_BY_PATH
@@ -1210,24 +1239,22 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     if electro_path is None:
         return ()
     try:
-        parsed = FoamFile(electro_path)
-        solver = parsed.get("myocardiumSolver")
-        context = {"myocardiumSolver": str(solver), **flatten(parsed[f"{solver}Coeffs"])}
+        rule_context = electro_rule_context(electro_path)
     except (OSError, ValueError, KeyError) as exc:
         return (diagnostic(
             "error", "missing_solver",
             f"{electro_path} names no myocardiumSolver whose <solver>Coeffs block it holds: {exc!r}",
             source=str(electro_path), field="myocardiumSolver",
         ),)
+    solver = rule_context["myocardiumSolver"]
+    # The cross-field rules and graph checks read the case as written; only a virtual key is spelled with "$".
+    context = {key: value for key, value in rule_context.items() if "$" not in key}
     catalogue = CardiacFoamPlugin.get_dictionary_catalog()
     document = electro_path.relative_to(case_root).as_posix()
     entries = tuple(_ELECTRO_ENTRIES_BY_PATH.values())
-    rule_context = dict(context)
-    # The C++ takes the stimulus boxes from externalStimulus whenever it is found, empty or not.
-    held = frozenset(name for name in ("externalStimulus",) if hasattr(parsed[f"{solver}Coeffs"].get(name), "keys"))
-    infer_virtual_presence(rule_context, empty_blocks=held)
     found = [
-        item if item.field in ("", "myocardiumSolver") else replace(item, field=f"{solver}Coeffs.{item.field}")
+        item if item.field in ("", "myocardiumSolver") or item.field.startswith(_ECG_DOMAIN_PREFIX)
+        else replace(item, field=f"{solver}Coeffs.{item.field}")
         for item in rule_diagnostics(entries, rule_context, document=document, mapping=mapping, catalogue=catalogue)
     ]
     pre_pacing = region_document(case_root, "electro", "prePacingProperties")

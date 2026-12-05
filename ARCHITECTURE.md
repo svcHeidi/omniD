@@ -1,6 +1,6 @@
 # OmniDriver architecture
 
-This repository is **OmniDriver**: a solver-agnostic workflow engine in six packages, one per concern; a seventh, `omnidriver-agents`, that measures agents driving it through the CLI and imports none of them; and an eighth, `omnidriver-verifier`, that holds manufactured problems as data and checks them, depending on core only.
+This repository is **OmniDriver**: a solver-agnostic workflow engine in six packages, one per concern; a seventh, `omnidriver-agents`, that measures agents driving it through the CLI and imports none of them; and an eighth, `omnidriver-verifier`, that holds manufactured problems as data and checks them, depending on core only (and, at run time, on a supplied cardiac-mms checkout for their mathematics).
 
 ## Monorepo and namespace packages
 The engine gives an agent deterministic access to simulation solvers (OpenFOAM-based, openCARP and TorchCor today), their environments and the machines they run on. What the agent does with that access (benchmarking, comparing solvers, improving one) is the agent's reasoning, not omniD's.
@@ -36,9 +36,9 @@ omnidriver/ (GitHub Root)
 │   │       └── physics_layout.py/.json  <-- Which region(s) a case's physics type
 │   │                                        declares, one row per type
 │   │
-│   ├── omnidriver-cardiacsubstrate/          (import omnidriver.cardiacsubstrate)
-│   │   └── src/omnidriver/cardiacsubstrate/  <-- Cardiac preprocessing adapter; sibling to
-│   │                                         cardiacfoam, not a dependent of it (Rule 4)
+│   ├── omnidriver-cond2cardiac/         (import omnidriver.cond2cardiac)
+│   │   └── src/omnidriver/cond2cardiac/ <-- Cardiac preprocessing adapter; sibling to
+│   │                                        cardiacfoam, not a dependent of it (Rule 4)
 │   │
 │   ├── omnidriver-opencarp/             (import omnidriver.opencarp)
 │   │   └── src/omnidriver/opencarp/     <-- openCARP adapter; depends on core only (Rule 5)
@@ -63,7 +63,7 @@ omnidriver/ (GitHub Root)
 1. **Core Independence:** `omnidriver.core` MUST NOT import anything from `openfoam` or `cardiac`. It must contain **zero** physics rules and **zero** OpenFOAM vocabulary.
 2. **Environment Boundary:** `omnidriver.openfoam` depends on `omnidriver.core`, but knows nothing about specific physics.
 3. **Domain Implementation:** `omnidriver.cardiacfoam` depends on both.
-4. **Sibling adapters:** `omnidriver.cardiacsubstrate` also depends on core and
+4. **Sibling adapters:** `omnidriver.cond2cardiac` also depends on core and
    openfoam, and MUST NOT import `omnidriver.cardiacfoam` (nor the reverse).
    The two cardiac adapters are siblings; what passes between them is declared
    and mediated, not imported.
@@ -72,8 +72,11 @@ omnidriver/ (GitHub Root)
    cardiac adapter or each other, nor may any of them import either.
 6. **The verifier:** `omnidriver.verifier` imports only core's refusal shape.
    It reaches no solver: it judges the results an agent hands it as JSON
-   against a problem's exact solution. No other package imports it, so no
-   plugin depends on the checks that judge it.
+   against a problem's exact solution. The mathematics of that solution is
+   read at run time from a supplied cardiac-mms checkout (`--mms-root` or
+   `CARDIAC_MMS_ROOT`), never imported at build time and never searched for.
+   No other package imports it, so no plugin depends on the checks that judge
+   it.
 7. **The harness stays outside:** `omnidriver_agents` imports nothing from
    `omnidriver`, and nothing under `omnidriver` imports it; it measures omniD
    through the `omnidriver` command and its JSON.
@@ -93,16 +96,44 @@ concepts core legitimately owns, and core owns the concept, not its spelling.
 The checkable rule: core may name a binding only where it is reached through a
 declared role, a provider member or a documented, overridable default; a
 hardcoded string with no declaration path is a defect. `scripts/check-core-shape.py`
-fails on any OpenFOAM layout token in core (its baseline,
+fails on any OpenFOAM layout token in core, and on any cardiac word in its
+source text, prose and help text included (its baseline,
 `scripts/core-shape-baseline.txt`, is empty and may only shrink), and
 `scripts/check-openfoam-shape.py` does the same for cardiac vocabulary in the
 OpenFOAM layer; `scripts/check-import-boundaries.py` enforces the import
 directions above.
 
+## Following a solver
+
+omniD relates to a solver by its current `main`, a released version (a tag,
+or a package version such as TorchCor's) or a pull request number, never by a
+commit hash, and holds no frozen copy of a solver's files as the truth about
+the solver. What a solver states (its C++ keys, tutorials, utilities with
+their manifests, and build) is read from the checkout or binary the caller supplies, and
+`omnidriver check` and `catalog --uncatalogued` report where omniD's catalogues
+differ from it. A test may hold a snippet of a solver's text as input to
+omniD's own parser; it says what it checks and cites a path, never a commit or
+a pull request. A case is found by the physics it declares, not by a tutorial
+path: its signature names the model selections its files make, a key it must
+not set (`ABSENT`, alone or as one alternative), and, where no value tells it
+from a sibling, case files it must hold, by presence only
+(`CaseSignature.documents`). The search skips the folder the repository's
+`omnidriver.toml` names as `configuration_checks`, cases that exercise
+configurations rather than physical problems. Cases are read through the
+stack's config-value reader, `(case_root, document, key_path)`, which may
+answer that the case alone cannot settle a key
+(`ConfigValueUndetermined`): such a key is never absent, and a searched case
+the reader cannot settle is listed as `unchecked`, never taken and never a
+refusal. The OpenFOAM reader follows `#include`, `#includeIfPresent`,
+`#remove` and `$name;` as OpenFOAM reads them, and leaves what needs an
+install (`#includeEtc`) undetermined rather than look for one.
+`docs/superpowers/specs/2026-12-04-case-signature.md` is the design.
+The owner items that follow from it are in `docs/superpowers/ROADMAP.md`.
+
 ## Provider composition
 
 A plugin is a stack of providers: a solver plugin layered on the environment
-it `requires:` (cardiacFOAM and cardiacSubstrateFOAM on the OpenFOAM layer), or one
+it `requires:` (cardiacFOAM and cond2cardiacFOAM on the OpenFOAM layer), or one
 provider on its own (openCARP). `provider_stack.order_providers` orders them
 least specific first from their profiles' `requires:`, refusing an unmet
 requirement or a cycle, stably, since the stack digest hashes the order.
@@ -125,7 +156,7 @@ writer, the record-key validator, the key catalogue and the case rules.
 | `catalog` | the `map` rule over a `DictionaryCatalog`'s documents, rebuilt into a catalog | `get_dictionary_catalog` |
 | `sequence` | concatenate every implementer's result, in stack order | `validate_run_semantics`, `get_record_key_catalog` |
 | `single` | the most specific non-`None` answer | `get_config_value_reader`, `get_parallel_steps` |
-| `chain` | thread the first argument through every implementer | `select_applicable_record_keys` |
+| `chain` | thread the first argument through every implementer | `partition_record_keys` |
 | `profile` | every provider's profile: case files concatenated, the rest from the most specific | `get_profile` |
 
 A member nobody implements answers its shape's empty value (`frozenset()`,
@@ -155,9 +186,9 @@ A fact an agent acts on should be a field of some command's JSON; prose is for
 the why. **Data** is a CLI field, **prose** is a document, **unknown** is
 nowhere. Where the solvers differ, the row says so.
 
-| fact | cardiacFOAM, cardiacSubstrateFOAM | openCARP | TorchCor |
+| fact | cardiacFOAM, cond2cardiacFOAM | openCARP | TorchCor |
 |---|---|---|---|
-| keys | data: `describe --entry` (`record_surface.keys`), `catalog`; drift: `catalog --uncatalogued`, `--unread` | data: `catalog`, generated from `+Help` | data with `--repo` (the runner's `--describe`); with `--plugin` alone keys are written unvalidated |
+| keys | data: `describe --entry` (`record_surface.keys`, `reachable`, `ruled_out`), `catalog`, `catalog --group`; drift: `catalog --uncatalogued`, `--unread` | data: `catalog`, generated from `+Help` | data with `--repo` (the runner's `--describe`); with `--plugin` alone keys are written unvalidated |
 | menus | data: `menu`, `cxx_values` from the scan | data: `menu`, with `menu_labels` for integer codes | data: `device` |
 | defaults | mostly unknown: `default` is stated for a few selectors; a catalogued default the C++ contradicts is a `disagreement` warning, but the C++'s default reaches the agent only for an uncatalogued read | data: `default`, or `default_expression` | unknown: every key is required |
 | relations, bounds | data: the relation fields, `minimum`/`exclusive_minimum`/`maximum`; some positivity rules are still only `constraints` prose | data: bounds; a bound that is an expression is a refusal's `maximum_expression` | data: the runner's `--check` verdict |
@@ -165,9 +196,9 @@ nowhere. Where the solvers differ, the row says so.
 | axes, readers | data: `record_surface.axes`, `record_surface.readers` (a format with no reader is `reader: null`) | same | same |
 | numerics, orders | data: `menu_attributes` (`formal_order`, `stated_by`, `settled_by`) on the fvSchemes tables and cardiacFOAM's `solutionAlgorithm`, `batchedIntegrator` and `timeCouplingScheme` | unknown | unknown |
 | ionic models | data: `catalog --named ionic_model_catalog` (cardiacFOAM) | unknown: a free string | one model |
-| utilities | data: `describe`'s `utility_manifests` (flags, arguments, `produces`); drift under `catalog --uncatalogued`/`--unread` | n/a | n/a |
+| utilities | data: `describe --repo`'s `capability_manifest.utilities`, each utility the repository's `Make/files` build: the command line read from its C++, and the description and `outputs` of the solver's own `utility.manifest.toml` | n/a | n/a |
 | native studies | prose: the solver guidance points at `setup/studies/`; no command lists them | prose: `benchmarks/niederer2011/oblique/` | same as openCARP |
-| current case values | unknown | unknown | unknown |
+| current case values | data: `record_surface.keys[].value`, on each active key of a document the partition judges (`electroProperties`, `physicsProperties`, `prePacingProperties`, `controlDict`, `fvSchemes`, the substrate utility dictionaries) | unknown | unknown |
 | shell | data: `env` (`variables`, `shell_prefix`, `commands`, `preflight`) | same | same |
 | MPI | data: `env` (`launcher`, the 2-rank `parallel` probe); preflight refuses the other MPI's launcher | same | n/a: `serial_only` |
 | builds and source | data: `build-record`, the run document's `solverProvenance`, `stale_build` / `build_source_unknown` / `build_differs_from_shell`, linked libraries by digest | data: `-buildinfo` | data: the editable install |

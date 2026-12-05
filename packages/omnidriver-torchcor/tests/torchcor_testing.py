@@ -17,8 +17,9 @@ def context_of(repository_root: Path | None = None):
     return dataclasses.replace(context, repository=repository)
 
 
-#: A stand-in runner: it prints the real runner's committed --describe output,
-#: and for --check of an existing case.json its committed --check output.
+#: A stand-in runner. It prints a recorded ``--describe`` document and, for ``--check`` of an existing case.json, a
+#: recorded ``--check`` document, so the tests exercise omniD's handling of the runner's JSON and say nothing of
+#: TorchCor. Neither document names a TorchCor version or commit, which omniD never reads.
 _STAND_IN = """import pathlib, sys
 if sys.argv[1:] == ["--describe"]:
     sys.stdout.write(open({describe!r}).read())

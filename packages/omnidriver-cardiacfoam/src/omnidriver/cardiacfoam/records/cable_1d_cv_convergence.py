@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from omnidriver.core.tutorial_records import TutorialRecord
 
-from .cable_axes import cable_dx_axis
+from .cable_axes import MONODOMAIN_CABLE_CASE, MONODOMAIN_CABLE_SIGNATURE, cable_dx_axis
 from .case_outputs import WITH_DEFAULT_VALUES
 from .routes import block_mesh_step, cable_cv_summary_step, redistribute_restart_state_step, solve_step
 
@@ -19,7 +19,8 @@ AXES = (
 
 RECORD = TutorialRecord(
     name="cable1DCVConvergence",
-    native_case_relpath="electrophysiologyProtocols/cableProtocol/monodomain1DCableCV",
+    native_case_relpath=MONODOMAIN_CABLE_CASE,
+    signature=MONODOMAIN_CABLE_SIGNATURE,
     axes=AXES,
     workflow_steps=(
         block_mesh_step(("system/blockMeshDict", "system/controlDict")),

@@ -1,8 +1,0 @@
-// cardiacFOAM d684422bc085c40bd8a08a633e5c6e517d32626b tutorials/manufacturedSolutions/monodomainPseudoECG/constant/electroProperties, verbatim lines 22, 25-26, 42-43
-    sealedHeartBoundary false;
-// ...
-    chi             [ 0 -1 0 0 0 0 0 ] 3;
-    cm              [ -1 -4 4 0 0 2 0 ] 2;
-// ...
-    dimension    "3D";
-    solutionAlgorithm    implicit;

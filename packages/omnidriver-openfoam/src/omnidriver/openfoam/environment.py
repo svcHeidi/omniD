@@ -10,14 +10,16 @@ from .command_authorization import is_installed_openfoam_application, openfoam_r
 from .profile import load_openfoam_profile
 
 
-def _read_config_value_by_key_path(file_path: Path, key_path):
-    """Split a key-path tuple into ``read_foam_entry``'s scope/key pair; a bare string is refused, not iterated per character."""
+def _read_config_value_by_key_path(case_root: Path, document: str, key_path):
+    """What ``document`` sets at a key-path tuple, includes followed (``dictionary_scope``); a bare string is
+    refused, not iterated per character. A key naming a sub-dictionary reads as its text, so ``None`` means the
+    key is not set."""
     from .case_planning import (
         HEX_CELL_COUNTS_KEY_PATH,
         hex_cell_counts_expected_blocks,
         read_hex_cell_counts,
     )
-    from .dictionary_reader import read_foam_entry
+    from .dictionary_scope import read_dictionary_value
 
     if isinstance(key_path, str):
         raise TypeError(
@@ -29,14 +31,11 @@ def _read_config_value_by_key_path(file_path: Path, key_path):
     if not segments:
         raise ValueError("a config value read needs a non-empty key path")
     if segments[:1] == HEX_CELL_COUNTS_KEY_PATH:
-        # This key path has no single literal dictionary key, so
-        # `read_hex_cell_counts` parses the `hex (` grammar directly instead
-        # of going through the scope/key split below; the expected block
-        # count travels with the key path itself (`hex_cell_counts_expected_blocks`).
+        # This key path has no single literal dictionary key: `read_hex_cell_counts` parses the `hex (` grammar,
+        # and the expected block count travels with the key path itself (`hex_cell_counts_expected_blocks`).
         expected_blocks = hex_cell_counts_expected_blocks(segments)
-        return read_hex_cell_counts(file_path, expected_blocks=expected_blocks)
-    *scope, key = segments
-    return read_foam_entry(file_path, key, scope=list(scope) if scope else None)
+        return read_hex_cell_counts(Path(case_root) / document, expected_blocks=expected_blocks)
+    return read_dictionary_value(Path(case_root), document, segments)
 
 
 def _case_value_agree(value_kind: str, requested, current) -> bool:
@@ -218,6 +217,12 @@ class OpenFOAMEnvironmentPlugin:
 
         return layer_record_key_catalog(case_root, catalogue=driver_context.stack.call("get_dictionary_catalog"))
 
+    def partition_record_keys(self, partition, case_root):
+        """``partition`` with the ``controlDict`` and ``fvSchemes`` keys sorted by the case."""
+        from .layer_documents import layer_partition_record_keys
+
+        return layer_partition_record_keys(partition, case_root)
+
     def validate_run_semantics(self, case_root, *, driver_context):
         """The catalogue's rules over the resolved case's ``controlDict``."""
         del driver_context
@@ -240,10 +245,12 @@ class OpenFOAMEnvironmentPlugin:
 
         return catalog_report
 
-    def get_utility_manifest_scanner(self):
-        from .utility_scanner import utility_manifest_report
+    def get_utilities(self, *, repository) -> dict:
+        """Each program a ``Make/files`` of the supplied repository builds, described from its C++ and its
+        ``utility.manifest.toml``, for every OpenFOAM-based solver alike."""
+        from .utility_scanner import repository_utilities
 
-        return utility_manifest_report
+        return repository_utilities(repository.root)
 
     def get_case_runtime_conventions(self):
         return openfoam_case_runtime_conventions()

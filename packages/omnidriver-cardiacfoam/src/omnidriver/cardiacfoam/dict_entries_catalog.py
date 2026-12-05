@@ -2,7 +2,8 @@ from typing import Final, Any
 from omnidriver.core.contracts.dictionary import DictEntry, build_group
 from omnidriver.openfoam.scheme_tables import ODE_TABLE, openfoam_table_entry
 
-from .ionic_model_catalog import BATCHED_MODELS, IONIC_MODEL_CATALOG
+from .active_tension_catalog import ACTIVE_TENSION_MODEL_CATALOG
+from .ionic_model_catalog import BATCHED_MODELS, IONIC_MODEL_CATALOG, IONIC_VARIABLE_SPELLING
 from .numerics import BATCHED_INTEGRATOR, SOLUTION_ALGORITHM, TIME_COUPLING_SCHEME
 
 HETEROGENEITY_MODELS: tuple[str, ...] = (
@@ -23,6 +24,37 @@ ODE_SOLVER_MODELS: tuple[str, ...] = tuple(
 #: The names the ``ionicModel`` runtime-selection table registers: the menu of
 #: ``ionicModel`` and of ``singleCellIonicModel`` in ``prePacingProperties``.
 IONIC_MODEL_MENU: Final[tuple[str, ...]] = ('AlievPanfilov', 'BuenoOrovio', 'Courtemanche', 'Fabbri', 'Gaur', 'Grandi', 'PerisYague', 'Stewart', 'TNNP', 'ToRORd_dynCl', 'Trovato', 'TWorld', 'bathBidomainFDAManufactured', 'bidomainFDAManufactured', 'monodomainFDAManufactured', 'AlievPanfilovcompactBatched', 'BuenoOroviocompactBatched', 'CourtemanchecompactBatched', 'FabbricompactBatched', 'GaurcompactBatched', 'GrandicompactBatched', 'PerisYaguecompactBatched', 'StewartcompactBatched', 'TNNPcompactBatched', 'ToRORd_dynClcompactBatched', 'TrovatocompactBatched', 'TWorldcompactBatched')
+
+#: The names each ionic model's ``outputVariables.ionic`` lists may hold.
+IONIC_OUTPUT_VARIABLES: Final[dict[str, tuple[str, ...]]] = {
+    name: entry.output_variables for name, entry in IONIC_MODEL_CATALOG.items()
+}
+
+#: The active-tension models each ionic model can drive. Only Cai is judged: every ionic model supplies Vm, from a
+#: Vm state or, for AlievPanfilov and BuenoOrovio, through ``ioVmTransform``, which the ionic catalogue does not record.
+ACTIVE_TENSION_MODELS_BY_IONIC_MODEL: Final[dict[str, tuple[str, ...]]] = {
+    name: tuple(
+        model for model, active in ACTIVE_TENSION_MODEL_CATALOG.items()
+        if active.drive_signal != "Cai" or entry.supplies_cai
+    )
+    for name, entry in IONIC_MODEL_CATALOG.items()
+}
+
+#: The names each active-tension model's ``outputVariables.activeTension`` lists may hold.
+ACTIVE_TENSION_OUTPUT_VARIABLES: Final[dict[str, tuple[str, ...]]] = {
+    name: entry.output_variables for name, entry in ACTIVE_TENSION_MODEL_CATALOG.items()
+}
+
+_IONIC_OUTPUT_CONSTRAINT = (
+    "Each name is one the selected ionicModel offers (ionic_models: its states, algebraic variables, RATES_<state>, "
+    "and Vm), compared as ionicVariableCompatibility::canonicalName does: in lower case, without _, - or spaces, "
+    "less a leading AV."
+)
+
+_ACTIVE_TENSION_OUTPUT_CONSTRAINT = (
+    "Each name is one the selected activeTensionModel offers (active_tension_models: its states, algebraic "
+    "variables and RATES_<state>), spelled exactly: activeTensionIO compares names as written."
+)
 
 ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
     "top_level": build_group(
@@ -159,6 +191,9 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description="List of ionic variables exported to volumetric fields or trace output.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/genericWriter/ionicModelIO.C', 'src/genericWriter/ionicVariableCompatibility.C'),
             value_kind='word_list',
+            menu_when={"ionicModel": IONIC_OUTPUT_VARIABLES},
+            menu_spelling=IONIC_VARIABLE_SPELLING,
+            constraints=(_IONIC_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.ionic.debug',
@@ -166,20 +201,27 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description="List of ionic variables exported to volumetric fields or trace output.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/genericWriter/ionicModelIO.C'),
             value_kind='word_list',
+            menu_when={"ionicModel": IONIC_OUTPUT_VARIABLES},
+            menu_spelling=IONIC_VARIABLE_SPELLING,
+            constraints=(_IONIC_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.activeTension.export',
             phases=frozenset({'solver'}),
             description='Active-tension variables exported to fields or traces.',
-            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H',),
+            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H', 'src/genericWriter/activeTensionIO.C'),
             value_kind='word_list',
+            menu_when={"$ELECTRO_MODEL_COEFFS.activeTensionModel": ACTIVE_TENSION_OUTPUT_VARIABLES},
+            constraints=(_ACTIVE_TENSION_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.outputVariables.activeTension.debug',
             phases=frozenset({'solver'}),
             description='Active-tension variables printed in debug output.',
-            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H',),
+            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.H', 'src/genericWriter/activeTensionIO.C'),
             value_kind='word_list',
+            menu_when={"$ELECTRO_MODEL_COEFFS.activeTensionModel": ACTIVE_TENSION_OUTPUT_VARIABLES},
+            constraints=(_ACTIVE_TENSION_OUTPUT_CONSTRAINT,),
         ),
         ),
     ),
@@ -1123,7 +1165,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         defaults={},
         entries=(
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.electrodePositions.<electrode>',
+            driver_path='ecgDomains.electrodePositions.<electrode>',
             phases=frozenset({'physics'}),
             description='Shared electrode position vector [m] inherited by ECG domain entries unless overridden.',
             source_refs=('src/electroModels/core/system/electrophysicsSystemBuilder.C', 'src/electroModels/electroDomains/ecgDomain/ecgDomain.C'),
@@ -1134,7 +1176,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver',
+            driver_path='ecgDomains.<name>.ecgSolver',
             phases=frozenset({'physics'}),
             description="ECG solver selector within the ecgDomains sub-dictionary. pseudoECG: dipole approximation, works with any PDE solver. torsoECG: reads phiE from a bath/torso domain, requires bidomainSolver + bathPotentialDomain. eikonalECG: fast activation-time surrogate using precomputed tissue templates, requires eikonalSolver; a 'sampling' sub-dictionary (start, end, deltaT) is mandatory.",
             source_refs=('src/electroModels/electroDomains/ecgDomain/ecgSolver.C', 'src/electroModels/ecgModels/eikonalECG/eikonalECG.C'),
@@ -1145,7 +1187,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.sigmaExtracellular',
+            driver_path='ecgDomains.<name>.sigmaExtracellular',
             phases=frozenset({'physics'}),
             description='Extracellular conductivity fallback value used by pseudoECG solver if a 3D tensor field is not available.',
             source_refs=('src/electroModels/ecgModels/pseudoECGSolver/pseudoECGSolver.H',),
@@ -1154,7 +1196,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.writeEveryTimeStep',
+            driver_path='ecgDomains.<name>.writeEveryTimeStep',
             phases=frozenset({'solver'}),
             description="Whether the ECG domain writes its time-series row every time step instead of only at the case's write times.",
             source_refs=('src/electroModels/electroDomains/ecgDomain/ecgDomain.C', 'src/electroModels/electroDomains/ecgDomain/ecgDomain.H'),
@@ -1165,7 +1207,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.checkGradVm',
+            driver_path='ecgDomains.<name>.checkGradVm',
             phases=frozenset({'solver'}),
             description='Diagnostic for eikonalECG: also evaluates the ECG from fvc::grad of the reconstructed Vm, writes postProcessing/eikonalECG_checkGradVm.dat and prints the largest difference from the main ECG. A check, not a reference.',
             source_refs=('src/electroModels/ecgModels/eikonalECG/eikonalECG.C', 'src/electroModels/ecgModels/eikonalECG/README.md'),
@@ -1173,10 +1215,10 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='boolean',
             typical_value='false',
             allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.sampling.start',
+            driver_path='ecgDomains.<name>.sampling.start',
             phases=frozenset({'physics'}),
             description='Start of the Vm-response interpolation window [s] for eikonalECG.',
             source_refs=('src/electroModels/ecgModels/eikonalECG/eikonalECG.C',),
@@ -1185,10 +1227,10 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
             unit='s',
             typical_value='0',
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.sampling.end',
+            driver_path='ecgDomains.<name>.sampling.end',
             phases=frozenset({'physics'}),
             description='End of the Vm-response interpolation window [s] for eikonalECG.',
             source_refs=('src/electroModels/ecgModels/eikonalECG/eikonalECG.C',),
@@ -1197,10 +1239,10 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
             unit='s',
             typical_value='0.5',
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.sampling.deltaT',
+            driver_path='ecgDomains.<name>.sampling.deltaT',
             phases=frozenset({'physics'}),
             description='Time step of the Vm-response interpolation window [s] for eikonalECG.',
             source_refs=('src/electroModels/ecgModels/eikonalECG/eikonalECG.C',),
@@ -1209,113 +1251,113 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
             unit='s',
             typical_value='0.005',
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         # This opt-in block has no defaults: an eikonal ECG case normally uses
         # compiled templates, and populating a nested default would silently
         # change that scientific choice.  The cardiac semantic validator
         # validates a configured block as a unit before execution.
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.ionicModel',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.ionicModel',
             phases=frozenset({'physics'}),
             description='Ionic model of the single cell paced to generate one template per ionicHeterogeneity region.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',),
             value_kind='word',
             allowed_bindings={"<name>": None},
             constraints=('Required when personalizedTemplates is configured; validated as a cardiac semantic block.',),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.tissue',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.tissue',
             phases=frozenset({'physics'}),
             description='Tissue selector passed to the template ionic model.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',),
             value_kind='enum',
             enum_values=('epicardialCells', 'mCells', 'endocardialCells', 'myocyte'),
             allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         openfoam_table_entry(
             ODE_TABLE,
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.solver',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.solver',
             phases=frozenset({'physics'}),
             description='ODE solver used while pacing the template cells.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',),
             notes='ionicTemplates hands ionicModelConfig to ionicModel::New; ionicModel::odeSolver passes it to ODESolver::New, which reads it with dict.get<word>("solver") (ODESolverNew.C), so it is required whenever the ionic model builds an ODESolver: every non-batched model.',
             allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.ionicModel": ODE_SOLVER_MODELS},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.personalizedTemplates.ionicModelConfig.ionicModel": ODE_SOLVER_MODELS},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.absTol',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.absTol',
             phases=frozenset({'physics'}), description='Absolute ODE tolerance for pacing the template cells.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.relTol',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.relTol',
             phases=frozenset({'physics'}), description='Relative ODE tolerance for pacing the template cells.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.batchedSubsteps',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.batchedSubsteps',
             phases=frozenset({'physics'}), description='Fixed-step substeps for a batched ionic model used to generate templates.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='integer', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_start',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_start',
             phases=frozenset({'physics'}), description='S1 pacing start time for template anchors [ms].',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', unit='ms', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_period_S1',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_period_S1',
             phases=frozenset({'physics'}), description='S1 pacing cycle length for template anchors [ms].',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', unit='ms', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_duration',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_duration',
             phases=frozenset({'physics'}), description='S1 pacing pulse duration for template anchors [ms].',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', unit='ms', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_amplitude',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_amplitude',
             phases=frozenset({'physics'}), description='Model-scaled S1 stimulus amplitude for template anchors.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.nstim1',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.nstim1',
             phases=frozenset({'physics'}), description='S1 pulse count; personalizedTemplates.nBeats overrides this value.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='integer', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.nstim2',
+            driver_path='ecgDomains.<name>.personalizedTemplates.ionicModelConfig.singleCellStimulus.nstim2',
             phases=frozenset({'physics'}), description='Optional S2 pulse count; must be zero when supplied.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='integer', allowed_bindings={"<name>": None},
             constraints=('personalizedTemplates rejects non-zero nstim2.',),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.nBeats',
+            driver_path='ecgDomains.<name>.personalizedTemplates.nBeats',
             phases=frozenset({'physics'}), description='Number of paced S1 beats before capturing the final template response; 1 when regionStates is set.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='integer', allowed_bindings={"<name>": None},
             constraints=('At least one; required when personalizedTemplates is configured without regionStates.',),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.$regionStates_present": False},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.personalizedTemplates.$regionStates_present": False},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.regionStates',
+            driver_path='ecgDomains.<name>.personalizedTemplates.regionStates',
             phases=frozenset({'physics'}),
             description=(
                 "File in the setIonicRestartState map format (regionStates { <region> \"<Model>State file\"; }), relative "
@@ -1324,26 +1366,26 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             ),
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='word', allowed_bindings={"<name>": None},
             notes="The same file seeds a monodomain run through setIonicRestartState, so both start from the same cells. A region the file lacks, or states the ionic model does not accept, are fatal.",
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.duration',
+            driver_path='ecgDomains.<name>.personalizedTemplates.duration',
             phases=frozenset({'physics'}), description='Final-beat template capture duration [s].',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', unit='s', allowed_bindings={"<name>": None},
             constraints=('Required, positive, and no longer than one S1 period when personalizedTemplates is configured.',),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates.dt',
+            driver_path='ecgDomains.<name>.personalizedTemplates.dt',
             phases=frozenset({'physics'}), description='Template-generator integration and capture step [s].',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', unit='s', allowed_bindings={"<name>": None},
             constraints=('Required and positive when personalizedTemplates is configured.',),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgSolver": "eikonalECG"},
-            required_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.$personalizedTemplates_present": True},
+            applicable_when={"ecgDomains.<name>.ecgSolver": "eikonalECG"},
+            required_when={"ecgDomains.<name>.$personalizedTemplates_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.electrodePositions.<electrode>',
+            driver_path='ecgDomains.<name>.electrodePositions.<electrode>',
             phases=frozenset({'physics'}),
             description='Per-electrode position vector [m] in the ECG domain block.',
             source_refs=('src/electroModels/electroDomains/ecgDomain/ecgDomain.C',),
@@ -1355,7 +1397,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.torsoSurface',
+            driver_path='ecgDomains.<name>.torsoSurface',
             phases=frozenset({'physics'}),
             description="Optional STL surface of the torso, as a path relative to the case directory, in the mesh's units (metres). The centres of its faces become the ECG evaluation points, and the ECG potential on the surface is written as VTK under postProcessing/ECG. When absent, no surface is loaded.",
             source_refs=('src/genericWriter/ecgModelIO.C', 'src/genericWriter/ecgModelIO.H', 'src/electroModels/electroDomains/ecgDomain/ecgDomain.C'),
@@ -1366,7 +1408,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.coupling.electroDomainCoupler',
+            driver_path='ecgDomains.<name>.coupling.electroDomainCoupler',
             phases=frozenset({'physics'}),
             description='Optional ECG-domain coupling selector dispatched through electroDomainCoupler.',
             source_refs=('src/electroModels/core/system/electrophysicsSystemBuilder.C', 'src/electroModels/electroCouplers/electroDomainCoupler.C'),
@@ -1377,7 +1419,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.ecgVerificationModel',
+            driver_path='ecgDomains.<name>.ecgVerificationModel',
             phases=frozenset({'physics'}),
             description='Explicit choice of ECG verification model when no nested verificationModel block is present.',
             source_refs=('src/electroModels/core/verificationModels/ecgVerificationModel.C', 'src/electroModels/ecgModels/eikonalECG/eikonalECG.C'),
@@ -1390,7 +1432,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # block.  It is a supported source-compatible alias surface, not a
         # generic verifier schema: alpha remains model-specific elsewhere.
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type',
+            driver_path='ecgDomains.<name>.verificationModel.type',
             phases=frozenset({'physics'}),
             description='Runtime-selected ECG verification model; this nested selector takes precedence over ecgVerificationModel.',
             source_refs=('src/electroModels/core/verificationModels/ecgVerificationModel.C',),
@@ -1400,18 +1442,18 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.enabled',
+            driver_path='ecgDomains.<name>.verificationModel.enabled',
             phases=frozenset({'physics'}), description='Enable the selected manufactured ECG verifier.',
             source_refs=('src/verificationModels/ecgVerification/manufacturedPseudoECGVerifier.C', 'src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C'),
             value_kind='boolean', allowed_bindings={"<name>": None},
             applicable_when={"$ecgDomains_present": True},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.dimension',
+            driver_path='ecgDomains.<name>.verificationModel.dimension',
             phases=frozenset({'physics'}), description='Geometric dimension used by pseudo- or eikonal-ECG manufactured verification.',
             source_refs=('src/verificationModels/ecgVerification/manufacturedPseudoECGVerifier.C', 'src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C'),
             value_kind='enum', enum_values=('1D', '2D', '3D'), allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
         ),
         # Real, native-read key: manufacturedPseudoECGVerifier.C
         # `anisotropic_ = cfg.lookupOrDefault<Switch>("anisotropic", false)`.
@@ -1421,7 +1463,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # is narrower than its dimension/referenceQuadratureOrder siblings
         # above.
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.anisotropic',
+            driver_path='ecgDomains.<name>.verificationModel.anisotropic',
             phases=frozenset({'physics'}),
             description="Whether the manufactured pseudo-ECG reference uses its anisotropic solution branch (the sin^2(pi x)*sin^2(pi y)*sin^2(pi z) field), rather than the isotropic default. Must be yes exactly when the tissue verifier ($ELECTRO_MODEL_COEFFS.verificationModel.type) is manufacturedAnisotropicMonodomainVerifier, and no otherwise: cardiacfoam.validation refuses a mismatch by name, in either direction. 3D-only: the solver raises a FatalError if this is set true while verificationModel.dimension resolves to anything but 3D.",
             source_refs=('src/verificationModels/ecgVerification/manufacturedPseudoECGVerifier.C',),
@@ -1431,71 +1473,71 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
                 'Only read by manufacturedPseudoECGVerifier. Native FatalError if true and verificationModel.dimension is not 3D.',
                 'Must equal ($ELECTRO_MODEL_COEFFS.verificationModel.type == "manufacturedAnisotropicMonodomainVerifier"); refused by name otherwise.',
             ),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier',)},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier',)},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.k',
+            driver_path='ecgDomains.<name>.verificationModel.k',
             phases=frozenset({'physics'}),
             description="Wave vector of the manufactured eikonal reference the eikonal-ECG verifier evaluates. Default by dimension: (1 0 0) in 1D, (1 1 0) in 2D, (1 1 1) in 3D.",
             source_refs=('src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C', 'src/verificationModels/eikonalVerification/manufacturedEikonalReference.H'),
             value_kind='vector3', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',)},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',)},
         ),
         # manufacturedTemplate.H's readManufacturedTemplate compares the word
         # with "sine" only, so any other spelling runs the single event.
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.template',
+            driver_path='ecgDomains.<name>.verificationModel.template',
             phases=frozenset({'physics'}),
             description='The manufactured voltage template U(s), s = t - psi, that eikonalECG evaluates and the eikonal-ECG verifier integrates: one action-potential-like event (singleEvent), or sin(2 pi s) (sine).',
             source_refs=('src/electroModels/ecgModels/eikonalECG/manufacturedTemplate.H', 'src/electroModels/ecgModels/eikonalECG/eikonalECG.C', 'src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C'),
             value_kind='enum', enum_values=('singleEvent', 'sine'), default='singleEvent',
             allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',)},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',)},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.templateDuration',
+            driver_path='ecgDomains.<name>.verificationModel.templateDuration',
             phases=frozenset({'physics'}),
             description='Duration of the singleEvent template: the time from the middle of its upstroke (s = 0) to the middle of its repolarisation.',
             source_refs=('src/electroModels/ecgModels/eikonalECG/manufacturedTemplate.H',),
             value_kind='scalar', unit='ms', default='64', allowed_bindings={"<name>": None},
             applicable_when={
-                "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',),
-                "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.template": ('singleEvent',),
+                "ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',),
+                "ecgDomains.<name>.verificationModel.template": ('singleEvent',),
             },
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.templateRise',
+            driver_path='ecgDomains.<name>.verificationModel.templateRise',
             phases=frozenset({'physics'}),
             description='Rise time of the singleEvent template: its tanh upstroke goes from 10% to 90% in this time, and its repolarisation back in the same.',
             source_refs=('src/electroModels/ecgModels/eikonalECG/manufacturedTemplate.H',),
             value_kind='scalar', unit='ms', default='4', allowed_bindings={"<name>": None},
             applicable_when={
-                "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',),
-                "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.template": ('singleEvent',),
+                "ecgDomains.<name>.verificationModel.type": ('manufacturedEikonalECGVerifier',),
+                "ecgDomains.<name>.verificationModel.template": ('singleEvent',),
             },
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.domain',
+            driver_path='ecgDomains.<name>.verificationModel.domain',
             phases=frozenset({'physics'}),
             description='The manufactured ECG reference domain: the unit cube, or the 3D sealed spherical shell.',
             source_refs=('src/verificationModels/ecgVerification/manufacturedPseudoECGVerifier.C', 'src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C'),
             value_kind='enum', enum_values=('cube', 'shell'), default='cube', allowed_bindings={"<name>": None},
             constraints=('Native FatalError for shell unless verificationModel.dimension resolves to 3D, and for shell with anisotropic yes.',),
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.referenceQuadratureOrder',
+            driver_path='ecgDomains.<name>.verificationModel.referenceQuadratureOrder',
             phases=frozenset({'physics'}), description='Reference quadrature order for pseudo- or eikonal-ECG manufactured verification.',
             source_refs=('src/verificationModels/ecgVerification/manufacturedPseudoECGVerifier.C', 'src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C'),
             value_kind='integer', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
         ),
         DictEntry(
-            driver_path='$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.checkQuadratureOrders',
+            driver_path='ecgDomains.<name>.verificationModel.checkQuadratureOrders',
             phases=frozenset({'physics'}), description='Quadrature orders compared with the reference manufactured ECG integral.',
             source_refs=('src/verificationModels/ecgVerification/manufacturedPseudoECGVerifier.C', 'src/verificationModels/ecgVerification/manufacturedEikonalECGVerifier.C'),
             value_kind='integer_list', allowed_bindings={"<name>": None},
-            applicable_when={"$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
+            applicable_when={"ecgDomains.<name>.verificationModel.type": ('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier')},
         ),
         ),
     ),
@@ -1914,7 +1956,12 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.C', 'src/electroModels/myocardiumModels/singleCellSolver/singleCellSolver.C'),
             value_kind='enum',
             enum_values=('NashPanfilov', 'LandNiederer', 'LandNiedererTWorld', 'NashPanfilovBatched', 'LandNiedererBatched', 'LandNiedererTWorldBatched', 'ManufacturedElectromechanics'),
-            constraints=('Only applicable for singleCellSolver.',),
+            constraints=(
+                'Only applicable for singleCellSolver.',
+                'A model whose drive_signal (active_tension_models) is Cai needs an ionicModel with a Cai state '
+                '(ionicModel::hasSignal).',
+            ),
+            menu_when={"ionicModel": ACTIVE_TENSION_MODELS_BY_IONIC_MODEL},
             applicable_when={"myocardiumSolver": "singleCellSolver"},
         ),
         DictEntry(
@@ -1938,7 +1985,7 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.initialStates.<state_name>',
-            description="Per-state initial-value override for the selected active-tension model. Flat sibling of activeTensionModel inside <solver>Coeffs -- 'initialStates { <state_name> <value>; ... }' directly at that level. <state_name> must be exactly a name from that model's 'states' list in active_tension_catalog.py (e.g. LandNiederer: Ca_TRPN, TmBlocked, XW, XS, ZETAS, ZETAW).",
+            description="Per-state initial-value override for the selected active-tension model. Flat sibling of activeTensionModel inside <solver>Coeffs -- 'initialStates { <state_name> <value>; ... }' directly at that level. <state_name> must be exactly a name from that model's 'states' list in active_tension_catalog.py (e.g. LandNiederer: XS, XW, TRPN, TmBlocked, ZETAS, ZETAW, Cd).",
             source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
             notes="Unknown state names are silently ignored (dict.found(name) check), not a fatal error.",
             value_kind='scalar',

@@ -100,26 +100,74 @@ def test_mpi_wrapped_authorized_solver_is_accepted() -> None:
     )
 
 
-def test_a_manifest_that_declares_outputs_authorises_its_utility(tmp_path) -> None:
-    """Auxiliary commands are the stack's, derived from its manifests, so no provider restates them."""
-    from pathlib import Path
+def _with_repository(context, root):
+    import dataclasses
 
-    from omnidriver.core.utility_catalog import ProducesEntry, UtilityManifest
+    from omnidriver.core.repository import Repository
 
-    def manifest(name: str, produces: tuple) -> UtilityManifest:
-        return UtilityManifest(
-            name=name, description="d", purpose="", inputs=(), requires_mesh=False, flags=(), example="",
-            category="mesh", source_path=Path(tmp_path), produces=produces,
-        )
+    return dataclasses.replace(context, repository=Repository(
+        root=root, plugin="toy", tutorials=root / "tutorials", source=root / "src", scripts=root / "scripts",
+    ))
 
-    class WithUtilities(ToyProvider):
-        def get_utility_manifests(self) -> dict:
-            return {
-                "writes": manifest("writes", (ProducesEntry(artifact_id="f", path_pattern="0/field", format="openfoam_field"),)),
-                "silent": manifest("silent", ()),
-            }
 
-    context = driver_context(WithUtilities(), source="test:commands")
-    assert context.stack.call("get_auxiliary_commands") == frozenset({"writes"})
-    assert validate_workflow_commands(_dag("writes"), driver_context=context) == ()
-    assert {d.code for d in validate_workflow_commands(_dag("silent"), driver_context=context)}
+class _WithUtilities(ToyProvider):
+    def get_utilities(self, *, repository) -> dict:
+        from omnidriver.core.utility_catalog import Utility
+
+        return {"silent": Utility(name="silent")}
+
+
+def test_a_utility_the_supplied_repository_builds_is_authorized_whatever_it_writes(tmp_path) -> None:
+    context = _with_repository(driver_context(_WithUtilities(), source="test:commands"), tmp_path)
+    assert validate_workflow_commands(_dag("silent"), driver_context=context) == ()
+    assert context.stack.call("get_auxiliary_commands") == frozenset()
+
+
+def test_without_a_repository_no_utility_is_authorized() -> None:
+    context = driver_context(_WithUtilities(), source="test:commands")
+    (refusal,) = validate_workflow_commands(_dag("silent"), driver_context=context)
+    assert refusal.code == "unknown_workflow_command"
+    assert "no repository script or utility is declared" in refusal.message
+
+
+_PROBLEM = "broken/utility.manifest: 'description' is required and must be a string"
+
+
+class _WithAMalformedUtility(ToyProvider):
+    def get_utilities(self, *, repository) -> dict:
+        from omnidriver.core.utility_catalog import Utility
+
+        return {"silent": Utility(name="silent"), "broken": Utility(name="broken", manifest_problem=_PROBLEM)}
+
+
+def _malformed_context(tmp_path):
+    return _with_repository(driver_context(_WithAMalformedUtility(), source="test:commands"), tmp_path)
+
+
+def test_a_step_that_runs_a_utility_with_a_malformed_manifest_is_refused_by_name(tmp_path) -> None:
+    (refusal,) = validate_workflow_commands(_dag("broken"), driver_context=_malformed_context(tmp_path))
+    assert (refusal.code, refusal.field) == ("utility_manifest_malformed", "s")
+    assert "'broken'" in refusal.message and _PROBLEM in refusal.message
+
+
+def test_the_refusal_follows_the_utility_under_an_mpi_launcher(tmp_path) -> None:
+    dag = {"steps": [{"id": "s", "command": "mpirun", "args": ["-np", "2", "broken", "-parallel"]}]}
+    (refusal,) = validate_workflow_commands(dag, driver_context=_malformed_context(tmp_path))
+    assert (refusal.code, refusal.field) == ("utility_manifest_malformed", "s.args")
+
+
+def test_a_malformed_manifest_refuses_no_other_step(tmp_path) -> None:
+    context = _malformed_context(tmp_path)
+    assert validate_workflow_commands(_dag("silent"), driver_context=context) == ()
+    assert validate_workflow_commands(
+        {"steps": [{"id": "s", "command": "mpirun", "args": ["-np", "2", "silent"]}]}, driver_context=context,
+    ) == ()
+
+
+def test_describe_lists_a_utility_with_a_malformed_manifest_and_authorizes_only_the_others(tmp_path) -> None:
+    from omnidriver.core.capability_manifest import capability_manifest
+
+    manifest = capability_manifest(_malformed_context(tmp_path))
+    assert manifest["utilities"]["broken"]["manifest_problem"] == _PROBLEM
+    assert "manifest_problem" not in manifest["utilities"]["silent"]
+    assert manifest["allowed_commands"]["utilities"] == ["silent"]

@@ -63,40 +63,7 @@ def plan_diagnostics(
         ),
         solver_root=source_root,
     )
-    utilities = _utility_manifest_diagnostics(driver_context, workflow_dag)
-    return catalog + function_objects + keys + schemes + snapshot_diagnostics(env) + rules + utilities
-
-
-def _step_programs(workflow_dag: dict[str, Any] | None) -> set[str]:
-    programs: set[str] = set()
-    for step in (workflow_dag or {}).get("steps", ()):
-        command = step.get("command")
-        words = command.split() if isinstance(command, str) else list(command or ())
-        if words:
-            programs.add(PurePosixPath(str(words[0])).name)
-    return programs
-
-
-def _utility_manifest_diagnostics(driver_context: Any, workflow_dag: dict[str, Any] | None) -> tuple[StrictDiagnostic, ...]:
-    """Each manifest of a utility the plan runs compared with the C++ its supplied repository builds it from."""
-    from .utility_scanner import utility_manifest_report
-
-    repository = getattr(driver_context, "repository", None)
-    manifests = driver_context.stack.call("get_utility_manifests")
-    run = _step_programs(workflow_dag) & set(manifests)
-    if repository is None or not run:
-        return ()
-    levels = {"disagreement": "warning", "uncatalogued": "info", "unread": "info"}
-    return tuple(
-        diagnostic(
-            levels[item["kind"]], f"utility_manifest_{item['kind']}",
-            f"{item['utility']} {item['flag'] or ''}: "
-            + (item.get("note") or f"the C++ declares it ({item['source']}), and the manifest lacks it"),
-            source=item.get("source") or str(manifests[item["utility"]].source_path), field=item["flag"] or "",
-            detail=item,
-        )
-        for item in utility_manifest_report(repository.root, manifests, utilities=run)["findings"]
-    )
+    return catalog + function_objects + keys + schemes + snapshot_diagnostics(env) + rules
 
 
 def _scanned_reader(driver_context: Any, source_root: Path, scratch_root: Path | None):

@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 import copy
-import sys
 
 import pytest
-import sympy  # noqa: F401  a missing [symbolic] extra must fail these tests, not skip them
 
-from omnidriver.core.refusal import failure
 from omnidriver.verifier.problem import ProblemError, load_problem
 from omnidriver.verifier.residual import cell_model_verdict, residual_verdict
 
@@ -79,13 +76,6 @@ def test_an_exact_field_with_flux_through_a_face_fails_the_boundary():
     entry = residual_verdict(problem)["dimensions"][0]
     assert entry["status"] == "failed"
     assert entry["boundary"]["x=0"] != "0"
-
-
-def test_without_sympy_the_check_is_refused_by_name(monkeypatch):
-    monkeypatch.setitem(sys.modules, "sympy", None)
-    with pytest.raises(Exception) as caught:
-        residual_verdict(load_problem("fda_monodomain"))
-    assert failure(caught.value)["code"] == "required_check_unavailable"
 
 
 def test_the_residual_reads_the_equation_from_the_data():
@@ -228,16 +218,16 @@ def test_the_anisotropic_problem_has_zero_residual_with_a_nonzero_source():
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("2*sigma_xy*pi*sin(2*pi*x)", "sigma_xy*pi*sin(2*pi*x)"),
-        ("2*sigma_xz*pi*sin(2*pi*x)", "2*sigma_yz*pi*sin(2*pi*x)"),
-        ("sigma_yy*sin(pi*x)**2*2*pi**2*cos(2*pi*y)", "sigma_yy*sin(pi*x)**2*pi**2*cos(2*pi*y)"),
+        ("sigma_xy", "(sigma_xy/2)"),
+        ("sigma_xz", "sigma_yz"),
+        ("sigma_yy", "(sigma_yy/2)"),
     ],
 )
-def test_a_transcription_error_in_the_hessian_shows_as_a_source_difference(old, new):
+def test_a_wrong_hessian_shows_as_a_source_difference(old, new):
     problem = load_problem("anisotropic_monodomain")
     text = problem["fields"]["LF"]["3"]
     assert old in text
-    problem["fields"]["LF"]["3"] = text.replace(old, new, 1)
+    problem["fields"]["LF"]["3"] = text.replace(old, new)
     verdict = residual_verdict(problem)
     assert verdict["status"] == "failed"
     assert verdict["dimensions"][0]["residuals"]["pde"] != "0"

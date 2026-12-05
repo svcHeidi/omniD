@@ -68,6 +68,25 @@ def test_misspelled_electro_properties_key_is_refused_by_name():
     assert excinfo.value.code == "unknown_key"
 
 
+def test_an_ecg_domain_key_validates_at_the_top_level_under_its_instance_label():
+    """``ecgDomains`` is a top-level block; ``ECG`` is the case's own label for one domain."""
+    value_kind, validated = record_key_validator(
+        "constant/electroProperties", ("ecgDomains", "ECG", "ecgSolver"), "pseudoECG",
+    )
+    assert value_kind == "enum"
+    assert validated is True
+
+
+def test_an_ecg_domain_key_under_a_solver_coeffs_block_is_refused():
+    """The solver reads ``ecgDomains`` beside ``<solver>Coeffs``, never inside it: a study that writes the key there
+    would change nothing."""
+    with pytest.raises(TutorialRecordError) as excinfo:
+        record_key_validator(
+            "constant/electroProperties", ("monodomainSolverCoeffs", "ecgDomains", "ECG", "ecgSolver"), "pseudoECG",
+        )
+    assert excinfo.value.code == "unknown_key"
+
+
 def test_a_first_segment_not_in_the_solver_vocabulary_is_refused():
     """Refused, though ``overrides._catalog_entry_for`` would accept it as $ELECTRO_MODEL_COEFFS."""
     with pytest.raises(TutorialRecordError):

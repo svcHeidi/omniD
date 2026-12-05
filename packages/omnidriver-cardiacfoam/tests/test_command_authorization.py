@@ -1,17 +1,15 @@
-"""Cardiac-plugin-owned halves of command authorization: its own solver, its
-unmanifested utilities and its bundled utility manifests.
+"""Cardiac-plugin-owned halves of command authorization: its own solver, and the utilities of the supplied
+cardiacFOAM repository.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
-from omnidriver.core.plugin_interface import driver_context as _driver_context, load_plugin_context
-from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
+from omnidriver.core.plugin_interface import driver_context as _driver_context
 from omnidriver.core.runtime.workflow import validate_workflow_commands
+from omnidriver.core.utility_catalog import repository_utilities
+from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
+from utility_tree import with_utilities
 
 # Supplied, not discovered: with a second adapter installed there is no default.
 _CTX = _driver_context(
@@ -24,49 +22,55 @@ def _dag(command: str) -> dict:
 
 
 def test_cardiac_plugin_authorizes_its_own_solver() -> None:
-    context = _CTX
-    errors = [
-        d for d in validate_workflow_commands(_dag("cardiacFoam"), driver_context=context)
-        if d.level == "error"
-    ]
+    errors = [d for d in validate_workflow_commands(_dag("cardiacFoam"), driver_context=_CTX) if d.level == "error"]
     assert errors == []
 
 
-def test_cardiac_utilities_come_from_the_plugin() -> None:
-    context = _CTX
-    manifests = context.stack.call("get_utility_manifests")
-    assert "listCellModelsVariables" in manifests
-    generic = load_plugin_context("openfoam-environment")
-    assert generic.stack.call("get_utility_manifests") == {}
+def test_a_utility_is_authorized_by_the_supplied_repository_that_builds_it(tmp_path) -> None:
+    context = with_utilities(_CTX, tmp_path, "bathBidomainInterfaceMetrics")
+    assert set(repository_utilities(context)) == {"bathBidomainInterfaceMetrics"}
+    assert validate_workflow_commands(_dag("bathBidomainInterfaceMetrics"), driver_context=context) == ()
+
+
+def test_without_a_repository_no_utility_is_authorized_and_the_refusal_says_so() -> None:
+    (refusal,) = validate_workflow_commands(_dag("bathBidomainInterfaceMetrics"), driver_context=_CTX)
+    assert refusal.code == "unknown_workflow_command"
+    assert "pass --repo" in refusal.message
 
 
 def test_the_solver_is_the_only_command_credited_with_a_runs_artifacts() -> None:
     """Only solver_commands() may be credited with a run's artifacts (normalize_workflow_dag)."""
     assert _CTX.stack.call("get_solver_commands") == frozenset({"cardiacFoam"})
-    manifests = _CTX.stack.call("get_utility_manifests")
-    assert _CTX.stack.call("get_auxiliary_commands") == frozenset(name for name, manifest in manifests.items() if manifest.produces)
+    assert _CTX.stack.call("get_auxiliary_commands") == frozenset()
 
 
-def test_utility_manifests_are_not_a_shared_mutable_dict() -> None:
-    """The cache hands every caller the same object, so none may corrupt it for the others."""
-    from omnidriver.core.utility_catalog import load_utility_manifests
-
-    cached = load_utility_manifests(_CTX.providers[-1].get_utility_manifests()["listCellModelsVariables"].source_path.parents[1])
-    with pytest.raises(TypeError):
-        cached["injected"] = object()  # type: ignore[index]
-
-    # The most specific provider, last in the ordered stack, is cardiacFoam.
-    plugin = _CTX.providers[-1]
-    handed_out = plugin.get_utility_manifests()
-    handed_out["injected"] = object()
-    assert "injected" not in plugin.get_utility_manifests()
+_BROKEN = {"sweepCurrents": 'name = "sweepCurrent"\ndescription = "d"\n'}
+_MISNAMED = "'name' is 'sweepCurrent'; the Make/files EXE rule beside it builds 'sweepCurrents'"
 
 
-def test_plugin_utility_root_is_its_own_bundled_data() -> None:
-    """Core has no knowledge of where any plugin's utility manifests live."""
-    from omnidriver.cardiacfoam import cardiacfoam_plugin
+def test_describe_lists_a_wrongly_described_utility_with_what_is_wrong_with_it(tmp_path, capsys, monkeypatch) -> None:
+    import json
 
-    root = Path(cardiacfoam_plugin.__file__).parent / "utilities"
-    manifests = _CTX.providers[-1].get_utility_manifests()
-    assert all(manifest.source_path.is_relative_to(root) for manifest in manifests.values())
-    assert "listCellModelsVariables" in manifests
+    from omnidriver.cli import main
+
+    monkeypatch.delenv(CardiacFoamPlugin.get_profile().cxx_mapping.source_root_variable, raising=False)
+    root = with_utilities(_CTX, tmp_path, "sweepCurrents", "listCellModelsVariables", manifests=_BROKEN).repository.root
+    assert main(["describe", "--repo", str(root)]) == 0
+    manifest = json.loads(capsys.readouterr().out)["capability_manifest"]
+    assert _MISNAMED in manifest["utilities"]["sweepCurrents"]["manifest_problem"]
+    assert "command_line" in manifest["utilities"]["sweepCurrents"]
+    assert "manifest_problem" not in manifest["utilities"]["listCellModelsVariables"]
+    assert manifest["allowed_commands"]["utilities"] == ["listCellModelsVariables"]
+
+
+def test_a_step_runs_the_other_utilities_of_a_repository_with_a_wrongly_described_one(tmp_path) -> None:
+    context = with_utilities(_CTX, tmp_path, "sweepCurrents", "listCellModelsVariables", manifests=_BROKEN)
+    assert validate_workflow_commands(_dag("listCellModelsVariables"), driver_context=context) == ()
+    assert validate_workflow_commands(_dag("cardiacFoam"), driver_context=context) == ()
+
+
+def test_a_step_that_runs_a_wrongly_described_utility_is_refused_by_name(tmp_path) -> None:
+    context = with_utilities(_CTX, tmp_path, "sweepCurrents", manifests=_BROKEN)
+    (refusal,) = validate_workflow_commands(_dag("sweepCurrents"), driver_context=context)
+    assert refusal.code == "utility_manifest_malformed"
+    assert "'sweepCurrents'" in refusal.message and _MISNAMED in refusal.message

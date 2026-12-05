@@ -27,7 +27,7 @@ repository root.
 
 ## For Plugin Authors
 
-> **New to writing a plugin?** Read `AGENT_GUIDE.md`, "Plugin Guide": the contract table and a minimal plugin that is tested against the code.
+> **New to writing a plugin?** Read `agent-handbook/builder.md`, "Plugin Guide": the contract table and a minimal plugin that is tested against the code.
 
 | File | Role | Why you must read it |
 |---|---|---|
@@ -46,7 +46,7 @@ repository root.
 
 Only the identity is required (`plugin_name`, `plugin_id`, `plugin_version`,
 `plugin_api_version`). Which members each operation needs, and what a stack
-answers without them, is the table in `AGENT_GUIDE.md`, "Plugin Guide"; `provider_stack.MEMBERS` is the authority.
+answers without them, is the table in `agent-handbook/builder.md`, "Plugin Guide"; `provider_stack.MEMBERS` is the authority.
 
 ---
 
@@ -55,8 +55,8 @@ answers without them, is the table in `AGENT_GUIDE.md`, "Plugin Guide"; `provide
 | File | Role |
 |---|---|
 | `AGENT_GUIDE.md` | Agent CLI reference: `omnidriver` commands, stack selection, RunDocument, case folders, sweeps, post-processing, plugin guide. |
-| `packages/omnidriver-verifier/` | `omnidriver-verify`, the manufactured-problem library and its checks (`problems`, `show`, `residual`, `cell-model`, `norms`, `compare`), each answering in JSON. |
-| `packages/omnidriver-agents/` | `omnidriver-agents`, the harness that runs one task under agent CLIs with and without omniD and writes a task record per trial. It imports nothing from omniD; its plan is `docs/superpowers/plans/2026-10-09-agent-harness.md`. |
+| `packages/omnidriver-verifier/` | `omnidriver-verify`, the manufactured-problem library and its checks (`problems`, `show`, `residual`, `cell-model`, `norms`, `compare`), each answering in JSON; `mms.py` reads each problem's mathematics from a supplied cardiac-mms checkout. |
+| `packages/omnidriver-agents/` | `omnidriver-agents`, the harness that runs one task under agent CLIs with and without omniD and writes a task record per trial. It imports nothing from omniD. |
 
 ### Environment Variables
 
@@ -67,6 +67,9 @@ Core reads three variables of its own:
 | `OMNIDRIVER_ALLOWED_RUNS_ROOT` | Restrict where `--fresh` may delete and where a run document's `caseRoot`/`outputDir` may resolve; recommended in production. |
 | `OMNIDRIVER_SCRATCH_DIR` | The scratch root a staging command writes under, when `--scratch-dir` is not given. No default. |
 | `OMNIDRIVER_CASES_ROOT` | The cases root when `--cases-root` is not given; a repository's tutorials folder selects that repository. |
+
+`omnidriver-verify` reads one: `CARDIAC_MMS_ROOT`, the cardiac-mms checkout a problem's mathematics is read from, when
+`--mms-root` is not given. No default.
 
 Every solver variable (`OPENFOAM_BASHRC`, `OPENCARP_MPI_BIN`, `TORCHCOR_BIN`,
 the source-root variables, ...) is declared in that solver's manifest:

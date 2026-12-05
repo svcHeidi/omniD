@@ -1,12 +1,28 @@
-"""The committed catalog, as generated from openCARP v18.1's +Help."""
+"""The committed catalog, keyed by the openCARP release whose +Help generated it."""
 from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
 
 from omnidriver.opencarp.catalog import load_catalog, template_name
 
-def test_identity_is_the_binary_and_carries_no_repository_url():
-    identity = load_catalog().identity
-    assert identity["tag"] == "v18.1"
-    assert set(identity) == {"tag", "hash"}      # never the CI URL
+BUILDINFO = Path(__file__).parent / "fixtures" / "buildinfo-v18.1.txt"
+
+def test_identity_is_the_release_version_alone():
+    assert load_catalog().identity == {"version": "v18.1"}      # no commit, never the CI URL
+
+
+def test_the_version_is_what_the_binary_reports_as_its_tag(tmp_path):
+    from omnidriver.opencarp.catalog_generation import CatalogError, build_identity
+
+    binary = tmp_path / "openCARP"
+    binary.write_text(f"#!/bin/sh\ncat {BUILDINFO}\n")
+    binary.chmod(0o755)
+    assert build_identity(str(binary), None) == {"version": "v18.1"}
+    binary.write_text("#!/bin/sh\necho 'dyld: Library not loaded' >&2\n")
+    with pytest.raises(CatalogError, match="no release tag"):
+        build_identity(str(binary), None)
 
 
 def test_template_names():

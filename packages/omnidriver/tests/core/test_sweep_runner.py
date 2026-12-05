@@ -271,8 +271,9 @@ def _record_known_catalog_validator(document: str, key_path: tuple, value):
     raise KeyError(f"{document}:{'.'.join(key_path)} not in this test's catalog")
 
 
-def _record_read_current_value(document_path: Path, key_path: tuple):
+def _record_read_current_value(case_root: Path, document: str, key_path: tuple):
     """Mirror the real reader's contract: a KEY-PATH TUPLE in, the current value (or None) out -- matching test_tutorial_records.py's own toy reader."""
+    document_path = Path(case_root) / document
     if not document_path.exists():
         return None
     node = json.loads(document_path.read_text())
@@ -972,7 +973,7 @@ def test_sweep_plan_writes_each_cases_run_document_where_its_launch_command_read
     )
 
     for case in result["cases"]:
-        command = case["plan"]["launch"]["command"]
+        command = case["plan"]["run_document"]["launch"]["command"]
         written = Path(command[command.index("--run-document") + 1])
         assert Path(case["run_document_path"]) == written
         assert json.loads(written.read_text()) == case["plan"]["run_document"]

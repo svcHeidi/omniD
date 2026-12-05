@@ -145,12 +145,12 @@ class CardiacFoamPlugin:
 
         return record_key_catalog(case_root)
 
-    def select_applicable_record_keys(self, keys, case_root) -> tuple:
-        """``keys`` less those the case's solver rules out
-        (``record_key_validation.applicable_record_keys``)."""
-        from omnidriver.cardiacfoam.record_key_validation import applicable_record_keys
+    def partition_record_keys(self, partition, case_root):
+        """``partition`` with the electroProperties keys sorted by the case
+        (``record_key_validation.partition_record_keys``)."""
+        from omnidriver.cardiacfoam.record_key_validation import partition_record_keys
 
-        return applicable_record_keys(keys, case_root)
+        return partition_record_keys(partition, case_root)
 
     def get_agent_guidance(self) -> tuple:
         """What this stack's validator and catalogues enforce, and the
@@ -176,11 +176,15 @@ class CardiacFoamPlugin:
         return case_diagnostics(case_root, mapping=self.get_profile().cxx_mapping)
 
     def get_plan_diagnostics(self, case_root, *, workflow_dag, env, scratch_root, driver_context):
-        """A gmsh step's ``-setnumber`` names against the template they set."""
-        del env, scratch_root, driver_context
+        """A gmsh step's ``-setnumber`` names against the template they set, and, when the plan supplies the C++
+        source, each quoted line of the catalogue's numerics claims against it."""
+        del scratch_root, driver_context
         from omnidriver.cardiacfoam.gmsh_templates import undeclared_setnumber_diagnostics
+        from omnidriver.cardiacfoam.numerics import excerpt_diagnostics
 
-        return undeclared_setnumber_diagnostics(case_root, workflow_dag)
+        source_root = self.get_profile().cxx_mapping.source_root(env)
+        excerpts = excerpt_diagnostics(source_root) if source_root is not None and source_root.is_dir() else ()
+        return undeclared_setnumber_diagnostics(case_root, workflow_dag) + excerpts
 
     def predict_data_artifacts(self, case_root: Path, spec: TutorialSpec) -> tuple[DataArtifact, ...]:
         from omnidriver.cardiacfoam.artifacts_predictor import predict_cardiac_artifacts
@@ -194,8 +198,3 @@ class CardiacFoamPlugin:
 
         return solver_commands()
 
-    def get_utility_manifests(self) -> dict:
-        """This plugin's ``utility.manifest.toml`` sidecars, by command name."""
-        from omnidriver.core.utility_catalog import load_utility_manifests
-
-        return dict(load_utility_manifests(Path(__file__).parent / "utilities"))

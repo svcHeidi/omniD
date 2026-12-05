@@ -6,7 +6,7 @@ from omnidriver.core.runtime.models import DataArtifact, TutorialSpec
 from omnidriver.cardiacfoam.command_authorization import CARDIAC_SOLVER_COMMANDS
 from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
 from omnidriver.cardiacfoam.detection import (
-    electro_properties_declares_block,
+    coeffs_has_block,
     detect_ionic_model_name,
     detect_myocardium_solver_name,
     detect_ionic_export_list,
@@ -127,7 +127,7 @@ def _predict_ecg(case_root: Path) -> tuple[DataArtifact, ...]:
     properties = case_root / "constant" / "electroProperties"
     if not properties.exists():
         return ()
-    if not electro_properties_declares_block(properties, "ecgDomains"):
+    if not electro_properties_has_block(properties, "ecgDomains"):
         return ()
     text = properties.read_text()
     artifacts: list[DataArtifact] = []
@@ -155,7 +155,7 @@ def _predict_purkinje(case_root: Path) -> tuple[DataArtifact, ...]:
     properties = case_root / "constant" / "electroProperties"
     if not properties.exists():
         return ()
-    if not electro_properties_has_block(properties, "conductionNetworkDomains"):
+    if not coeffs_has_block(properties, "conductionNetworkDomains"):
         return ()
     return (
         DataArtifact(

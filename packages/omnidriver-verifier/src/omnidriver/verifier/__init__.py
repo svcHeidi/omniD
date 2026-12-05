@@ -1,1 +1,1 @@
-"""Manufactured verification problems as data, and the checks that tie them to their native implementation."""
+"""Manufactured verification problems as data, and the deterministic checks on a solver's results."""

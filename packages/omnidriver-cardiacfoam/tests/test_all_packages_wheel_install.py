@@ -1,6 +1,6 @@
 """The published distributions work together outside this checkout: an artifact
 gate that builds and installs every wheel into a fresh venv and exercises plugin
-discovery and ``describe``. No case, OpenFOAM or solver binary participates.
+discovery and ``describe``. No real case, OpenFOAM or solver binary participates.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ _PACKAGES = (
     "omnidriver",
     "omnidriver-openfoam",
     "omnidriver-cardiacfoam",
-    "omnidriver-cardiacsubstrate",
+    "omnidriver-cond2cardiac",
     "omnidriver-opencarp",
     "omnidriver-torchcor",
 )
@@ -32,6 +32,15 @@ def _run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) ->
     result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def _foam_dictionary(body: str) -> str:
+    return "FoamFile\n{\n    version 2.0;\n    format ascii;\n    class dictionary;\n}\n" + body
 
 
 @pytest.mark.slow
@@ -74,9 +83,18 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
     probe_root = tmp_path / "probe"
     cases_root = probe_root / "cases"
     cases_root.mkdir(parents=True)
-    # A record's describe needs its native case directory to exist; nothing in it is read.
-    (cases_root / "benchmarks" / "NiedererEtAl2011verification").mkdir(parents=True)
-    (cases_root / "idealizedHeart" / "humanSlab").mkdir(parents=True)
+    # A record's describe checks the case at its hint against the record's signature: the
+    # selections, the documents it names and the regression script.
+    niederer = cases_root / "benchmarks" / "NiedererEtAl2011verification" / "monodomain"
+    _write(niederer / "constant" / "electroProperties", _foam_dictionary(
+        "myocardiumSolver monodomainSolver;\n"
+        "monodomainSolverCoeffs\n{\n    ionicModel TNNPcompactBatched;\n    batchedIntegrator rushLarsen;\n}\n"
+    ))
+    _write(niederer / "regression" / "regressionTest.sh", "#!/bin/sh\n")
+    slab = cases_root / "idealizedHeart" / "humanSlab"
+    _write(slab / "system" / "coordinatesConventionDict", _foam_dictionary("coordinateSystem fiberfoam;\n"))
+    _write(slab / "system" / "setPurkinjeSlabDict", _foam_dictionary(""))
+    _write(slab / "regression" / "regressionTest.sh", "#!/bin/sh\n")
     (cases_root / "idealizedHeart" / "mesh").mkdir()
     clean_environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
     probe = textwrap.dedent(
@@ -104,17 +122,14 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
         assert load_plugin_context("cardiacfoam").stack.call("get_case_runtime_conventions").generated_directory_names
         assert load_plugin_context("cardiacfoam").stack.call("get_case_runtime_conventions").instance_directory_pattern
         assert "blockMesh" in load_plugin_context("cardiacfoam").stack.call("get_environment_commands")
-        assert files("omnidriver.cardiacfoam").joinpath(
-            "utilities/setManufacturedFields/utility.manifest.toml"
-        ).is_file()
 
         assert files("omnidriver.opencarp").joinpath("opencarp_parameters.json").is_file()
 
-        assert "cardiacsubstrate" in discover_plugins()
+        assert "cond2cardiac" in discover_plugins()
         # Same migration as the cardiacFoam assertion above.
-        assert load_plugin_context("cardiacsubstrate").identity.to_json()["providers"][-1]["id"] == "org.omnidriver.cardiacsubstrate"
-        assert load_plugin_context("cardiacsubstrate").stack.call("get_case_runtime_conventions").generated_directory_names
-        assert "blockMesh" in load_plugin_context("cardiacsubstrate").stack.call("get_environment_commands")
+        assert load_plugin_context("cond2cardiac").identity.to_json()["providers"][-1]["id"] == "org.omnidriver.cond2cardiac"
+        assert load_plugin_context("cond2cardiac").stack.call("get_case_runtime_conventions").generated_directory_names
+        assert "blockMesh" in load_plugin_context("cond2cardiac").stack.call("get_environment_commands")
 
         # Core has no path-name default. In a neutral staging call, these are
         # authored inputs, even though the OpenFOAM adapter declares one of
@@ -151,19 +166,26 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
     payload = json.loads(describe)
     assert payload["entry"]["entry_name"] == "niederer2011"
     # Providers are ordered least-specific first; cardiacFoam is the last.
+    stack = json.loads(
+        _run(
+            [str(python), "-m", "omnidriver", "describe", "--plugin", "cardiacfoam"],
+            cwd=probe_root,
+            env=clean_environment,
+        )
+    )
     assert (
-        payload["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
+        stack["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
         == "org.cardiacfoam"
     )
 
-    cardiacsubstrate_describe = _run(
+    cond2cardiac_describe = _run(
         [
             str(python),
             "-m",
             "omnidriver",
             "describe",
             "--plugin",
-            "cardiacsubstrate",
+            "cond2cardiac",
             "--entry",
             "idealizedHeart",
             "--cases-root",
@@ -172,9 +194,16 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
         cwd=probe_root,
         env=clean_environment,
     )
-    cardiacsubstrate_payload = json.loads(cardiacsubstrate_describe)
-    assert cardiacsubstrate_payload["entry"]["entry_name"] == "idealizedHeart"
+    cond2cardiac_payload = json.loads(cond2cardiac_describe)
+    assert cond2cardiac_payload["entry"]["entry_name"] == "idealizedHeart"
+    cond2cardiac_stack = json.loads(
+        _run(
+            [str(python), "-m", "omnidriver", "describe", "--plugin", "cond2cardiac"],
+            cwd=probe_root,
+            env=clean_environment,
+        )
+    )
     assert (
-        cardiacsubstrate_payload["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
-        == "org.omnidriver.cardiacsubstrate"
+        cond2cardiac_stack["capability_manifest"]["plugin_identity"]["providers"][-1]["id"]
+        == "org.omnidriver.cond2cardiac"
     )

@@ -1,4 +1,4 @@
-"""The shape gate: core gains no new OpenFOAM layout token, and its recorded debt only shrinks."""
+"""The shape gate: core gains no new OpenFOAM layout token and names no solver's vocabulary, and its recorded debt only shrinks."""
 from __future__ import annotations
 
 import subprocess
@@ -69,6 +69,53 @@ def test_a_field_trailing_docstring_does_not_count(tmp_path: Path):
         "    x: int = 0\n"
         '    """Renamed from polyMesh 2026-09-26."""\n'
     )
+    baseline = tmp_path / "baseline.txt"
+    baseline.write_text("")
+    assert _gate("--core-src", str(core), "--baseline", str(baseline)).returncode == 0
+
+
+# --- Cardiac vocabulary is counted over the whole text, prose included: core serves every solver. ---
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The refusal table once described a code by the checkout of a cardiac project and its variable.
+        'CODES = {"mms_root_invalid": "the supplied cardiac-mms checkout lacks a generator"}\n',
+        'CODES = {"mms_root_not_supplied": "needs --mms-root or CARDIAC_MMS_ROOT"}\n',
+        '"""A checker of cardiacFOAM\'s regression."""\n',
+        "# cardiacFOAM's records declare it themselves\nX = 1\n",
+        'HELP = "such as myocardiumSolver=singleCellSolver"\n',
+        'HELP = "e.g. constant/electroProperties"\n',
+    ],
+)
+def test_cardiac_vocabulary_fails_wherever_it_is_written(tmp_path: Path, source: str):
+    core = tmp_path / "core"
+    core.mkdir()
+    (core / "m.py").write_text(source)
+    baseline = tmp_path / "baseline.txt"
+    baseline.write_text("")
+    result = _gate("--core-src", str(core), "--baseline", str(baseline))
+    assert result.returncode == 1, source
+    assert result.stdout.startswith("NEW    m.py: "), result.stdout
+
+
+def test_cardiac_vocabulary_in_a_data_file_fails(tmp_path: Path):
+    core = tmp_path / "core"
+    core.mkdir()
+    (core / "schema.json").write_text('{"description": "a monodomain run"}\n')
+    baseline = tmp_path / "baseline.txt"
+    baseline.write_text("")
+    result = _gate("--core-src", str(core), "--baseline", str(baseline))
+    assert result.returncode == 1
+    assert "schema.json: monodomain" in result.stdout
+
+
+def test_a_word_that_only_contains_a_vocabulary_token_does_not_count(tmp_path: Path):
+    """``electrode`` is no electrophysiology, ``vm`` and ``ecg`` inside longer words are no variables."""
+    core = tmp_path / "core"
+    core.mkdir()
+    (core / "m.py").write_text("# an electrode, a vmstat, a secgroup, a Vmware host\nX = 1\n")
     baseline = tmp_path / "baseline.txt"
     baseline.write_text("")
     assert _gate("--core-src", str(core), "--baseline", str(baseline)).returncode == 0

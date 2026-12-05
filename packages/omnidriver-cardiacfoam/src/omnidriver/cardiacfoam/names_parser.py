@@ -1,6 +1,5 @@
-"""Parser for ionic-model `*_Names.H` headers: the states, algebraic and constants enum names, in declaration order.
-
-Shared by the regenerate-ionic-catalog script and the catalogue contract test."""
+"""Parsers for the variable names cardiacFOAM's models report: ionic-model `*_Names.H` enums, and the
+`io*Names()` accessors of active-tension models. Used by `scripts/regenerate-model-catalogs.py`."""
 
 from __future__ import annotations
 
@@ -136,3 +135,40 @@ EXCLUDED_FROM_HEADER_SYNC: frozenset[str] = frozenset({
     "TrovatocompactBatched",
     "TWorldcompactBatched",
 })
+
+
+_NAME_ARRAY = re.compile(r"(\w+)\s*\[[^\]]*\]\s*=\s*\{([^}]*)\}\s*;")
+_IO_ACCESSOR = re.compile(r"(?:Foam::)?(\w+)::io(State|Algebraic|Constant)Names\(\)\s*const\s*\{")
+_RETURNED = re.compile(r"return\s+(\w+)\s*;")
+
+
+def _strings(body: str) -> tuple[str, ...]:
+    return tuple(re.findall(r'"([^"]*)"', body))
+
+
+def _braced_body(text: str, start: int) -> str:
+    depth, i = 1, start
+    while depth and i < len(text):
+        depth += {"{": 1, "}": -1}.get(text[i], 0)
+        i += 1
+    return text[start : i - 1]
+
+
+def parse_active_tension_names(models_dir: Path) -> dict[str, ParsedNames]:
+    """The names each active-tension model's ``ioStateNames``/``ioAlgebraicNames``/``ioConstantNames`` return,
+    keyed by class: an array the accessor defines inline, or the ``*_NAMES`` array it returns from a header. These
+    accessors are what ``activeTensionIO`` matches output names against."""
+    sources = [path for path in models_dir.rglob("*") if path.suffix in {".C", ".H"} and "lnInclude" not in path.parts]
+    texts = {path: _strip_comments(path.read_text(encoding="utf-8", errors="replace")) for path in sources}
+    arrays = {name: _strings(body) for text in texts.values() for name, body in _NAME_ARRAY.findall(text)}
+    found: dict[str, dict[str, tuple[str, ...]]] = {}
+    for text in texts.values():
+        for match in _IO_ACCESSOR.finditer(text):
+            body = _braced_body(text, match.end())
+            inline = _NAME_ARRAY.search(body)
+            names = _strings(inline.group(2)) if inline else arrays[_RETURNED.search(body).group(1)]
+            found.setdefault(match.group(1), {})[match.group(2)] = names
+    return {
+        model: ParsedNames(kinds.get("State", ()), kinds.get("Algebraic", ()), kinds.get("Constant", ()))
+        for model, kinds in found.items()
+    }

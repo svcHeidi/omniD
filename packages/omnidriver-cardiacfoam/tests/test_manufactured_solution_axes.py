@@ -3,7 +3,7 @@
 ``dimension`` differs per record (bidomain's solver has the key, eikonalECG's does not); ``numberCells`` patches the
 blockMeshDicts' top-level ``N``, and a transient record derives ``deltaT`` and ``writeInterval`` as the native
 ``Allrun`` does, from the stated or staged ``N`` and ``endTime`` (the staged ``controlDict`` and ``blockMeshDict.3D``
-are verbatim from cardiacFOAM #59's monodomainPseudoECG: ``endTime 0.2``, ``N 20``)."""
+are the manufactured-monodomain ECG tutorial's: ``endTime 0.2``, ``N 20``)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def test_bidomain_dimension_writes_its_solver_coefficient_and_picks_the_mesh_dic
 def test_eikonal_ecg_dimension_picks_the_mesh_dict_and_removes_the_3d_only_ecg(tmp_path):
     """eikonalECG's solver has no ``dimension`` key, so its axis must not borrow bidomain's; its ECG runs in 3D only."""
     patches, command_arguments = _resolve("manufacturedEikonalECG", {"dimension": "2D"}, tmp_path)
-    assert patches == {"constant/electroProperties::eikonalSolverCoeffs.ecgDomains": None}
+    assert patches == {"constant/electroProperties::ecgDomains": None}
     assert command_arguments == {"mesh": ("-dict", "system/blockMeshDict.2D")}
     assert _resolve("manufacturedEikonalECG", {"dimension": "3D"}, tmp_path)[0] == {}
 
@@ -57,8 +57,7 @@ def test_pseudo_ecg_dimension_writes_both_the_tissue_and_ecg_verifier_dimension(
     patches, command_arguments = _resolve("manufacturedMonodomainPseudoECG", {"dimension": "3D"}, tmp_path)
     assert patches == {
         "constant/electroProperties::monodomainSolverCoeffs.dimension": '"3D"',
-        "constant/electroProperties::monodomainSolverCoeffs.ecgDomains.ECG"
-        ".verificationModel.dimension": '"3D"',
+        "constant/electroProperties::ecgDomains.ECG.verificationModel.dimension": '"3D"',
     }
     assert command_arguments == {"mesh": ("-dict", "system/blockMeshDict.3D")}
 
@@ -67,12 +66,12 @@ def test_a_1d_pseudo_ecg_removes_the_ecg_with_every_study_key_beneath_it(tmp_pat
     """The native Allrun writes ``#remove ecgDomains`` below everything else the case sets, for 1D and 2D."""
     study = {
         "dimension": "1D",
-        "constant/electroProperties:monodomainSolverCoeffs.ecgDomains.ECG.verificationModel.anisotropic": False,
+        "constant/electroProperties:ecgDomains.ECG.verificationModel.anisotropic": False,
     }
     patches, _ = _resolve("manufacturedMonodomainPseudoECG", study, tmp_path)
     assert patches == {
         "constant/electroProperties::monodomainSolverCoeffs.dimension": '"1D"',
-        "constant/electroProperties::monodomainSolverCoeffs.ecgDomains": None,
+        "constant/electroProperties::ecgDomains": None,
     }
 
 
@@ -268,7 +267,7 @@ def test_every_axis_of_every_record_says_what_it_sets_and_the_niederer_lengths_a
 
 
 _EIKONAL_ECG_ELECTRO = Path(__file__).parent / "fixtures" / "eikonal_ecg" / "electroProperties"
-_ECG = "constant/electroProperties::eikonalSolverCoeffs.ecgDomains.ECG."
+_ECG = "constant/electroProperties::ecgDomains.ECG."
 
 
 def _with_eikonal_ecg_case(tmp_path):
@@ -300,7 +299,7 @@ def test_five_electrodes_are_refused_by_name_on_a_case_with_no_electrode_positio
     (tmp_path / "constant").mkdir()
     (tmp_path / "constant" / "electroProperties").write_text(
         "FoamFile { version 2.0; class dictionary; object electroProperties; }\n"
-        "eikonalSolverCoeffs\n{\n    ecgDomains\n    {\n        ECG\n        {\n        }\n    }\n}\n"
+        "ecgDomains\n{\n    ECG\n    {\n    }\n}\n"
     )
     with pytest.raises(TutorialRecordError, match="electrodePositions"):
         _resolve("manufacturedEikonalECG", {"electrodes": "five"}, tmp_path)
@@ -322,7 +321,7 @@ def test_the_fda_field_sets_its_conductivity_verifier_and_pseudo_ecg_reference(t
     assert patches == {
         coeffs + "conductivity": {"value": [0.111453302, 0, 0, 0.121585420, 0, 0.030396355], "dimensions": [-1, -3, 3, 0, 0, 2, 0]},
         coeffs + "verificationModel.type": "manufacturedFDAMonodomainVerifier",
-        coeffs + "ecgDomains.ECG.verificationModel.anisotropic": False,
+        "constant/electroProperties::ecgDomains.ECG.verificationModel.anisotropic": False,
     }
 
 

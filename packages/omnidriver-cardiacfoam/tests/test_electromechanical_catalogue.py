@@ -43,15 +43,15 @@ def test_the_active_tension_odesolver_sub_dictionary_is_optional_and_for_the_lan
 
 
 def test_the_eikonal_ecg_wave_vector_sits_under_the_ecg_domain():
-    entry = _ELECTRO["$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.k"]
+    entry = _ELECTRO["ecgDomains.<name>.verificationModel.k"]
     assert entry.value_kind == "vector3"
     assert entry.applicable_when == {
-        "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.verificationModel.type": ("manufacturedEikonalECGVerifier",)
+        "ecgDomains.<name>.verificationModel.type": ("manufacturedEikonalECGVerifier",)
     }
 
 
-def test_the_purkinje_fibre_radius_is_catalogued_in_metres_for_the_cardiacfoam_59_head_that_reads_it():
-    """#59's head (with #53's PVJ fixes) reads it in conductionSystemDomain and sets it in monodomain1D3D."""
+def test_the_purkinje_fibre_radius_is_catalogued_in_metres_and_required_by_a_bidirectional_coupling():
+    """The solver reads it in conductionSystemDomain, and a case sets it in monodomain1D3D."""
     (entry,) = [entry for entry in CardiacFoamPlugin.get_dictionary_catalog().entries if entry.driver_path.endswith("purkinjeFibreRadius")]
     assert (entry.unit, entry.exclusive_minimum) == ("m", 0)
     assert entry.required_when == {"$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.couplingMode": "bidirectional"}
@@ -61,7 +61,7 @@ def test_the_active_tension_templates_are_the_personalized_templates_under_the_t
     """sequentialElectroMechanical hands activeTensionTemplates to the same ionicTemplates reader as eikonalECG."""
     signal = _EM[_COEFFS + "activeTensionSignal"]
     assert (signal.enum_values, signal.default) == (("electro", "templates"), "electro")
-    personalized = "$ELECTRO_MODEL_COEFFS.ecgDomains.<name>.personalizedTemplates."
+    personalized = "ecgDomains.<name>.personalizedTemplates."
     leaves = {path.removeprefix(personalized) for path in _ELECTRO if path.startswith(personalized)}
     templates = {path.removeprefix(_COEFFS + "activeTensionTemplates."): entry for path, entry in _EM.items()
                  if path.startswith(_COEFFS + "activeTensionTemplates.")}

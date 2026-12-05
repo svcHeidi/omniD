@@ -1,13 +1,18 @@
-"""The problem library: each manufactured problem is one TOML file under ``problems/``, validated on load."""
+"""The problem library: each manufactured problem is one TOML file under ``problems/`` that declares what the
+solver and run side need and names the cardiac-mms generator that states its mathematics; a problem is the two
+together, validated on load."""
 from __future__ import annotations
 
 import ast
 import math
 import tomllib
 from importlib.resources import files
+from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from omnidriver.core.refusal import Refusal
+
+from .mms import GENERATORS, generate
 
 EQUATIONS = ("monodomain",)
 BOUNDARY_KINDS = ("zero_normal_gradient",)
@@ -19,7 +24,8 @@ MESH_KINDS = ("hex", "tet")
 DISCRETISATIONS = ("finite_volume", "finite_element")
 #: Where a discretisation holds its unknowns, and so where an exact field is evaluated against it.
 POINTS = {"finite_volume": ("cell_centres",), "finite_element": ("nodes",)}
-#: Which value of a derived constant a solver is given: the native literal, or the value derived from the data.
+#: Which value of a derived constant a solver is given: the literal its generator states, or the value derived from
+#: the data.
 DERIVED_USES = ("native", "derived")
 UNIT_SYSTEMS = ("dimensionless",)
 #: What the cell model's current is per: the PDE form decides it.
@@ -55,8 +61,9 @@ SOURCE = "source"
 
 _BLOCKS: dict[str, frozenset[str] | None] = {
     "id": None, "title": None, "equation": None, "dimensions": None, "mesh_progression": None, "cites": None,
-    "native": None, "pde": frozenset({"equation", "unknown", "parameters", "tensors"}),
-    "units": frozenset({"system", "system_reason", "native", "Iion", "Iion_reason", "fixed_capacitance"}),
+    "mms": frozenset({"generator"}),
+    "pde": frozenset({"equation", "unknown", "parameters", "tensors"}),
+    "units": frozenset({"system", "system_reason", "si", "Iion", "Iion_reason", "fixed_capacitance"}),
     "domain": frozenset({"box", "dimension_d_uses"}), "time": frozenset({"start", "end", "report_when"}),
     "parameters": None,
     "derived": None, "fields": None, "exact": None,
@@ -64,12 +71,12 @@ _BLOCKS: dict[str, frozenset[str] | None] = {
     "source": frozenset({"expression"}), "boundary": frozenset({"all_faces"}),
     "initial": frozenset({"fields", "time", "points"}),
     "refinement": None, "norms": frozenset({"fields", "kinds", "points", "weight", "normalised_by", "at"}),
-    "provenance": None,
 }
 _DERIVED_KEYS = frozenset({"expression", "native", "use", "use_reason", "tolerance", "tolerance_reason"})
-_TRACED = ("pde", "units", "domain", "time", "parameters", "derived", "fields", "exact", "cell_model", "source",
-           "boundary", "initial", "refinement", "norms")
-# The owner's ladder departs from an exact h**2 scaling by 0.45% between its two coarsest levels.
+#: What the generator states: whole blocks, and keys of two blocks the TOML fills the rest of.
+_GENERATED_BLOCKS = ("parameters", "fields", "exact", "source")
+_GENERATED_KEYS = {"cell_model": frozenset({"rates", "Iion"}), "derived": frozenset({"expression", "native"})}
+# The ladders depart from an exact h**2 scaling by 0.45% between their two coarsest levels.
 _LADDER_SCALING_TOLERANCE = 0.01
 _ALLOWED_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Call, ast.Name, ast.Load, ast.Constant,
                   ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.USub, ast.UAdd)
@@ -89,14 +96,33 @@ def problem_ids() -> list[str]:
     return sorted(entry.name.removesuffix(".toml") for entry in _library().iterdir() if entry.name.endswith(".toml"))
 
 
-def load_problem(problem_id: str) -> dict[str, Any]:
-    """The validated definition of ``problem_id``; :class:`ProblemError` when it is unknown or invalid."""
+def load_declaration(problem_id: str) -> dict[str, Any]:
+    """What ``problem_id``'s TOML declares, validated apart from the mathematics its generator states; it needs no
+    cardiac-mms checkout. :class:`ProblemError` when the id is unknown or the file breaks the schema."""
     if problem_id not in problem_ids():
         raise ProblemError(f"no problem {problem_id!r}; the library holds {problem_ids()}", code="unknown_problem")
-    problem = tomllib.loads(_library().joinpath(f"{problem_id}.toml").read_text())
+    declaration = tomllib.loads(_library().joinpath(f"{problem_id}.toml").read_text())
+    validate_declaration(declaration)
+    if declaration["id"] != problem_id:
+        raise ProblemError(f"problems/{problem_id}.toml names itself {declaration['id']!r}")
+    return declaration
+
+
+def load_problem(problem_id: str, mms_root: str | Path | None = None) -> dict[str, Any]:
+    """The validated definition of ``problem_id``: its declaration with the mathematics its cardiac-mms generator
+    states, read from the checkout ``mms_root`` or ``CARDIAC_MMS_ROOT`` names. :class:`ProblemError` when it is
+    unknown or invalid; :class:`~omnidriver.verifier.mms.MmsRootError` when no checkout is supplied or it is not
+    a usable one."""
+    declaration = load_declaration(problem_id)
+    generated = generate(declaration["mms"]["generator"], mms_root)
+    if set(declaration["derived"]) != set(generated["derived"]):
+        raise ProblemError(f"derived: the declaration names {sorted(declaration['derived'])}, but "
+                           f"{declaration['mms']['generator']} states {sorted(generated['derived'])}")
+    problem = {**declaration, **{name: generated[name] for name in _GENERATED_BLOCKS}}
+    for name, entry in problem["derived"].items():
+        entry.update(generated["derived"][name])
+    problem["cell_model"].update(generated["cell_model"])
     validate_problem(problem)
-    if problem["id"] != problem_id:
-        raise ProblemError(f"problems/{problem_id}.toml names itself {problem['id']!r}")
     return problem
 
 
@@ -120,10 +146,25 @@ def tensor_layout(tensor: Mapping[str, Any], dimension: int) -> list[list[str | 
     return [[filled[min(i, j), max(i, j)] for j in range(dimension)] for i in range(dimension)]
 
 
+def validate_declaration(declaration: Mapping[str, Any]) -> None:
+    """Refuse a TOML with an unknown or missing key, one the generator is the source of, or a generator the
+    library does not know."""
+    blocks = {name: keys for name, keys in _BLOCKS.items() if name not in _GENERATED_BLOCKS}
+    _keys("", declaration, frozenset(blocks), required=True)
+    for name, keys in blocks.items():
+        if keys is not None:
+            _keys(f"{name}.", _table(name, declaration[name]), keys - _GENERATED_KEYS.get(name, frozenset()),
+                  required=True)
+    for name, entry in _table("derived", declaration["derived"]).items():
+        _keys(f"derived.{name}.", _table(f"derived.{name}", entry), _DERIVED_KEYS - _GENERATED_KEYS["derived"],
+              required=True)
+    _menu("mms.generator", declaration["mms"]["generator"], tuple(GENERATORS))
+
+
 def validate_problem(problem: Mapping[str, Any]) -> None:
     """Refuse a definition with an unknown or missing key, an off-menu kind, a per-dimension map that misses a
-    dimension, an expression that does not parse or names a symbol out of its scope, a declared name list that is
-    not the one its expressions use, or a block with no source."""
+    dimension, an expression that does not parse or names a symbol out of its scope, or a declared name list that is
+    not the one its expressions use."""
     _keys("", problem, frozenset(_BLOCKS), required=True)
     for name, keys in _BLOCKS.items():
         if keys is not None:
@@ -214,10 +255,10 @@ def validate_problem(problem: Mapping[str, Any]) -> None:
     for key in ("system_reason", "Iion_reason"):
         _reason(f"units.{key}", units[key])
     _fixed_capacitance(_table("units.fixed_capacitance", units["fixed_capacitance"]), pde, parameters, tensors)
-    unit_names = _table("units.native", units["native"])
+    unit_names = _table("units.si", units["si"])
     stray = sorted(set(unit_names) - {*space, TIME, unknown, *parameters, *tensors})
     if stray or not all(isinstance(unit, str) and unit for unit in unit_names.values()):
-        raise ProblemError(f"units.native: {stray or 'an empty unit'} names no coordinate, unknown or parameter")
+        raise ProblemError(f"units.si: {stray or 'an empty unit'} names no coordinate, unknown or parameter")
 
     time = problem["time"]
     report_when = _rule("time.report_when", time["report_when"])
@@ -240,12 +281,6 @@ def validate_problem(problem: Mapping[str, Any]) -> None:
         _menu("norms.kinds", kind, NORM_KINDS)
     if not norms["fields"] or not set(norms["fields"]) <= {unknown, *states}:
         raise ProblemError(f"norms.fields: {norms['fields']} must be unknowns of the problem ({[unknown, *states]})")
-
-    provenance = _table("provenance", problem["provenance"])
-    _keys("provenance.", provenance, frozenset(_TRACED), required=True)
-    for name, sources in provenance.items():
-        if not sources or not all(isinstance(source, str) and source for source in sources):
-            raise ProblemError(f"provenance.{name}: names no source")
 
 
 def _fixed_capacitance(mapping: Mapping[str, Any], pde: Mapping[str, Any], parameters: Mapping[str, Any],

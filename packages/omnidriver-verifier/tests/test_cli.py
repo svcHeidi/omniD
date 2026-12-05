@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
 from omnidriver.verifier.cli import main
 from omnidriver.verifier.convergence import exact_values
+from omnidriver.verifier.mms import MMS_ROOT_ENV
 from omnidriver.verifier.problem import load_problem
 
 
@@ -20,6 +24,51 @@ def test_problems_lists_each_problem(capsys):
     assert code == 0 and answer["status"] == "ok"
     assert {tuple(sorted(entry)) for entry in answer["problems"]} == {("dimensions", "id", "mesh_progression", "title")}
     assert [entry["id"] for entry in answer["problems"]] == ["anisotropic_monodomain", "fda_monodomain"]
+
+
+def test_problems_needs_no_checkout(capsys, monkeypatch):
+    monkeypatch.delenv(MMS_ROOT_ENV)
+    code, answer = _run(capsys, "problems")
+    assert code == 0 and [entry["id"] for entry in answer["problems"]] == ["anisotropic_monodomain", "fda_monodomain"]
+
+
+@pytest.mark.parametrize("argv", [
+    ("show", "fda_monodomain"),
+    ("residual", "fda_monodomain"),
+    ("cell-model", "fda_monodomain", "--model", "model.json"),
+    ("norms", "fda_monodomain", "--values", "values.json"),
+    ("compare", "fda_monodomain", "--results", "results.json"),
+])
+def test_every_command_but_problems_is_refused_by_name_without_a_checkout(capsys, monkeypatch, argv):
+    monkeypatch.delenv(MMS_ROOT_ENV)
+    code, answer = _run(capsys, *argv)
+    assert code == 1 and answer["status"] == "failed" and answer["code"] == "mms_root_not_supplied"
+
+
+def test_an_unknown_problem_is_refused_before_a_checkout_is_needed(capsys, monkeypatch):
+    monkeypatch.delenv(MMS_ROOT_ENV)
+    code, answer = _run(capsys, "show", "nope")
+    assert code == 1 and answer["code"] == "unknown_problem"
+
+
+def test_the_flag_supplies_the_checkout(capsys, monkeypatch, mms_root):
+    monkeypatch.delenv(MMS_ROOT_ENV)
+    code, answer = _run(capsys, "show", "fda_monodomain", "--mms-root", str(mms_root))
+    assert code == 0 and answer["problem"]["mms"] == {"generator": "fda_monodomain_mms"}
+
+
+def test_a_flag_that_names_no_checkout_is_refused(capsys, tmp_path):
+    code, answer = _run(capsys, "residual", "fda_monodomain", "--mms-root", str(tmp_path))
+    assert code == 1 and answer["code"] == "mms_root_invalid"
+
+
+def test_show_prints_the_same_text_whatever_the_hash_seed():
+    def shown(seed: str) -> str:
+        return subprocess.run(
+            [sys.executable, "-c", "from omnidriver.verifier.cli import main; main(['show', 'fda_monodomain'])"],
+            env={**os.environ, "PYTHONHASHSEED": seed}, capture_output=True, text=True, check=True).stdout
+
+    assert shown("1") == shown("2")
 
 
 def test_show_prints_the_definition(capsys):

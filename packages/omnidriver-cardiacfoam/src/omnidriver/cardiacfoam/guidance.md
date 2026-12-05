@@ -2,8 +2,11 @@
 
 Study keys are `<document>:<dotted.key>`, e.g.
 `constant/electroProperties:singleCellSolverCoeffs.tissue`. `describe` lists
-the keys a record's case accepts that its own solver allows, in
-`record_surface.keys` (`omnidriver catalog --entry <record>` lists every one). A study goes in a
+the keys active in a record's case in `record_surface.keys`, the groups a study
+could switch on in `record_surface.reachable` and a count of the keys its own
+solver rules out in `record_surface.ruled_out`; `omnidriver catalog --entry
+<record> --group <group>` lists one group in full, the `catalog` field of each
+entry giving the call. A study goes in a
 sweep spec (`sweep-plan`/`sweep-run --spec`, whose `base` names `entry` and
 `cases_root`; a one-case study is a one-value axis). A single `plan`/`run`
 takes the native case as it is, plus `--parallel`. Each rule in
@@ -37,10 +40,16 @@ enforces; none is new. The last section is about the mesh.
   relations (`applicable_when`, `required_when`, `forbidden_when`,
   `mutually_exclusive_with`, `co_required_with`, `required_one_of`), its enum
   menus (the names the supplied C++'s selection table registers, else the
-  catalogue's menu and the literals the C++ compares the value against) and
-  cardiacFOAM's cross-field rules, over `electroProperties`,
-  `prePacingProperties` and `system/controlDict`. A break refuses the plan or
-  the sweep case by name, quoting the rule: `tissue` outside its menu, say.
+  catalogue's menu and the literals the C++ compares the value against), the
+  menus another key's value selects (`menu_when`) and cardiacFOAM's
+  cross-field rules, over `electroProperties`, `prePacingProperties` and
+  `system/controlDict`. A break refuses the plan or the sweep case by name,
+  quoting the rule: `tissue` outside its menu, say. Changing `ionicModel`
+  changes the menus of `outputVariables.ionic.export`/`debug` (the model's
+  variables) and of `activeTensionModel` (a Cai-driven model needs a model with
+  a Cai state), and changing `activeTensionModel` changes the menus of
+  `outputVariables.activeTension.export`/`debug` (that model's variables,
+  spelled exactly), so a study that switches either sets those keys too.
   Read the `menu` and `description` of an entry before choosing a value.
 - **Named segments.** A `<name>` segment in a listed key (for example
   `ecgDomains.<name>.ecgSolver`) is a name the case chooses. Where the

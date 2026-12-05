@@ -1,18 +1,18 @@
-"""``niederer2011``, the Niederer et al. (2011) N-version slab benchmark.
-Native case: ``benchmarks/NiedererEtAl2011verification``; a hex (blockMesh) and a tet (gmsh) route."""
+"""``niederer2011``, the Niederer et al. (2011) N-version slab benchmark, run with ``monodomainSolver``.
+A hex (blockMesh) and a tet (gmsh) route."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisResult, ProducedPath, TutorialRecord, WorkflowStep,
+    AxisContract, AxisResult, CaseSignature, ProducedPath, TutorialRecord, WorkflowStep,
 )
 from omnidriver.openfoam.axes import block_mesh_resolution_axis
 from omnidriver.openfoam.case_planning import cell_counts_from_dx
 
 from ..activation_probes import ACTIVATION_PROBES_FORMAT
-from .case_outputs import WITH_DEFAULT_VALUES
+from .case_outputs import WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import GMSH_LC_KEY
 from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
 
@@ -86,9 +86,20 @@ AXES = (
 #: The gmsh step passes no default `-setnumber lc`: with no `tetDx`, gmsh
 #: uses `slab.geo.template`'s own `DefineConstant` default.
 
+#: The benchmark has one case per solver; this record runs the monodomain one.
+SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "monodomainSolver",
+        electro_slot("monodomainSolverCoeffs.ionicModel"): "TNNPcompactBatched",
+        electro_slot("monodomainSolverCoeffs.batchedIntegrator"): "rushLarsen",
+    },
+    regression=True,
+)
+
 RECORD = TutorialRecord(
     name="niederer2011",
-    native_case_relpath="benchmarks/NiedererEtAl2011verification",
+    native_case_relpath="benchmarks/NiedererEtAl2011verification/monodomain",
+    signature=SIGNATURE,
     axes=AXES,
     variant_selector=MESH_SELECTOR_NAME,
     default_variant=HEX_VARIANT,

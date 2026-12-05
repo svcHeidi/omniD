@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Fail when core names OpenFOAM layout tokens beyond the recorded baseline, scripts/core-shape-baseline.txt.
+"""Fail when core names OpenFOAM layout tokens or cardiac vocabulary beyond the recorded baseline, scripts/core-shape-baseline.txt.
 
-Tokens are counted per (file, token) in identifiers and string literals; a new, higher or shrunk count fails.
+Layout tokens are counted per (file, token) in identifiers and string literals. Cardiac vocabulary is counted over the
+whole text of every file under core's source, comments, docstrings and help text included: core serves every solver, so
+its prose names none of them. A new, higher or shrunk count fails.
 """
 from __future__ import annotations
 
@@ -26,6 +28,25 @@ TOKENS = (
     "function_object", "nondimensional", "dictionary_resolution",
 )
 
+#: token -> pattern, matched case-insensitively over a file's whole text. ``Vm`` and ``Iion`` match as themselves, since
+#: ``vm`` alone is no word. ``cardiac`` covers every project that carries the word (cardiacFOAM, cardiac-mms,
+#: cond2cardiacFOAM) and every spelling of its variables (CARDIAC_MMS_ROOT).
+VOCABULARY = {
+    "cardiac": re.compile(r"cardiac", re.IGNORECASE),
+    "electro": re.compile(r"electro(?!de)", re.IGNORECASE),
+    "myocard": re.compile(r"myocard", re.IGNORECASE),
+    "purkinje": re.compile(r"purkinje", re.IGNORECASE),
+    "heart": re.compile(r"heart", re.IGNORECASE),
+    "ionic": re.compile(r"ionic", re.IGNORECASE),
+    "monodomain": re.compile(r"monodomain", re.IGNORECASE),
+    "bidomain": re.compile(r"bidomain", re.IGNORECASE),
+    "ecg": re.compile(r"(?<![a-z])ecg", re.IGNORECASE),
+    "singleCell": re.compile(r"single_?cell", re.IGNORECASE),
+    "Vm": re.compile(r"(?<![A-Za-z])Vm(?![a-z])"),
+    "Iion": re.compile(r"(?<![A-Za-z])Iion(?![a-z])"),
+}
+_VOCABULARY_SUFFIXES = (".py", ".json", ".yaml", ".yml", ".md", ".txt")
+
 # Matching is casefolded with these separators stripped from both token and
 # text, so ``touch_case_foam`` counts as ``case.foam``.
 _SEPARATORS = str.maketrans("", "", "_.-")
@@ -37,7 +58,7 @@ _PROCESSOR_RE = re.compile(r"(?<![a-z])processor")
 TODO_REASON = "TODO-reason"
 
 _DEFAULT_HEADER = (
-    "# Recorded OpenFOAM-layout debt in core. Format:\n"
+    "# Recorded OpenFOAM-layout and cardiac-vocabulary debt in core. Format:\n"
     "# <path relative to core src>\\t<token>\\t<count>\\t<reason>\n"
     "# This is debt, not a waiver: scripts/check-core-shape.py fails on any new\n"
     "# (file, token) pair, any higher count, and any count that shrank without\n"
@@ -107,6 +128,12 @@ def count(core_src: Path) -> Counter:
                 hits = _count_token(token, text, normalized_text)
                 if hits:
                     counts[(rel, token)] += hits
+    for path in sorted(item for item in core_src.rglob("*") if item.is_file() and item.suffix in _VOCABULARY_SUFFIXES):
+        text = path.read_text(errors="replace")
+        for token, pattern in VOCABULARY.items():
+            hits = len(pattern.findall(text))
+            if hits:
+                counts[(path.relative_to(core_src).as_posix(), token)] += hits
     return counts
 
 
@@ -177,7 +204,7 @@ def main() -> int:
     for key, n in sorted(counts.items()):
         recorded = baseline.get(key)
         if recorded is None:
-            problems.append(f"NEW    {key[0]}: {key[1]} x{n} -- core must not name OpenFOAM layout")
+            problems.append(f"NEW    {key[0]}: {key[1]} x{n} -- core must not name OpenFOAM layout or a solver's vocabulary")
         elif n > recorded[0]:
             problems.append(f"GREW   {key[0]}: {key[1]} {recorded[0]} -> {n}")
         elif n < recorded[0]:

@@ -24,6 +24,12 @@ if TYPE_CHECKING:
     from omnidriver.core.runtime.models import DataArtifact, TutorialSpec
 
 
+class ConfigValueUndetermined(LookupError):
+    """A config-value reader cannot tell from the case alone whether, or to what, a key is set: the document
+    defers it to something outside the case (an install's files, the environment) or computes it when the solver
+    reads it. Never an absence."""
+
+
 @dataclass(frozen=True)
 class RuntimeDependency:
     """Something a run's executable consumes outside the case tree: the
@@ -74,6 +80,33 @@ class SolverEntry:
     repository: SourceIdentity | None
     builds: tuple[SolverBuild, ...]
     recordable: bool = False
+
+
+@dataclass(frozen=True)
+class ReachableGroup:
+    """Keys a study could switch on, grouped by what switches them on.
+
+    ``name`` is ``block:<path>`` for ``enabled_by`` ``{"block": <path>}``, and
+    otherwise ``when:`` and the predicates sorted by key, joined with ``;``
+    (``k=v``, ``k=v1|v2`` for a list, ``k!=v`` for ``{"not": v}``), as
+    ``record_surface.group_name`` spells it. Groups of one name are merged
+    across providers."""
+
+    name: str
+    enabled_by: Mapping[str, Any]
+    keys: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class KeyPartition:
+    """A record's key catalogue (``get_record_key_catalog`` entries) in three
+    tiers: ``active`` in the case, ``reachable`` by a study, and ``ruled_out``
+    by what the record fixes, with one reason per provider that ruled keys out."""
+
+    active: tuple[Mapping[str, Any], ...]
+    reachable: tuple[ReachableGroup, ...] = ()
+    ruled_out: tuple[Mapping[str, Any], ...] = ()
+    ruled_out_why: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -185,17 +218,11 @@ class SolverPlugin(Protocol):
         """Whether ``command`` is an application the execution environment
         ``env`` (the plan's loaded environment) has installed."""
 
-    def get_utility_manifests(self) -> dict[str, Any]:
-        """``UtilityManifest`` per utility command: what it consumes and produces."""
-
-    def get_utility_manifest_scanner(self):
-        """A ``(repository_root, manifests, *, utilities=None) -> report``
-        callable comparing each utility manifest (or each of ``utilities``)
-        with the command line declared by the C++ its repository builds it from.
-        The report has ``findings`` (each a ``utility``, a ``kind`` of
-        ``uncatalogued``, ``unread`` or ``disagreement``, a ``flag`` and a
-        ``note`` or ``source``) and ``not_built``, the utilities the repository
-        does not build."""
+    def get_utilities(self, *, repository: "Repository") -> dict[str, Any]:
+        """Each program the supplied ``repository`` builds, by name, as a
+        ``utility_catalog.Utility``: its source's command line and the solver's
+        own description and outputs. A malformed description is refused by
+        name (``ValueError``)."""
 
     def get_solve_step_commands(self) -> frozenset[str]:
         """The commands that run the solve step, the one a parallel run rewrites."""
@@ -294,12 +321,13 @@ class SolverPlugin(Protocol):
         asked without a catalogue is listed once with key ``"<any>"`` and
         ``validated: False``."""
 
-    def select_applicable_record_keys(
-        self, keys: tuple[Mapping[str, Any], ...], case_root: Path,
-    ) -> tuple[Mapping[str, Any], ...]:
-        """``keys`` (a ``get_record_key_catalog`` answer) less the ones this
-        case's own selector (its solver) rules out by their ``applicable_when``. ``describe``
-        lists the narrowed keys; ``catalog`` lists them all."""
+    def partition_record_keys(self, partition: KeyPartition, case_root: Path) -> KeyPartition:
+        """``partition`` with this provider's keys for the case at
+        ``case_root`` moved out of ``active``: into a ``reachable`` group when
+        a study could switch them on, into ``ruled_out`` (adding one reason to
+        ``ruled_out_why``) when the record fixes them off. A provider moves
+        only the keys of documents it owns. ``describe`` lists the tiers;
+        ``catalog`` lists every key."""
 
     def get_agent_guidance(self) -> tuple[Mapping[str, str], ...]:
         """Advice an agent reads before writing a study: ``title``, ``text``."""
@@ -312,7 +340,10 @@ class SolverPlugin(Protocol):
         """A ``(value_kind, requested, current) -> bool`` typed comparison."""
 
     def get_config_value_reader(self):
-        """A ``(path, key_path_tuple) -> value | None`` reader of this format."""
+        """A ``(case_root, document, key_path_tuple) -> value | None`` reader of this format: what the case's
+        ``document`` sets at the key path, ``None`` when it sets nothing there. Raises
+        :class:`ConfigValueUndetermined` when the case alone cannot tell, ``ValueError`` for a document it
+        cannot read."""
 
     def get_parallel_steps(self, step, *, request, read_value, allocation, launcher):
         """The steps replacing one serial solve step for a parallel run, or a
