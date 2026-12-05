@@ -8,7 +8,7 @@ from __future__ import annotations
 from omnidriver.core.tutorial_records import DefaultArgument, WorkflowStep
 
 from .case_outputs import ELECTRO_PROPERTIES, POLY_MESH_OUTPUTS, gmsh_to_foam_outputs
-from .manufactured_solution_axes import GMSH_LC_KEY, MESH_DICT_KEY
+from .manufactured_solution_axes import GMSH_LC_KEY, GMSH_SEED_KEY, GMSH_TEMPLATE_KEY, MESH_DICT_KEY
 
 #: The documents ``cardiacFoam`` itself reads in every record.
 SOLVE_DOCUMENTS: tuple[str, ...] = (
@@ -38,19 +38,28 @@ def solve_step(produces: tuple, *, consumes: tuple[str, ...] = ()) -> WorkflowSt
 
 
 def gmsh_route(
-    template: str, mesh: str, *physical_volumes: str, allrun_n: int | None = None,
+    template: str, mesh: str, *physical_volumes: str, allrun_n: int | None = None, allrun_seed: int | None = None,
+    alternatives: tuple[str, ...] = (),
 ) -> tuple[WorkflowStep, ...]:
     """The tet route's mesh steps: ``gmsh`` on ``template`` into ``mesh``,
     ``gmshToFoam``, ``checkMesh``. ``physical_volumes`` are the template's
     ``Physical Volume`` names (``gmsh_to_foam_outputs``). ``allrun_n`` is the
     ``N`` the case's ``Allrun -mesh tet`` meshes at when given no ``-N``: the
     gmsh step's default is then ``-setnumber lc 1/N``, which an axis naming
-    ``lc`` replaces. Without it the template's own ``DefineConstant`` applies."""
-    defaults = () if allrun_n is None else (DefaultArgument(key=GMSH_LC_KEY, values=(str(1.0 / allrun_n),)),)
+    ``lc`` replaces. Without it the template's own ``DefineConstant`` applies.
+    ``allrun_seed`` is the seed the ``Allrun`` passes when given no ``-seed``,
+    which :func:`gmsh_seed_axis` replaces. The template is the default of
+    ``-3``; ``alternatives`` are the other templates an axis may put in its
+    place (:data:`GMSH_TEMPLATE_KEY`), which the step consumes too."""
+    defaults = (DefaultArgument(key=GMSH_TEMPLATE_KEY, values=(template,)),)
+    if allrun_n is not None:
+        defaults += (DefaultArgument(key=GMSH_LC_KEY, values=(str(1.0 / allrun_n),)),)
+    if allrun_seed is not None:
+        defaults += (DefaultArgument(key=GMSH_SEED_KEY, values=(str(allrun_seed),)),)
     return (
         WorkflowStep(
-            step_id="gmsh", command=("gmsh", "-3", template, "-o", mesh, "-format", "msh2"),
-            default_arguments=defaults, consumes=(template,), produces=(mesh,),
+            step_id="gmsh", command=("gmsh", "-o", mesh, "-format", "msh2"),
+            default_arguments=defaults, consumes=(template, *alternatives), produces=(mesh,),
         ),
         WorkflowStep(
             step_id="gmshToFoam", command=("gmshToFoam", mesh),

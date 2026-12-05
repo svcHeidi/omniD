@@ -13,7 +13,8 @@ from omnidriver.core.tutorial_records import (
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
-    BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, number_cells_axis, tet_number_cells_axis,
+    BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
+    tet_number_cells_axis,
 )
 from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
 
@@ -31,6 +32,8 @@ _TET_MESH = "box.msh"
 _MESH_DICT_DEFAULT = "system/blockMeshDict.3D"
 #: The N ``Allrun`` meshes at when given no ``-N``, hex and tet alike.
 _ALLRUN_N = 20
+#: The seed ``Allrun -mesh tet`` passes gmsh when given no ``-seed``.
+_ALLRUN_SEED = 1
 
 #: The time step the native Allrun takes at N = 10; it scales it with the cell size squared.
 _ALLRUN_STEP_AT_TEN = 0.00892857
@@ -90,6 +93,7 @@ AXES = (
     ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
+    gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
 )
 
 #: The pseudo-ECG verifier's myocardium domain calls `electroModel::end()`, so
@@ -122,7 +126,7 @@ RECORD = TutorialRecord(
         block_mesh_step(
             BLOCK_MESH_DICT_DOCUMENTS + ("system/controlDict",), default_dict=_MESH_DICT_DEFAULT,
         ),
-        *gmsh_route(_TET_TEMPLATE, _TET_MESH, "internal", allrun_n=_ALLRUN_N),
+        *gmsh_route(_TET_TEMPLATE, _TET_MESH, "internal", allrun_n=_ALLRUN_N, allrun_seed=_ALLRUN_SEED),
         solve_step(_SOLVE_OUTPUTS),
         redistribute_restart_state_step(),
     ),

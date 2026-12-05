@@ -30,6 +30,12 @@ MESH_DICT_KEY: tuple[str, ...] = ("-dict",)
 #: the template's own ``DefineConstant`` and the axis adds the argument.
 GMSH_LC_KEY: tuple[str, ...] = ("-setnumber", "lc")
 
+#: The gmsh argument the seed axis replaces: the seed the ``Allrun`` passes when given no ``-seed``.
+GMSH_SEED_KEY: tuple[str, ...] = ("-setnumber", "seed")
+
+#: The gmsh argument naming the template it meshes: an axis choosing among a case's templates replaces it.
+GMSH_TEMPLATE_KEY: tuple[str, ...] = ("-3",)
+
 
 def dimension_axis(
     name: str, *, mesh_step_id: str = "mesh",
@@ -215,4 +221,19 @@ def tet_number_cells_axis(name: str, *, gmsh_step_id: str = "gmsh") -> AxisContr
             "Cells N along the unit cube's edge for the tet route: the gmsh step gets -setnumber lc 1/N; "
             "unset, the Allrun's default N where the record declares it, else the template's own lc."
         ),
+    )
+
+
+def gmsh_seed_axis(name: str, *, gmsh_step_id: str = "gmsh") -> AxisContract:
+    """A named ``seed`` axis, the native ``Allrun -seed``: gmsh's random seed for the tet route, replacing the seed
+    the gmsh step passes by default (``gmsh_route``'s ``allrun_seed``). Only the tet route runs gmsh, so a hex study
+    naming it is refused."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        return AxisResult(replacements={gmsh_step_id: {GMSH_SEED_KEY: (str(value),)}})
+
+    return AxisContract(
+        name=name, value_kind="integer", unit=None, exclusive_minimum=0, resolve=resolve,
+        description="gmsh's random seed for the tet route (Allrun -seed): the gmsh step's -setnumber seed.",
     )
