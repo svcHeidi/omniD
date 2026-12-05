@@ -28,6 +28,8 @@ def infer_unvalidated_value_kind(value: Any) -> str:
 
     `bool` is checked before `int` because `bool` is an `int` subclass.
     """
+    if isinstance(value, Mapping):
+        return "mapping"
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, int):

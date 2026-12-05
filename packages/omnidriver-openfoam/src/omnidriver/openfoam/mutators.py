@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from foamlib import FoamFileDecodeError
+
 from omnidriver.core.case_write import CaseKeyNotFound
 from omnidriver.core.tutorial_records import TutorialRecordError
 
@@ -159,9 +161,19 @@ def update_foam_entry(
     if "/*" in source:
         # The line writer cannot safely splice entries whose source crosses
         # block comments.
-        return foam_backend.update_entry(
-            file_path, key, value, scope=scope, add_if_missing=add_if_missing
-        )
+        try:
+            return foam_backend.update_entry(
+                file_path, key, value, scope=scope, add_if_missing=add_if_missing
+            )
+        except ValueError as exc:
+            # foamlib decodes no #eval or #calc line, which OpenFOAM expands
+            # itself; a single-line entry elsewhere in such a file is still
+            # spliced in place.
+            if not isinstance(exc.__cause__, FoamFileDecodeError) or not splice_raw_entry_text(
+                file_path, key, _format_value(value), scope=scope,
+            ):
+                raise
+            return None
     lines = source.splitlines(keepends=True)
     virtual = _explode_inline_blocks_with_spans(lines)
     try:

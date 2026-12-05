@@ -93,12 +93,35 @@ STUDIES: dict[str, ConformanceStudy] = {
         # Hex route, 1D at numberCells 10; a real run takes well under a second.
         requires=_COMMANDS,
         base_study={"mesh": "hex", "dimension": "1D", "numberCells": 10},
-        # A scalar manufacturedFDABidomainVerifier reads at 1.0/sqrt(2) when absent.
-        patch=("constant/electroProperties:bidomainSolverCoeffs.verificationModel.k", 0.5),
+        # A scalar manufacturedFDABidomainVerifier reads with no default (native 0).
+        patch=("constant/electroProperties:bidomainSolverCoeffs.phiEReferenceValue", 0.001),
         untouched=("constant/electroProperties", ("bidomainSolverCoeffs", "verificationModel", "type")),
         sweep_name="numberCells",
         sweep_values=(10, 20),
         unknown_name="constant/electroProperties:bidomainSolverCoeffs.verificationModel.q",
+    ),
+    "manufacturedLeadFieldECG": ConformanceStudy(
+        # Hex route at numberCells 10, two steps, as the case's studies run it.
+        requires=(
+            "blockMesh", "checkMesh", "topoSet", "setTorsoOrganConductivityField", "buildLeadFields", "cardiacFoam",
+        ),
+        base_study={"mesh": "hex", "numberCells": 10, "system/controlDict:endTime": 0.02, "system/controlDict:writeInterval": 0.02},
+        # The ODESolver's step cap (native 1e9), which a run this short never reaches.
+        patch=("constant/electroProperties:monodomainSolverCoeffs.maxSteps", 100000000),
+        untouched=("constant/electroProperties", ("monodomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(10, 20),
+        unknown_name="constant/electroProperties:torso.conductivityFeld",
+    ),
+    "manufacturedLeadFieldECGShell": ConformanceStudy(
+        # Hex route at numberCells 8, the case's one step.
+        requires=("blockMesh", "checkMesh", "setManufacturedFields", "buildLeadFields", "cardiacFoam"),
+        base_study={"mesh": "hex", "numberCells": 8},
+        patch=("constant/electroProperties:bidomainSolverCoeffs.maxSteps", 100000000),
+        untouched=("constant/electroProperties", ("bidomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(8, 12),
+        unknown_name="constant/electroProperties:torso.cellZone",
     ),
     "manufacturedBathBidomain": ConformanceStudy(
         # Hex route, 1D N=10, endTime 0.02 at the native Allrun's step for N=10 (3 steps); a real run takes about a second.

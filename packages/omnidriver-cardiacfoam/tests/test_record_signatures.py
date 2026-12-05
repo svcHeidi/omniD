@@ -38,9 +38,12 @@ def moved_root(tmp_path_factory) -> tuple[Path, dict[str, str]]:
     """Every fixtured case folder copied under ``moved/<n>``, and where each record's hint went."""
     root = tmp_path_factory.mktemp("moved")
     where: dict[str, str] = {}
-    for hint in sorted({record.native_case_relpath for record in _FIXTURED.values()}):
+    hints = sorted({record.native_case_relpath for record in _FIXTURED.values()})
+    for hint in hints:
         destination = f"moved/case{len(where)}"
-        shutil.copytree(_TUTORIALS / hint, root / destination)
+        # A case nested in another (leadFieldECG/sphericalShell) is moved on its own, not inside its parent too.
+        nested = {other.rpartition("/")[2] for other in hints if other.startswith(hint + "/")}
+        shutil.copytree(_TUTORIALS / hint, root / destination, ignore=lambda _dir, names: nested & set(names))
         where[hint] = destination
     return root, where
 
