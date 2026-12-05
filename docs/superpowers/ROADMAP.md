@@ -17,7 +17,7 @@ What is true now and what is open. Evidence about a solver is in
 ## For the owner to decide
 
 1. **Tag cardiacFOAM v0.1**, so omniD can name a release.
-2. **Which cardiacFOAM tutorials get a record.** 18 of the 31 cases with an
+2. **Which cardiacFOAM tutorials get a record.** 16 of the 31 cases with an
    `Allrun` have none, and one sweep entry names a record omniD lacks
    (`niederer2011Bidomain`). The decisions are in
    `plans/2026-12-02-cardiacfoam-tutorial-alignment.md` §3.
