@@ -11,13 +11,14 @@ from .profile import load_openfoam_profile
 
 
 def _read_config_value_by_key_path(file_path: Path, key_path):
-    """Split a key-path tuple into ``read_foam_entry``'s scope/key pair; a bare string is refused, not iterated per character."""
+    """Split a key-path tuple into ``read_foam_entry``'s scope/key pair; a bare string is refused, not iterated per character.
+    A key naming a sub-dictionary reads as the sub-dictionary's text, so ``None`` means the key is not set."""
     from .case_planning import (
         HEX_CELL_COUNTS_KEY_PATH,
         hex_cell_counts_expected_blocks,
         read_hex_cell_counts,
     )
-    from .dictionary_reader import read_foam_entry
+    from .dictionary_reader import read_foam_dictionary, read_foam_entry
 
     if isinstance(key_path, str):
         raise TypeError(
@@ -36,7 +37,8 @@ def _read_config_value_by_key_path(file_path: Path, key_path):
         expected_blocks = hex_cell_counts_expected_blocks(segments)
         return read_hex_cell_counts(file_path, expected_blocks=expected_blocks)
     *scope, key = segments
-    return read_foam_entry(file_path, key, scope=list(scope) if scope else None)
+    value = read_foam_entry(file_path, key, scope=list(scope) if scope else None)
+    return value if value is not None else read_foam_dictionary(file_path, key, scope=list(scope) if scope else None)
 
 
 def _case_value_agree(value_kind: str, requested, current) -> bool:
