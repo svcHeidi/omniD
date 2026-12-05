@@ -100,7 +100,7 @@ class MySolver:
         return lambda kind, requested, current: requested == current
 
     def get_config_value_reader(self):
-        return read_value                      # (path, key_path_tuple) -> value | None
+        return read_value                      # (case_root, document, key_path_tuple) -> value | None
 
     def get_environment_diagnostics(self, workflow_dag, *, env=None, environment_source=None, driver_context=None):
         return ()

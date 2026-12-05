@@ -11,7 +11,7 @@ import pytest
 
 from omnidriver.core.case_signature import resolve_record_case
 from omnidriver.core.introspection import describe_entry
-from omnidriver.core.plugin_interface import driver_context
+from omnidriver.core.plugin_interface import ConfigValueUndetermined, driver_context
 from omnidriver.core.repository import Repository
 from omnidriver.core.plugin_profile import CaseFileRule
 from omnidriver.core.strict_planning import strict_plan
@@ -84,6 +84,7 @@ def test_a_moved_case_is_found_by_its_physics_and_its_new_path_reported(tmp_path
     assert record.native_case_relpath == "new/place"
     assert resolution == {
         "by": "signature", "path": "new/place", "hint": "old/place", "signature": _SIGNATURE.to_json(),
+        "unchecked": [],
     }
 
 
@@ -290,7 +291,91 @@ def test_a_document_the_reader_refuses_is_unreadable_never_absent(tmp_path):
     (case / "constant" / "model.json").write_text("{ not json")
     refused = _refusal(_Signed(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
     assert refused.code == "record_case_unreadable"
-    assert refused.diagnostics[0].detail["document"] == "old/place/constant/model.json"
+    detail = refused.diagnostics[0].detail
+    assert (detail["path"], detail["document"], detail["status"]) == ("old/place", "constant/model.json", "unreadable")
+
+
+class _Undetermining(_Signed):
+    """Reads ``{"verifier": {"#deferred": reason}}`` as a key the case alone cannot settle."""
+
+    def get_config_value_reader(self):
+        read = super().get_config_value_reader()
+
+        def undetermining(case_root, document, key_path):
+            value = read(case_root, document, key_path)
+            if isinstance(value, dict) and "#deferred" in value:
+                raise ConfigValueUndetermined(value["#deferred"])
+            return value
+
+        return undetermining
+
+
+def test_an_unreadable_sibling_is_unchecked_and_the_one_match_is_found(tmp_path):
+    _case(tmp_path, "new/place")
+    (_case(tmp_path, "broken") / "constant" / "model.json").write_text("{ not json")
+    record, resolution = _resolve(_Signed(), tmp_path)
+    assert record.native_case_relpath == "new/place"
+    assert resolution["by"] == "signature"
+    [skipped] = resolution["unchecked"]
+    assert (skipped["path"], skipped["document"], skipped["status"]) == ("broken", "constant/model.json", "unreadable")
+    assert skipped["slots"] == ["constant/model.json:solver", "constant/model.json:scheme.type"]
+
+
+def test_an_undetermined_key_never_matches_absent(tmp_path):
+    _set(_case(tmp_path, "a"), verifier={"#deferred": "an include outside the case"})
+    _set(_case(tmp_path, "b"), verifier="off")
+    record, resolution = _resolve(_Undetermining(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert record.native_case_relpath == "b"
+    assert resolution["unchecked"] == [{
+        "path": "a", "document": "constant/model.json", "status": "undetermined",
+        "reason": "an include outside the case", "slots": ["constant/model.json:verifier"],
+    }]
+
+
+def test_a_sibling_that_differs_elsewhere_is_no_unchecked_case(tmp_path):
+    _set(_case(tmp_path, "a", solver="heat"), verifier={"#deferred": "an include outside the case"})
+    _case(tmp_path, "b")
+    _, resolution = _resolve(_Undetermining(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert resolution["path"] == "b" and resolution["unchecked"] == []
+
+
+def test_a_hinted_case_the_reader_cannot_settle_is_refused(tmp_path):
+    _set(_case(tmp_path, "old/place"), verifier={"#deferred": "an include outside the case"})
+    _case(tmp_path, "elsewhere")
+    refused = _refusal(_Undetermining(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert refused.code == "record_case_unreadable"
+    assert refused.diagnostics[0].detail["status"] == "undetermined"
+
+
+def test_no_match_and_several_matches_list_the_unchecked_cases(tmp_path):
+    _set(_case(tmp_path, "deferred"), verifier={"#deferred": "an include outside the case"})
+    _case(tmp_path, "other", solver="heat")
+    refused = _refusal(_Undetermining(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert refused.code == "record_case_not_found"
+    detail = refused.diagnostics[0].detail
+    assert [item["path"] for item in detail["unchecked"]] == ["deferred"]
+    assert [item["path"] for item in detail["candidates"]] == ["other"]
+
+    _case(tmp_path, "a")
+    _case(tmp_path, "b")
+    refused = _refusal(_Undetermining(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert refused.code == "record_case_ambiguous"
+    assert [item["path"] for item in refused.diagnostics[0].detail["unchecked"]] == ["deferred"]
+
+
+def test_a_plan_warns_naming_the_cases_its_search_could_not_check(tmp_path):
+    cases_root = tmp_path / "cases"
+    _case(cases_root, "new/place")
+    (_case(cases_root, "broken") / "constant" / "model.json").write_text("{ not json")
+    report = strict_plan(
+        "signed", overrides={"cases_root": str(cases_root)}, driver_context=driver_context(_Signed(), source="test"),
+        scratch_root=tmp_path / "scratch",
+    )
+    assert report.resolved_entry["entry_path"] == "new/place"
+    [warning] = [d for d in report.run_document.validation["diagnostics"] if d["code"] == "record_case_search_unchecked"]
+    assert warning["level"] == "warning" and "broken" in warning["message"]
+    assert [item["path"] for item in warning["detail"]["unchecked"]] == ["broken"]
+    assert report.run_document.status == "planned"
 
 
 def test_absent_is_reported_readably_and_survives_copy_and_pickle():

@@ -100,3 +100,28 @@ def test_two_cubes_away_from_the_hint_are_ambiguous(tmp_path):
     refused = _refused(tmp_path)
     assert refused.code == "record_case_ambiguous"
     assert [item["path"] for item in refused.diagnostics[0].detail["candidates"]] == ["a/cube", "b/cube"]
+
+
+def _local(case: Path, **files: str) -> None:
+    (case / "local").mkdir()
+    for name, text in files.items():
+        (case / "local" / name).write_text(text)
+
+
+def test_the_local_files_allrun_writes_are_read_through_their_includes(tmp_path):
+    # `Allrun -dim 1` writes `#remove ecgDomains` to local/ecg, which removes the ECG the signature selects.
+    _local(_case(tmp_path, _HINT), ecg="#remove ecgDomains\n", verifier="type    manufacturedFDAMonodomainVerifier;\n")
+    detail = _refused(tmp_path).diagnostics[0].detail
+    assert detail["differs"] == [
+        "constant/electroProperties:ecgDomains.ECG.ecgSolver",
+        "constant/electroProperties:ecgDomains.ECG.verificationModel.type",
+    ]
+    assert detail["declares"]["constant/electroProperties:monodomainSolverCoeffs.verificationModel.type"] == (
+        "manufacturedFDAMonodomainVerifier"
+    )
+
+
+def test_a_verifier_a_local_file_selects_decides_the_match(tmp_path):
+    _local(_case(tmp_path, _HINT), verifier="type    manufacturedShellMonodomainVerifier;\n")
+    detail = _refused(tmp_path).diagnostics[0].detail
+    assert detail["differs"] == ["constant/electroProperties:monodomainSolverCoeffs.verificationModel.type"]

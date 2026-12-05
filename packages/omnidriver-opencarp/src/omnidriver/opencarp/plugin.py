@@ -47,8 +47,9 @@ class OpenCARPPlugin:
         return values_agree
 
     def get_config_value_reader(self):
-        def _read(document_path: Path, key_path: tuple):
-            if not Path(document_path).is_file():
+        def _read(case_root: Path, document: str, key_path: tuple):
+            document_path = Path(case_root) / document
+            if not document_path.is_file():
                 return None
             key = ".".join(key_path)
             raw = read_raw(Path(document_path).read_text(), key)

@@ -71,10 +71,11 @@ record with `native_case_relpath` set to the case it resolved, and a `case_resol
 | no signature | the record unchanged; `{"by": "path", "path": hint}` |
 | the hinted directory exists and matches | `{"by": "hint", "path": hint, "signature": ...}` |
 | the hinted directory exists and differs | refused `record_case_differs` |
-| no hint, or the hinted directory is gone, and exactly one directory matches | `{"by": "signature", "path": found, "hint": hint, "signature": ...}` |
+| the hinted directory exists and the reader cannot settle a slot of it (see below) | refused `record_case_unreadable` |
+| no hint, or the hinted directory is gone, and exactly one directory matches | `{"by": "signature", "path": found, "hint": hint, "signature": ..., "unchecked": [...]}` |
 | ... and none matches | refused `record_case_not_found` |
 | ... and several match | refused `record_case_ambiguous` |
-| the stack has no config-value reader or comparator, or its reader refuses a document a selection reads | refused `record_case_unreadable` |
+| the stack has no config-value reader or comparator | refused `record_case_unreadable` |
 
 A directory **matches** when, for every selection, the stack's config-value reader returns a value at
 that slot and the stack's case-value comparator agrees it with one of the declared values, or returns no value
@@ -86,10 +87,25 @@ it as a near miss. The walk
 happens only when the hint fails.
 
 Absence is a fact the reader reports, never an inference from a failure. A missing document is no absence: the
-slot differs (and the directory is no candidate). A document the reader refuses (`ValueError`, `OSError`) is
-refused `record_case_unreadable`, naming it, wherever it is met, the hinted case or a candidate. A reader must
-therefore return a value for every key that is set: the OpenFOAM reader returns a set sub-dictionary as its text
-(`dictionary_reader.read_foam_dictionary`), since `read_foam_entry` reads only scalar and list entries.
+slot differs (and the directory is no candidate). The reader is called `read(case_root, document, key_path)`, and
+a slot it cannot settle is **unresolved**, never absent and never a difference:
+
+- *unreadable*: the reader refuses the document (`ValueError`, `OSError`);
+- *undetermined*: the reader raises `omnidriver.core.plugin_interface.ConfigValueUndetermined`, saying the case alone
+  cannot tell whether, or to what, the key is set. An undetermined slot fails to match `ABSENT` and fails a value
+  selection alike. `declares` shows the slot as `"unreadable"` or `"undetermined"`.
+
+A reader must return a value for every key that is set: the OpenFOAM reader returns a set sub-dictionary as its
+text.
+
+A **searched** directory with an unresolved slot and no slot that differs might match: it is no match and no
+refusal, and the search lists it as `unchecked` (`path`, `document`, `status`, `reason`, and the unresolved
+`slots`). A directory with a slot that clearly differs is an ordinary non-match, whatever else is unresolved in it.
+With exactly one match the record resolves `by: signature` and carries the list, and the plan adds the warning
+`record_case_search_unchecked` naming each; refusing would block a real case for an unrelated file the reader
+cannot settle. `record_case_not_found` and `record_case_ambiguous` list `unchecked` too. The **hinted** case with
+an unresolved slot and nothing that differs is refused `record_case_unreadable`: the record names it, so omniD
+does not pass over it.
 
 **Configuration checks.** A solver repository may declare, in its own `omnidriver.toml`,
 `configuration_checks = "<path>"`: cases that exercise configurations rather than physical problems, some of which
@@ -110,8 +126,10 @@ one diagnostic's `detail` carries:
   agent, never taken).
 - `record_case_not_found`: `hint`, `signature`, `candidates` (`path`, `declares`, `differs`), the closest first.
 - `record_case_ambiguous`: `hint`, `signature`, `candidates` (`path`, `declares`).
-- both searches add `excluded`, the configuration-checks folder skipped, when the repository declares one.
-- `record_case_unreadable` from a document: `path` (the case), `document`, `error`.
+- both searches add `unchecked`, and `excluded`, the configuration-checks folder skipped, when the repository
+  declares one.
+- `record_case_unreadable` from the hinted case: `path` (the case), `document`, `status`, `reason` (also as
+  `error`), `slots`.
 
 A signature's JSON (`signature.selections`) writes `ABSENT` as `"absent"`.
 
@@ -123,10 +141,29 @@ A signature's JSON (`signature.selections`) writes `ABSENT` as `"absent"`.
   `get_case_value_comparator`). No new contract member was needed. The regression case file is found by
   the profile role `case.regression_test`, which core already declared (`regression_script` moved from
   `conformance/report.py` to `core/case_signature.py`).
-- **`omnidriver-openfoam`**: the matcher is its existing reader (`read_foam_entry` over a dotted scope,
-  `#includeIfPresent` of an absent file ignored) and comparator (`literals.values_agree`, so `yes`
-  agrees with `true`, and a quoted word must be declared quoted). cardiacFOAM and cond2cardiacFOAM share
-  both, and so the matcher; nothing in either solver package reads a signature.
+- **`omnidriver-openfoam`**: the matcher is its reader (`dictionary_scope.read_dictionary_value`) and comparator
+  (`literals.values_agree`, so `yes` agrees with `true`, and a quoted word must be declared quoted). cardiacFOAM
+  and cond2cardiacFOAM share both, and so the matcher; nothing in either solver package reads a signature. The
+  reader reads a dictionary as OpenFOAM does (`includeEntry`, `removeEntry`, `entry::New` in v2412's
+  `src/OpenFOAM`):
+  - `#include` and `#includeIfPresent` splice the file in at the scope where they stand, top level or inside a
+    sub-dictionary; `<case>`, `<constant>`, `<system>` and `$FOAM_CASE` name the case root, a relative path the
+    including file's folder, and an included file's own includes resolve the same way;
+  - a missing `#includeIfPresent` target contributes nothing: genuinely absent;
+  - `#remove name` and `#remove (a b)` drop the entries from the enclosing dictionary at that point;
+  - a repeated key takes its last value and a repeated sub-dictionary merges into the earlier one (the default
+    input mode, `MERGE`), so an include overrides what precedes it and is overridden by what follows;
+  - `$name;` splices in the sub-dictionary it names (`$:a.b` from the top level, `$name` from the enclosing
+    scopes, as `csearchScoped` does);
+  - what the case alone cannot resolve makes every key the directive could reach **undetermined**, unless a later
+    entry settles it: `#includeEtc` (it needs an install, and supplied-not-discovered says not to look for one),
+    `#includeFunc`, a missing `#include` target, a path with any other variable, a macro the reader cannot follow,
+    a regular-expression `#remove`, and a value computed by `#calc` or `#codeStream`.
+
+  `tutorials/**/local/` is git-ignored in cardiacFOAM: each `Allrun` writes its per-run options there (e.g.
+  `local/verifier`, and `#remove ecgDomains` into `local/ecg` for 1D and 2D runs). In a clean tree the committed
+  dictionary is the case's default, as the solver would read it; in a tree where `Allrun` has run, the signature
+  reads what that run selected, and a record may then differ at its hint. Hand omniD a clean tree.
 - **openCARP** (describe only): its reader reads a `.par` key (`get_config_value_reader` in
   `opencarp/plugin.py`) and its comparator compares by `value_kind`; core passes `"enum"`, so values are
   compared as text. A signature would name `<case>/<file>.par:<key>` slots, e.g. the model selections of
@@ -143,7 +180,9 @@ A signature's JSON (`signature.selections`) writes `ABSENT` as `"absent"`.
 - `plan --strict`, `sweep-plan`, `sweep-run`: `resolved_entry.entry_path` and `resolved_entry.case_resolution`;
   the run document's `resolvedEntry.entryPath` and `resolvedEntry.caseResolution`; and a case found away
   from its hint adds the `info` diagnostic `record_case_found_by_signature`, naming both paths, to the
-  plan's validation diagnostics. It is not an error: the agent sees the move, and the plan proceeds.
+  plan's validation diagnostics. It is not an error: the agent sees the move, and the plan proceeds. A search
+  that left cases `unchecked` adds the `warning` `record_case_search_unchecked`, naming each with its document and
+  reason (`detail.unchecked`); the plan proceeds.
 - `check`: each record entry carries `case_resolution`; a refusal makes the entry
   `status: case_unresolved` with the refusal under `refusal`, and no check runs for it.
 - `catalog --entry` resolves the same way.

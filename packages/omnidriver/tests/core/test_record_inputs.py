@@ -219,7 +219,8 @@ def _typed_agree(value_kind: str, requested, current) -> bool:
     return str(requested) == str(current)
 
 
-def _read_value(document_path: Path, key_path) -> object | None:
+def _read_value(case_root: Path, document: str, key_path) -> object | None:
+    document_path = Path(case_root) / document
     if not document_path.exists():
         return None
     node = json.loads(document_path.read_text())

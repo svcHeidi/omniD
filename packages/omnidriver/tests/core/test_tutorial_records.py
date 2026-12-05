@@ -12,7 +12,7 @@ from omnidriver.core.runtime.attempt_lease import acquire_case_lease
 
 from omnidriver.core.case_write import CaseKeyNotFound, ParameterAssignment, ResolvedMutation, RenderedFile, digest_bytes
 from omnidriver.core.planning_types import diagnostic
-from omnidriver.core.plugin_interface import driver_context
+from omnidriver.core.plugin_interface import ConfigValueUndetermined, driver_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.sweep import sweep_expansion
 from omnidriver.core.tutorial_records import (
@@ -85,13 +85,13 @@ def _read_test_value(document_path: Path, key: str, *, scope: list[str] | None =
     return node[key]
 
 
-def _read_test_value_by_key_path(document_path: Path, key_path):
-    """The adapter half of the contract: core always calls the capability's reader with a KEY-PATH TUPLE (never a dotted string); the adapter itself splits that into ``scope``/``key``, exactly as ``omnidriver.openfoam.environment._read_config_value_by_key_path`` does for the real OpenFOAM reader."""
+def _read_test_value_by_key_path(case_root: Path, document: str, key_path):
+    """The adapter half of the contract: core always calls the capability's reader with a KEY-PATH TUPLE (never a dotted string); the adapter itself walks it, as ``omnidriver.openfoam.environment._read_config_value_by_key_path`` does for the real OpenFOAM reader."""
     segments = tuple(key_path)
     if not segments:
         raise ValueError("a config value read needs a non-empty key path")
     *scope, key = segments
-    return _read_test_value(document_path, key, scope=scope or None)
+    return _read_test_value(Path(case_root) / document, key, scope=scope or None)
 
 
 class _RecordCaseWriterPlugin(ToyProvider):
@@ -1109,7 +1109,7 @@ def test_tutorial_record_refuses_a_default_variant_without_workflow_variants():
 
 
 def test_split_unchanged_separates_changed_from_unchanged():
-    def reader(document_path, key_path):
+    def reader(case_root, document, key_path):
         # Contract: key_path is always a tuple, as a real reader expects.
         assert isinstance(key_path, tuple)
         return {"cells": "5", "modelName": "modelAlpha"}.get(key_path[-1])
@@ -1124,6 +1124,17 @@ def test_split_unchanged_separates_changed_from_unchanged():
     )
     assert [p.patch.value for p in unchanged] == [5]
     assert [p.patch.value for p in to_write] == ["modelBeta"]
+
+
+def test_split_unchanged_writes_a_patch_whose_current_value_the_case_cannot_settle():
+    def reader(case_root, document, key_path):
+        raise ConfigValueUndetermined("an include outside the case")
+
+    patches = [SourcedPatch(patch=AxisPatch("constant/a.json", ("k",), 1, "integer"), source="base", validated=True)]
+    to_write, unchanged = split_unchanged(
+        patches, case_root=Path("/whatever"), read_current_value=reader, values_agree=_typed_agree,
+    )
+    assert to_write == tuple(patches) and unchanged == ()
 
 
 def test_split_unchanged_treats_an_undeterminable_patch_as_changed():

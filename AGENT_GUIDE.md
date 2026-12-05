@@ -1213,7 +1213,9 @@ expression of other parameters is a string under its own key
    path is a hint. `describe --entry`, `plan` and `check` say how it was found
    in `case_resolution` (`by`: `hint`, `signature` with the `hint` it replaced,
    or `path` for a record with no signature); a plan of a moved case carries
-   the info diagnostic `record_case_found_by_signature`.
+   the info diagnostic `record_case_found_by_signature`, and the warning
+   `record_case_search_unchecked` when the search could not check some cases
+   (`case_resolution.unchecked`).
 2. **What may I set in this record?** `describe --entry <record>`:
    `record_surface.keys` lists the keys active in the record's case in light
    form (`document`, `key`, `value_kind`, `unit`, `menu`, `default`,

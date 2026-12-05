@@ -265,13 +265,12 @@ def _reader_refusing_as_record_error(
 ) -> Any:
     """``read_current_value`` with its ``ValueError`` turned into a ``TutorialRecordError`` naming record, document and key."""
 
-    def read_or_refuse(document_path: Path, key_path: Any) -> Any:
-        document = Path(document_path).relative_to(case_root).as_posix()
+    def read_or_refuse(root: Path, document: str, key_path: Any) -> Any:
         with _refusal_as_record_error(
             record, frozenset({f"{document}:{'.'.join(key_path)}"}), "reading",
             refused_by="the config-value reader",
         ):
-            return read_current_value(document_path, key_path)
+            return read_current_value(root, document, key_path)
 
     return read_or_refuse
 
@@ -728,7 +727,7 @@ def _case_value_reader(
         key = (document, tuple(key_path))
         if key in pending_values:
             return pending_values[key]
-        return read(Path(case_root) / document, tuple(key_path))
+        return read(Path(case_root), document, tuple(key_path))
 
     return read_value
 
