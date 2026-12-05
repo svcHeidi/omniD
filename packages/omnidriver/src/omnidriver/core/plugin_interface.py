@@ -1,6 +1,6 @@
 """The solver plugin contract.
 
-A provider must have only its identity; every other member of :class:`SolverPlugin` is optional (``provider_stack.MEMBERS`` gives each its composition and its absent answer). See ``AGENT_GUIDE.md``."""
+A provider must have only its identity; every other member of :class:`SolverPlugin` is optional (``provider_stack.MEMBERS`` gives each its composition and its absent answer). See ``agent-handbook/builder.md``."""
 
 # Annotations below name types imported only under TYPE_CHECKING; without
 # lazy annotations, importing this module raises NameError before Python 3.14.

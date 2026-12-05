@@ -14,6 +14,4 @@ def test_generated_output_globs_come_from_the_records() -> None:
 def test_guidance_is_read_from_the_package() -> None:
     (item,) = Cond2CardiacPlugin().get_agent_guidance()
 
-    assert item["title"]
-    assert "idealizedHeart/mesh" in item["text"]
-    assert "system/<utility>Dict:<dotted.key>" in item["text"]
+    assert item["title"] and "coordinatesConventionDict" in item["text"]

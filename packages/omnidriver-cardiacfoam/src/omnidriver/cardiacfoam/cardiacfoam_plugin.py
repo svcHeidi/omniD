@@ -162,15 +162,11 @@ class CardiacFoamPlugin:
         return partition_record_keys(partition, case_root)
 
     def get_agent_guidance(self) -> tuple:
-        """What this stack's validator and catalogues enforce, and the
-        pre-processing rule, stated for an agent before it writes a study
-        (``guidance.md``; conformance C10).
-        The case's own README reaches the agent separately, through the
-        ``case.documentation`` role the OpenFOAM layer's profile declares."""
+        """What no data surface tells an agent before it writes a study (``guidance.md``)."""
         from importlib import resources
 
         text = resources.files(__package__).joinpath("guidance.md").read_text()
-        return ({"title": "cardiacFOAM: how omniD checks a study's keys, and where the mesh comes from", "text": text},)
+        return ({"title": "cardiacFOAM: what omniD does that a reader would not guess", "text": text},)
 
     def get_tutorial_records(self) -> dict:
         from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS

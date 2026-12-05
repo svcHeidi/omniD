@@ -90,7 +90,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         notes=(
             "Length- and velocity-dependent active tension (Frank-Starling); "
             "requires AV_Cai, AV_lambda, AV_lambda_rate to be supplied by the "
-            "caller. Dict also accepts 'preconditioningTime' (default 1000 ms)."
+            "caller."
         ),
         aliases=("Land-Niederer", "Land2017"),
     ),
@@ -113,10 +113,6 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         description=(
             "Land-Niederer myofilament contraction model (2017) - GPU batched "
             "implementation."
-        ),
-        notes=(
-            "GPU batched variant of LandNiederer; same states/constants. Dict "
-            "also accepts 'preconditioningTime' (default 1000 ms)."
         ),
         aliases=("Land-Niederer GPU", "Land2017 GPU"),
     ),
@@ -143,7 +139,7 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         notes=(
             "Twelve derived constants are deliberately omitted because the "
             "constructor recomputes them after overrides. "
-            "Requires Cai and lambda; preconditioningTime defaults to 1000 ms."
+            "Requires Cai and lambda."
         ),
         aliases=("Land-Niederer TWorld", "TWorld contraction subsystem"),
     ),
@@ -165,11 +161,6 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         recommended_exports=("AV_Ta",),
         description=(
             "GPU-batched T-World 2025 six-state Land-style contraction subsystem."
-        ),
-        notes=(
-            "Same state and user-facing constant contract as LandNiedererTWorld. "
-            "The batched constructor accepts couplingSignal Cai (or cai) and "
-            "preconditioningTime defaults to 1000 ms."
         ),
         aliases=("Land-Niederer TWorld GPU", "TWorld contraction subsystem GPU"),
     ),

@@ -94,3 +94,7 @@ Tree: a scratch worktree of `origin/main` (of 2026-09-28), utilities built into 
 | SC2 | the catalogue against the scan | no contradiction, nothing uncatalogued; the 39 scar paths are `unseen_reads` (read on the scar branch only) | the K3/K4 waivers (`name`, `maxEdgeLength`, `internalRole`, the graph-file keys) are not needed: the scan does not take those receivers for dictionaries |
 | SC3 | a read of `omnidriverProbe` added to a scratch copy of `setPurkinjeSlab.C` | `record_key_validator("system/setPurkinjeSlabDict", ("omnidriverProbe",), 4)` is `("integer", True)`; `4.5` is refused by the scanned `label`; the same key in `setCardiacAnatomyDict` is refused | the same rule as cardiacFOAM, through `omnidriver-openfoam`'s `scanned_key` |
 
+
+## M. Making a build omniD uses
+
+The recipe is [`cardiacfoam.md`](cardiacfoam.md) AG, "Making a build omniD uses".

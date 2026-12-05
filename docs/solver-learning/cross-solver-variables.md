@@ -67,7 +67,7 @@ a ratio of 1.0 against about 1.8, or a factor of 2 or more, far outside 10 %.
 | stimulus region | `…stimulusLocationMin/Max`, **no unit** (m, mesh frame): (0, 0, 5.5) to (1.5, 1.5, 7) mm | `stim[0].elec.p0[i]/p1[i]`, µm: 0 to 1500 each | the same 1.5 mm cube at P1 in each frame; cardiacFOAM selects 27 cell centres, openCARP 64 nodes (`cardiacfoam.md` S) | the baseline P1 (1.355 / 1.217) | cardiacFOAM: unit empty. openCARP DATA. Frame: agent reasoning (by design) |
 | time step | `system/controlDict:deltaT`, s | `dt`, µs | 5e-5 s = 50 µs | each baseline: cardiacFOAM 6000 steps to 0.3 s; openCARP 20 ODE calls per ms (`ODE_stats.dat`), 300 ms | DATA both |
 | end time | `system/controlDict:endTime`, s | `tend`, ms | s ↔ ms | as above | DATA both |
-| spatial resolution | axis `dx`, m | axis `dx`, µm | 0.0005 ↔ 500 | baseline meshes: 3360 cells (40×6×14); 4305 nodes (41×15×7) | NOTHING: `describe` gives each axis `name` and `value_kind` only; the unit is in openCARP's guidance prose and in cardiacFOAM's native study values |
+| spatial resolution | axis `dx`, m | axis `dx`, µm | 0.0005 ↔ 500 | baseline meshes: 3360 cells (40×6×14); 4305 nodes (41×15×7) | DATA both: each record's `dx` axis declares its `unit` (`record_surface.axes`) |
 | activation threshold / LAT | `…activationThreshold`, V (unit field empty; description says "(V)"), default 0; upward crossing, linear in the step, **last** crossing (`cardiacfoam.md` Q2) | `lats[0].threshold`, mV (unit empty; `actthresh` beside it has mV), method 1 = threshold crossing, `all 0` = first | V ↔ mV | `thr` (−0.04 V / −40 mV): every point earlier by 0.165–0.208 ms cf, 0.178–0.258 ms oc. **Verified** (same sign, size within the upstroke time from −40 to 0 mV) | cardiacFOAM PROSE (unit only in the description). openCARP PROSE (unit absent on this key) |
 | mass matrix | none: finite volumes (diagonal) | `mass_lumping`, default 1 | cardiacFOAM FV ≈ openCARP lumped at this dx | `lump0`: openCARP full mass P8 58.83 vs lumped 126.45; cardiacFOAM 143.91 sits with lumped | openCARP DATA. cardiacFOAM NOTHING (no key; the correspondence is reasoning plus `cardiacfoam.md` S4) |
 | PDE time scheme | `…solutionAlgorithm` implicit\|explicit; `system/fvSchemes:ddtSchemes` `backward`; `…timeCouplingScheme` godunov (default) | `parab_solve` 1 (Crank–Nicolson), `theta` 0.5 | same role, not equivalent | `explicit` (cf `explicit`, oc `parab_solve 0`): cf +0.2…+1.4 ms, oc −0.2…−0.75 ms. Both under 1.5 ms, **opposite signs**: each solver's own scheme, not a mapping | cardiacFOAM DATA (menu, description) for two keys; `fvSchemes` is not catalogued (NOTHING on how `ddtSchemes` interacts with `godunov`). openCARP PROSE (`parab_solve` "solution method" with integer codes in the description) |
@@ -112,8 +112,9 @@ Each line: what I needed, what omniD gave (DATA / PROSE / NOTHING), where I went
 4. **Units missing on keys that have one.** cardiacFOAM `activationThreshold`
    (V, said only in the description), `stimulusStartTime` (s),
    `stimulusLocationMin/Max` (m); openCARP `lats[0].threshold` (mV),
-   `t_sentinel`. The `dx` axis of both records has no unit (cardiacFOAM m,
-   openCARP µm): `describe` gives axes `name` and `value_kind` only.
+   `t_sentinel`. The `dx` axis of both records declares its unit
+   (cardiacFOAM `m`, openCARP `um`), listed by `describe --entry` under
+   `record_surface.axes`.
 5. **openCARP's ionic model: NOTHING.** No named catalog (`the stack has []`),
    `imp_region[].im` is a free string with no menu, and the cell type lives in
    the free string `im_param` (`flags=EPI`). Model year, states and flags came

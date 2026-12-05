@@ -158,7 +158,7 @@ class OpenCARPPlugin:
 
     def get_agent_guidance(self):
         text = resources.files(__package__).joinpath("guidance.md").read_text()
-        return ({"title": "openCARP: what the binary does that a reader would not guess", "text": text},)
+        return ({"title": "openCARP: what the binary and omniD do that a reader would not guess", "text": text},)
 
     # -- results as quantities
     def get_artifact_value_reader(self, artifact_format: str):

@@ -13,16 +13,10 @@ physics.
 source text, preserves quoted strings, ignores comments, and never follows
 includes, expands substitutions, or evaluates directives.
 
-`inspect_effective_foam_configuration(...)` reads the files a dictionary
-depends on without running anything: it follows only quoted local includes it
-can inspect, records environment variables used to resolve quoted include
-paths, preserves OpenFOAM's missing-optional-include behavior, and returns an
-explicit unresolved status for an executable directive, an unset variable or a
-runtime-dependent include form.
-
-Mutation is transactional within one case write (`commit_case_write`): a failed
-edit restores the original bytes of every target dictionary; a kill
-mid-write makes the next `step`/`run` refuse ("an edit of this case was
-interrupted ...; plan again"), and planning again restages the case.
-Directive-shaped values are rejected. `#calc` and `#codeStream` are never
-evaluated by inspection or mutation.
+`effective_dictionary.inspect_effective_foam_configuration(...)` reads the
+files a dictionary depends on without running anything: it follows quoted
+local `#include` and `#includeIfPresent` (a missing optional include is
+recorded as absent), and `#includeEtc` through `find_etc_file` as the native
+runtime searches for it, recording each environment variable that search
+reads. An executable directive (`#calc`, `#codeStream`, `#eval`), an unset
+variable or any other include form returns an explicit unresolved status.

@@ -483,15 +483,8 @@ for batched_name in BATCHED_MODELS:
             supports_gradient_axis_heterogeneity=(
                 heterogeneity_capable and parent.supports_gradient_axis_heterogeneity
             ),
-            description=(
-                f"The same model as {parent_name}, run by a different execution path: "
-                f"batched integration (batchedIntegrator) instead of OpenFOAM's ODESolver. "
-                f"It runs on the CPU; a build with CARDIAC_ENABLE_CUDA adds a CUDA path."
-            ),
+            description="",
             aliases=(f"{parent_name} batched", f"{parent_name} compact batched"),
             same_model_as=parent_name,
-            notes=(
-                f"See {parent_name} for species, cardiac region and recommended parameters. "
-                f"Tissue heterogeneity is wired only for the batched models that list it."
-            ),
+            notes="",
         )

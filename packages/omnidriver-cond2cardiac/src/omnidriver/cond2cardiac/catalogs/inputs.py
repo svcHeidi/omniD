@@ -30,10 +30,6 @@ CONDUCTIVITY_ENTRIES: Final[tuple[DictEntry, ...]] = (
         driver_path="$CARDIAC_CONDUCTIVITY.df",
         description="Longitudinal conductivity coefficient used to construct Conductivity.",
         source_refs=("tutorials/template/system/setCardiacConductivityDict", _CONDUCTIVITY_SOURCE),
-        notes=(
-            "The utility constructs a dimensional conductivity field, but this adapter "
-            "has not independently verified the physical unit for this input."
-        ),
         value_kind="scalar",
         required=True,
     ),
@@ -41,10 +37,6 @@ CONDUCTIVITY_ENTRIES: Final[tuple[DictEntry, ...]] = (
         driver_path="$CARDIAC_CONDUCTIVITY.ds",
         description="Sheet-direction conductivity coefficient used to construct Conductivity; read only when sheetField is set.",
         source_refs=("tutorials/template/system/setCardiacConductivityDict", _CONDUCTIVITY_SOURCE),
-        notes=(
-            "The utility constructs a dimensional conductivity field, but this adapter "
-            "has not independently verified the physical unit for this input."
-        ),
         value_kind="scalar",
         co_required_with=(
             "$CARDIAC_CONDUCTIVITY.dn",
@@ -55,10 +47,6 @@ CONDUCTIVITY_ENTRIES: Final[tuple[DictEntry, ...]] = (
         driver_path="$CARDIAC_CONDUCTIVITY.dn",
         description="Normal-direction conductivity coefficient used to construct Conductivity; read only when sheetField is set.",
         source_refs=("tutorials/template/system/setCardiacConductivityDict", _CONDUCTIVITY_SOURCE),
-        notes=(
-            "The utility constructs a dimensional conductivity field, but this adapter "
-            "has not independently verified the physical unit for this input."
-        ),
         value_kind="scalar",
         co_required_with=(
             "$CARDIAC_CONDUCTIVITY.ds",
@@ -78,10 +66,6 @@ CONDUCTIVITY_ENTRIES: Final[tuple[DictEntry, ...]] = (
             "Conductivity is dt*I + (df - dt)*f f for the unit fibre f. Not read when sheetField is set."
         ),
         source_refs=("tutorials/template/system/setCardiacConductivityDict", _CONDUCTIVITY_SOURCE),
-        notes=(
-            "The utility constructs a dimensional conductivity field, but this adapter "
-            "has not independently verified the physical unit for this input."
-        ),
         value_kind="scalar",
         mutually_exclusive_with=("$CARDIAC_CONDUCTIVITY.sheetField",),
     ),
@@ -316,9 +300,7 @@ COORDINATES_CONVENTION_ENTRIES: Final[tuple[DictEntry, ...]] = (
         required=True,
         enum_values=("uvc", "fiberfoam", "cobiveco"),
         notes=(
-            "setCardiacAnatomy and generatePurkinjeTree read it (readCoordinateSystem: get<word> with no "
-            "default, and a FatalError for any other value); it is required of every case that carries the "
-            "file. What each system changes in the face sets both build is src/endocardialSurfaces/README.md.",
+            "What each system changes in the face sets both build is src/endocardialSurfaces/README.md. "
             "readCoordinateSystem reads `cobiveco` as `fiberfoam` and says so in its log; a case should write `fiberfoam`."
         ),
     ),

@@ -81,12 +81,8 @@ def _entry(table: str, key: str) -> DictEntry:
         driver_path=f"{table}.{key}",
         description=description,
         source_refs=_SOURCE,
-        menu_attributes={name: attributes for name, attributes in _attributes().get(table, {}).items()},
-        notes=(
-            "The menu is the head of the value: the names OpenFOAM's source registers for this table (src/finiteVolume). "
-            "A plan judges each part of the value through its own table when $FOAM_SRC is supplied; a value outside the menu "
-            "is a warning, never a refusal."
-        ),
+        # Stated once, on the table's default: a per-term key names the same schemes.
+        menu_attributes=dict(_attributes().get(table, {})) if key == "default" else {},
         phases=frozenset({"solver"}),
         allowed_bindings={TERM: None} if key == TERM else {},
     )
