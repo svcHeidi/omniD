@@ -99,7 +99,9 @@ default. OpenFOAM takes N from `system/decomposeParDict:numberOfSubdomains`,
 and a stated N that differs is refused. openCARP takes N, or the scheduler's
 `SLURM_NTASKS` for `true`. A `serial_only` record refuses it.
 `run --run-document` rechecks each launcher's process count against the
-allocation it runs in (`allocation_mismatch`).
+allocation it runs in (`allocation_mismatch`). A step the record declares
+`runs_parallel` next to the solve (`buildLeadFields`) runs under the solve's
+decomposition.
 
 ## Reading a finished sweep
 

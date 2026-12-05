@@ -120,8 +120,8 @@ class OpenCARPPlugin:
     def get_solve_step_commands(self):
         return SOLVER_COMMANDS
 
-    def get_parallel_steps(self, step, *, request, read_value, allocation, launcher):
-        return parallel_steps(step, request=request, read_value=read_value, allocation=allocation, launcher=launcher)
+    def get_parallel_steps(self, steps, *, request, read_value, allocation, launcher):
+        return parallel_steps(steps, request=request, read_value=read_value, allocation=allocation, launcher=launcher)
 
     def get_log_redaction_patterns(self):
         return REDACTION_PATTERNS

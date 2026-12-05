@@ -374,6 +374,11 @@ class WorkflowStep:
     A ``parallel_only`` step runs only when the run is parallel, after the
     stack's parallel form of the solve, as a native script's parallel branch
     runs it; a serial run leaves it out.
+
+    A ``runs_parallel`` step runs in parallel in a parallel run, as the solve
+    does: consecutive steps that run in parallel, solve steps included, go to
+    the stack's parallel form together, so they share one decomposition, as a
+    native script's ``decomposePar; runParallel a; runParallel b`` does.
     """
 
     step_id: str
@@ -382,6 +387,7 @@ class WorkflowStep:
     consumes: tuple[str, ...] = ()
     default_arguments: tuple[DefaultArgument, ...] = ()
     parallel_only: bool = False
+    runs_parallel: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "command", tuple(self.command))

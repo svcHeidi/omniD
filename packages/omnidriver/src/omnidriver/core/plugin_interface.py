@@ -345,11 +345,13 @@ class SolverPlugin(Protocol):
         :class:`ConfigValueUndetermined` when the case alone cannot tell, ``ValueError`` for a document it
         cannot read."""
 
-    def get_parallel_steps(self, step, *, request, read_value, allocation, launcher):
-        """The steps replacing one serial solve step for a parallel run, or a
-        case folder's entrypoint step, which runs its own decomposition.
-        Exactly one keeps ``step["id"]`` and its ``produces``; the first
-        follows ``step["depends_on"]``. ``launcher`` is the stack's declared
+    def get_parallel_steps(self, steps, *, request, read_value, allocation, launcher):
+        """The steps replacing consecutive serial steps that run in parallel
+        under one decomposition (a solve step, and any step a record declares
+        ``runs_parallel`` beside it), or a case folder's entrypoint step, which
+        runs its own decomposition. Exactly one returned step keeps each
+        step's ``id`` and ``produces``; the first follows the first step's
+        ``depends_on``. ``launcher`` is the stack's declared
         ``environment.mpi_launcher`` (``None`` when it declares none). Raises
         ``ValueError`` to refuse."""
 

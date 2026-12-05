@@ -6,7 +6,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from omnidriver.core.planning_types import StrictDiagnostic
 from omnidriver.core.runtime import mpi
@@ -21,13 +21,14 @@ _HOST_UNRESOLVABLE = "gethostbyname failed"
 
 
 def parallel_steps(
-    step: Mapping[str, Any], *, request: Any, read_value: Any, allocation: Any, launcher: str | None,
+    steps: Sequence[Mapping[str, Any]], *, request: Any, read_value: Any, allocation: Any, launcher: str | None,
 ) -> list[dict]:
-    """openCARP's ``get_parallel_steps``: the solve step under ``<launcher> -np
+    """openCARP's ``get_parallel_steps``: each step under ``<launcher> -np
     N``. ``request`` is ``True`` (N from the scheduler's allocation) or a
     positive integer N."""
     del read_value      # openCARP's case states no process count
-    return [mpi.wrap(step, mpi.agree(mpi.requested(request), allocation), launcher)]
+    n = mpi.agree(mpi.requested(request), allocation)
+    return [mpi.wrap(step, n, launcher) for step in steps]
 
 
 def launcher_diagnostics(workflow_dag: Mapping[str, Any], env: Mapping[str, str]) -> tuple[StrictDiagnostic, ...]:

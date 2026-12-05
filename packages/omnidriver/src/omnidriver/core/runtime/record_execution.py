@@ -755,7 +755,9 @@ def _parallel_workflow_dag(
     driver_context: "DriverContext", read_value: Any,
     allocation: SchedulerAllocation | None,
 ) -> dict[str, Any]:
-    """Replace each solve step with the stack's ``get_parallel_steps`` form; core checks only that ids and ``produces`` hold."""
+    """Replace each unbroken run of steps that run in parallel (solve steps, and steps the record declares
+    ``runs_parallel``) with the stack's ``get_parallel_steps`` form of the run; core checks only that ids and
+    ``produces`` hold."""
     stack = driver_context.stack
     if record.serial_only:
         raise TutorialRecordError(
@@ -784,53 +786,66 @@ def _parallel_workflow_dag(
     from ..environment_connection import stack_connection
 
     launcher = stack_connection(driver_context)[0].mpi_launcher
+    beside = {step.step_id for step in record.workflow_steps if step.runs_parallel}
     taken = {step["id"] for step in dag["steps"]}
     steps: list[dict[str, Any]] = []
     follows: dict[str, str] = {}
-    for serial_step in dag["steps"]:
-        step = {**serial_step, "depends_on": [follows.get(d, d) for d in serial_step["depends_on"]]}
-        if step["command"] not in solve_commands:
-            steps.append(step)
-            continue
+    group: list[dict[str, Any]] = []
+
+    def hand_over() -> None:
+        if not group:
+            return
         try:
             replacement = [
                 dict(entry) for entry in stack.call(
-                    "get_parallel_steps", copy.deepcopy(step), request=request, read_value=read_value,
+                    "get_parallel_steps", copy.deepcopy(group), request=request, read_value=read_value,
                     allocation=allocation, launcher=launcher,
                 )
             ]
         except ValueError as exc:
             raise TutorialRecordError(
                 f"tutorial record {record.name!r}: the solver layer refused the parallel "
-                f"form of step {step['id']!r} ({type(exc).__name__}): {exc}"
+                f"form of steps {[step['id'] for step in group]} ({type(exc).__name__}): {exc}"
             ) from exc
-        _check_parallel_form(record, step, replacement, taken=taken)
-        taken |= {entry["id"] for entry in replacement}
+        _check_parallel_form(record, group, replacement, taken=taken)
+        taken.update(entry["id"] for entry in replacement)
         steps.extend(replacement)
-        follows[step["id"]] = replacement[-1]["id"]
+        follows.update(dict.fromkeys((step["id"] for step in group), replacement[-1]["id"]))
+        group.clear()
+
+    for serial_step in dag["steps"]:
+        in_parallel = serial_step["command"] in solve_commands or serial_step["id"] in beside
+        if not in_parallel:
+            hand_over()
+        step = {**serial_step, "depends_on": [follows.get(d, d) for d in serial_step["depends_on"]]}
+        (group if in_parallel else steps).append(step)
+    hand_over()
     return {**dag, "steps": steps}
 
 
 def _check_parallel_form(
-    record: TutorialRecord, step: Mapping[str, Any], replacement: Sequence[Mapping[str, Any]],
+    record: TutorialRecord, group: Sequence[Mapping[str, Any]], replacement: Sequence[Mapping[str, Any]],
     *, taken: set[str],
 ) -> None:
-    where = f"tutorial record {record.name!r}: the parallel form of step {step['id']!r}"
+    where = f"tutorial record {record.name!r}: the parallel form of steps {[step['id'] for step in group]}"
     if not replacement:
         raise TutorialRecordError(f"{where} returned no steps")
-    keeping = [entry for entry in replacement if entry.get("id") == step["id"]]
-    if len(keeping) != 1:
-        raise TutorialRecordError(
-            f"{where} must keep the solve step's id {step['id']!r} on exactly one step; "
-            f"it returned ids {[entry.get('id') for entry in replacement]}"
-        )
-    if list(keeping[0].get("produces", ())) != list(step["produces"]):
-        raise TutorialRecordError(
-            f"{where} must keep its produces {step['produces']} on the step that runs "
-            f"the solver; it returned {keeping[0].get('produces')}"
-        )
+    kept = []
+    for step in group:
+        keeping = [entry for entry in replacement if entry.get("id") == step["id"]]
+        if len(keeping) != 1:
+            raise TutorialRecordError(
+                f"{where} must keep step id {step['id']!r} on exactly one step; "
+                f"it returned ids {[entry.get('id') for entry in replacement]}"
+            )
+        if list(keeping[0].get("produces", ())) != list(step["produces"]):
+            raise TutorialRecordError(
+                f"{where} must keep the produces {step['produces']} of {step['id']!r} on the step that runs "
+                f"it; it returned {keeping[0].get('produces')}"
+            )
+        kept.append(keeping[0])
     for entry in replacement:
-        if entry is not keeping[0] and entry.get("id") in taken:
+        if not any(entry is keeping for keeping in kept) and entry.get("id") in taken:
             raise TutorialRecordError(
                 f"{where} returned step id {entry.get('id')!r}, which the workflow already uses"
             )

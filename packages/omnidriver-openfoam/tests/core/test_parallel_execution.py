@@ -30,7 +30,7 @@ class TestRecordParallelForm(unittest.TestCase):
 
     def _form(self, value="6", *, request=True, allocation=None, launcher="mpirun"):
         return parallel_steps_for_record(
-            dict(self.SOLVE), request=request, read_value=self._reader(value), allocation=allocation,
+            [dict(self.SOLVE)], request=request, read_value=self._reader(value), allocation=allocation,
             launcher=launcher,
         )
 
@@ -94,15 +94,33 @@ class TestRecordParallelForm(unittest.TestCase):
         allrun = {"id": "run", "command": "Allrun", "args": ["parallel", "-N", "10"], "depends_on": [], "produces": []}
         allocation = SchedulerAllocation(variable="SLURM_NTASKS", ranks=6)
         steps = parallel_steps_for_record(
-            dict(allrun), request=6, read_value=self._reader("6"), allocation=allocation, launcher="mpirun",
+            [dict(allrun)], request=6, read_value=self._reader("6"), allocation=allocation, launcher="mpirun",
         )
         self.assertEqual(steps, [allrun])
         for request, ranks in ((4, 6), (True, 4)):
             with self.assertRaises(ValueError):
                 parallel_steps_for_record(
-                    dict(allrun), request=request, read_value=self._reader("6"),
+                    [dict(allrun)], request=request, read_value=self._reader("6"),
                     allocation=SchedulerAllocation(variable="SLURM_NTASKS", ranks=ranks), launcher="mpirun",
                 )
+
+    def test_consecutive_parallel_steps_share_one_decomposition(self) -> None:
+        """cardiacFOAM's leadFieldECG Allrun: ``decomposePar; runParallel buildLeadFields; runParallel cardiacFoam``.
+        A second ``decomposePar -force`` would delete the lead fields the first step wrote per processor."""
+        build = {"id": "buildLeadFields", "command": "buildLeadFields", "args": [], "depends_on": ["setConductivity"], "produces": []}
+        solve = {**self.SOLVE, "depends_on": ["buildLeadFields"]}
+        steps = parallel_steps_for_record(
+            [build, solve], request=True, read_value=self._reader("2"), allocation=None, launcher="mpirun",
+        )
+        self.assertEqual(
+            [(s["id"], s["command"], s.get("args", []), s["depends_on"]) for s in steps],
+            [
+                ("buildLeadFields.decompose", "decomposePar", ["-force"], ["setConductivity"]),
+                ("buildLeadFields", "mpirun", ["-np", "2", "buildLeadFields", "-parallel"], ["buildLeadFields.decompose"]),
+                ("solve", "mpirun", ["-np", "2", "cardiacFoam", "-noFunctionObjects", "-parallel"], ["buildLeadFields"]),
+                ("solve.reconstruct", "reconstructPar", [], ["solve"]),
+            ],
+        )
 
     def test_the_openfoam_provider_declares_the_hook(self) -> None:
         from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
