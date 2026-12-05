@@ -45,6 +45,12 @@ def test_a_scanned_root_is_placed_in_the_repository_only_when_it_is_the_declared
     assert source_prefix(None, tmp_path / "repo" / "applications" / "src") is None
 
 
+def test_a_repository_may_declare_its_configuration_checks(tmp_path):
+    assert read_repository(_repo(tmp_path / "plain")).configuration_checks is None
+    repository = read_repository(_repo(tmp_path / "repo", configuration_checks="tutorials/configurationChecks"))
+    assert repository.configuration_checks == (tmp_path / "repo").resolve() / "tutorials" / "configurationChecks"
+
+
 def test_the_tutorials_folder_may_be_the_repository_itself(tmp_path):
     assert read_repository(_repo(tmp_path / "repo", tutorials=".")).tutorials == (tmp_path / "repo").resolve()
 
@@ -55,6 +61,7 @@ def test_the_tutorials_folder_may_be_the_repository_itself(tmp_path):
     ('plugin = "p"\ntutorials = "t"\nsource = ""\nscripts = "x"\n', "source must be a non-empty string"),
     ('plugin = "p"\ntutorials = "../elsewhere"\nsource = "s"\nscripts = "x"\n', "tutorials = '../elsewhere' must be a path inside"),
     ('plugin = "p"\ntutorials = "/abs"\nsource = "s"\nscripts = "x"\n', "tutorials = '/abs' must be a path inside"),
+    ('plugin = "p"\ntutorials = "t"\nsource = "s"\nscripts = "x"\nconfiguration_checks = "../c"\n', "configuration_checks = '../c' must be a path inside"),
     ("not toml [", "cannot read"),
 ])
 def test_an_incomplete_unclear_or_escaping_file_is_refused_by_name(tmp_path, text, message):
