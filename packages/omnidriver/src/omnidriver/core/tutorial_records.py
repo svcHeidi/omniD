@@ -522,12 +522,34 @@ class Derivation:
 _SELECTION_VALUE = (str, int, bool)
 
 
+class _Absent:
+    """The type of :data:`ABSENT`; one instance, kept by copy and pickle."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+    def __reduce__(self) -> str:
+        return "ABSENT"
+
+
+#: A case signature value matching a key the case does not set: the stack's config-value reader finds no value there
+#: in a document the case holds. A missing document is no absence.
+ABSENT = _Absent()
+
+
+def _selection_json(value: Any) -> Any:
+    return "absent" if value is ABSENT else value
+
+
 @dataclass(frozen=True)
 class CaseSignature:
     """What a record's case physically is, so it is found by physics inside a supplied cases root.
 
     ``selections`` maps a study-key slot (``document:dotted.key``) to the value the case's file makes there, as the
-    file spells it, or a tuple of values any of which matches (a selection the record's own axes switch).
+    file spells it, or a tuple of values any of which matches (a selection the record's own axes switch). A value may be
+    :data:`ABSENT`, which matches a key the case does not set.
     ``regression`` asks that the case carry the stack's regression script (the ``case.regression_test`` role).
     ``documents`` names case-relative files the case must hold, by presence only: what tells a case from its siblings
     when no value does, such as a dictionary only that case's workflow reads. A document a selection already reads is
@@ -552,9 +574,12 @@ class CaseSignature:
             except ValueError as exc:
                 raise TutorialRecordError(str(exc)) from exc
             values = tuple(value) if isinstance(value, (tuple, list)) else (value,)
-            if not values or not all(isinstance(item, _SELECTION_VALUE) and item != "" for item in values):
+            if not values or not all(
+                item is ABSENT or (isinstance(item, _SELECTION_VALUE) and item != "") for item in values
+            ):
                 raise TutorialRecordError(
-                    f"case signature slot {slot!r} needs one or more non-empty word, integer or boolean values, not {value!r}"
+                    f"case signature slot {slot!r} needs one or more non-empty word, integer or boolean values, "
+                    f"or ABSENT, not {value!r}"
                 )
             normalised[slot] = values
         object.__setattr__(self, "selections", normalised)
@@ -587,7 +612,7 @@ class CaseSignature:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "selections": {slot: list(values) for slot, values in self.selections.items()},
+            "selections": {slot: [_selection_json(item) for item in values] for slot, values in self.selections.items()},
             "regression": self.regression,
             "documents": list(self.documents),
         }

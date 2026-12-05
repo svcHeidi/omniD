@@ -1,8 +1,10 @@
 """A record with a case signature finds its case by physics; its path is a hint."""
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
+import pickle
 from pathlib import Path
 
 import pytest
@@ -10,10 +12,11 @@ import pytest
 from omnidriver.core.case_signature import resolve_record_case
 from omnidriver.core.introspection import describe_entry
 from omnidriver.core.plugin_interface import driver_context
+from omnidriver.core.repository import Repository
 from omnidriver.core.plugin_profile import CaseFileRule
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import (
-    CaseSignature, RecordInput, TutorialRecord, TutorialRecordError, WorkflowStep,
+    ABSENT, CaseSignature, RecordInput, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
 from plugins.toy import ToyProvider, ToyStack, _profile
@@ -53,14 +56,16 @@ def _case(root: Path, relpath: str, solver: str = "wave", scheme: str = "upwind"
     return case
 
 
-def _resolve(provider, root: Path, record: TutorialRecord | None = None):
-    context = driver_context(provider, source="test:case-signature")
+def _resolve(provider, root: Path, record: TutorialRecord | None = None, repository: Repository | None = None):
+    context = dataclasses.replace(driver_context(provider, source="test:case-signature"), repository=repository)
     return resolve_record_case(record or provider.RECORDS["signed"], root, driver_context=context)
 
 
-def _refusal(provider, root: Path, record: TutorialRecord | None = None) -> TutorialRecordError:
+def _refusal(
+    provider, root: Path, record: TutorialRecord | None = None, repository: Repository | None = None,
+) -> TutorialRecordError:
     with pytest.raises(TutorialRecordError) as caught:
-        _resolve(provider, root, record)
+        _resolve(provider, root, record, repository)
     return caught.value
 
 
@@ -207,7 +212,7 @@ def test_a_record_with_no_signature_is_taken_at_its_path(tmp_path):
 
 @pytest.mark.parametrize("selections", [
     {}, {"no-separator": "x"}, {"doc:": "x"}, {"doc:a..b": "x"}, {"../doc:key": "x"}, {"doc:key": ""}, {"doc:key": ()},
-    {"doc:key": 1.5},
+    {"doc:key": 1.5}, {"doc:key": (ABSENT, "")}, {"doc:key": None},
 ])
 def test_a_malformed_signature_is_refused(selections):
     with pytest.raises(TutorialRecordError):
@@ -236,3 +241,90 @@ def test_describe_and_plan_report_where_the_case_was_found(tmp_path):
     assert report.run_document.resolvedEntry["caseResolution"]["path"] == "new/place"
     moved = [d for d in report.run_document.validation["diagnostics"] if d["code"] == "record_case_found_by_signature"]
     assert [d["level"] for d in moved] == ["info"]
+
+
+_ABSENT_OR_OFF = CaseSignature(selections={
+    "constant/model.json:solver": "wave", "constant/model.json:verifier": (ABSENT, "off"),
+    "constant/model.json:network": ABSENT,
+})
+
+
+def _set(case: Path, **keys) -> None:
+    model = case / "constant" / "model.json"
+    model.write_text(json.dumps({**json.loads(model.read_text()), **keys}))
+
+
+def test_absent_matches_a_key_the_case_does_not_set_and_an_alternative_one_it_sets(tmp_path):
+    _case(tmp_path, "a")
+    _set(_case(tmp_path, "b"), verifier="off")
+    _set(_case(tmp_path, "c"), verifier="exact")
+    _set(_case(tmp_path, "d"), network={"graph": "tree"})
+    refused = _refusal(_Signed(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert refused.code == "record_case_ambiguous"
+    candidates = refused.diagnostics[0].detail["candidates"]
+    assert [item["path"] for item in candidates] == ["a", "b"]
+    assert candidates[0]["declares"] == {
+        "constant/model.json:solver": "wave", "constant/model.json:verifier": "absent",
+        "constant/model.json:network": "absent",
+    }
+
+
+def test_a_case_setting_a_key_the_signature_wants_absent_differs_and_says_present(tmp_path):
+    _set(_case(tmp_path, "old/place"), verifier="exact", network={"graph": "tree"})
+    detail = _refusal(_Signed(), tmp_path, _record("old/place", _ABSENT_OR_OFF)).diagnostics[0].detail
+    assert detail["differs"] == ["constant/model.json:verifier", "constant/model.json:network"]
+    assert detail["declares"]["constant/model.json:verifier"] == "exact"
+    assert detail["declares"]["constant/model.json:network"] == "present"
+
+
+def test_a_missing_document_is_no_absence(tmp_path):
+    (tmp_path / "old" / "place").mkdir(parents=True)
+    signature = CaseSignature(selections={"constant/model.json:network": ABSENT})
+    detail = _refusal(_Signed(), tmp_path, _record("old/place", signature)).diagnostics[0].detail
+    assert detail["differs"] == ["constant/model.json:network"]
+    assert detail["declares"] == {"constant/model.json:network": None}
+
+
+def test_a_document_the_reader_refuses_is_unreadable_never_absent(tmp_path):
+    case = _case(tmp_path, "old/place")
+    (case / "constant" / "model.json").write_text("{ not json")
+    refused = _refusal(_Signed(), tmp_path, _record("old/place", _ABSENT_OR_OFF))
+    assert refused.code == "record_case_unreadable"
+    assert refused.diagnostics[0].detail["document"] == "old/place/constant/model.json"
+
+
+def test_absent_is_reported_readably_and_survives_copy_and_pickle():
+    assert _ABSENT_OR_OFF.to_json()["selections"]["constant/model.json:verifier"] == ["absent", "off"]
+    assert copy.deepcopy(ABSENT) is ABSENT and pickle.loads(pickle.dumps(ABSENT)) is ABSENT
+    assert copy.deepcopy(_ABSENT_OR_OFF) == _ABSENT_OR_OFF
+
+
+def _repository(root: Path, configuration_checks: str | None) -> Repository:
+    return Repository(
+        root=root, plugin="toy", tutorials=root, source=root / "src", scripts=root / "scripts",
+        configuration_checks=(root / configuration_checks).resolve() if configuration_checks else None,
+    )
+
+
+def test_the_search_skips_the_repositorys_configuration_checks(tmp_path):
+    _case(tmp_path, "new/place")
+    _case(tmp_path, "checks/variant")
+    refused = _refusal(_Signed(), tmp_path, repository=_repository(tmp_path, None))
+    assert [item["path"] for item in refused.diagnostics[0].detail["candidates"]] == ["checks/variant", "new/place"]
+    record, resolution = _resolve(_Signed(), tmp_path, repository=_repository(tmp_path, "checks"))
+    assert record.native_case_relpath == "new/place" and resolution["by"] == "signature"
+
+
+def test_a_search_refusal_names_the_configuration_checks_it_skipped(tmp_path):
+    _case(tmp_path, "checks/variant")
+    refused = _refusal(_Signed(), tmp_path, repository=_repository(tmp_path, "checks"))
+    assert refused.code == "record_case_not_found"
+    assert refused.diagnostics[0].detail["excluded"] == str((tmp_path / "checks").resolve())
+
+
+def test_a_hint_may_point_into_the_configuration_checks(tmp_path):
+    _case(tmp_path, "checks/variant")
+    record, resolution = _resolve(
+        _Signed(), tmp_path, _record("checks/variant"), repository=_repository(tmp_path, "checks"),
+    )
+    assert resolution == {"by": "hint", "path": "checks/variant", "signature": _SIGNATURE.to_json()}
