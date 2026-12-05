@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord
+from omnidriver.core.tutorial_records import ABSENT, CaseSignature, TutorialRecord
 
 from .cable_axes import cable_dx_axis
 from .case_outputs import WITH_DEFAULT_VALUES, electro_slot
@@ -16,16 +16,18 @@ AXES = (
     cable_dx_axis(DX_AXIS_NAME),
 )
 
-#: No selection tells this case from the eikonal cases `configurationChecks` generates, which select the same
-#: solver and differ only in numbers. What does is the probe line along the cable that the conduction velocity is
-#: read from, which only the cable cases carry.
+#: A plain eikonal tissue solve: no verifier (``verificationModel::selectedType`` reads an empty word when the block is
+#: missing, and ``::New`` builds nothing for it or for ``none``), no ECG and no conduction network. The eikonal case
+#: ``configurationChecks`` generates with the same dictionary is told apart only by being a configuration check.
 SIGNATURE = CaseSignature(
     selections={
         electro_slot("myocardiumSolver"): "eikonalSolver",
         electro_slot("eikonalSolverCoeffs.conductivitySource"): "uniform",
         electro_slot("eikonalSolverCoeffs.eikonalAdvectionDiffusionApproach"): True,
+        electro_slot("eikonalSolverCoeffs.verificationModel.type"): (ABSENT, "none"),
+        electro_slot("ecgDomains"): ABSENT,
+        electro_slot("eikonalSolverCoeffs.conductionNetworkDomains"): ABSENT,
     },
-    documents=("system/cableProbes",),
 )
 
 RECORD = TutorialRecord(
