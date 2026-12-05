@@ -446,16 +446,9 @@ built from other source.
    Purkinje provenance; the `solids4foam` fork branch. cond2cardiacFOAM keeps
    its own utility manifests, `refine1Dgraph`'s included: omniD reads them
    (`docs/superpowers/specs/2026-12-04-utilities-derived-from-source.md`).
-   For the owner to submit upstream: each manifest of both solvers keeps
-   `name`, `description`, `purpose`, `example` and `outputs` (with `<X>`
-   written `*`, `{time}` the one placeholder) and drops `flags`,
-   `positional_args`, `produces`, `inputs`, `requires_mesh` and `category`;
-   cond2cardiacFOAM gains the six manifests omniD shipped
-   (`foamTo1Dgraph`, `generatePurkinjeTree`, `setCardiacAnatomy`,
-   `setCardiacConductivity`, `setPurkinjeMorphometry`, `setPurkinjeSlab`; their
-   text is in omniD's history) and `plugin = "cond2cardiac"` in
-   `omnidriver.toml`, which today names `cardiacsubstrate`, so `--repo`
-   cannot select a stack without it.
+   Both solvers' manifests keep `name`, `description`, `purpose`, `example`
+   and `outputs` only, cond2cardiacFOAM has a manifest for each of its nine
+   utilities, and its `omnidriver.toml` names the `cond2cardiac` plugin.
 7. **The guidance the OpenFOAM layer serves.** The layer implements no
    `get_agent_guidance`, so the paragraph on its `controlDict` and `fvSchemes`
    catalogue is repeated, word for word, in both cardiac `guidance.md` files.
@@ -477,10 +470,4 @@ built from other source.
      with a supplied cardiacFOAM checkout today and does not cover that one;
      it is where a check that cardiacFOAM still matches the FDA problem would
      live;
-   - cond2cardiacFOAM ships manifests for three utilities, and omniD declares
-     seven, six of which have no counterpart there (`foamTo1Dgraph`,
-     `generatePurkinjeTree`, `setCardiacAnatomy`, `setCardiacConductivity`,
-     `setPurkinjeMorphometry`, `setPurkinjeSlab`): the owner decides whether
-     their text moves into cond2cardiacFOAM, so that omniD can read them from
-     the supplied repository;
    - tag cardiacFOAM `v0.1`, so omniD can name a release.
