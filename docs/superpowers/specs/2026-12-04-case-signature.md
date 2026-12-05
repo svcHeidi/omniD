@@ -21,7 +21,7 @@ the root is supplied, the search is declared, and there is no default root.
 
 | field | meaning |
 |---|---|
-| `selections` | `{"<document>:<dotted.key>": value}`: the model selections the case's files make, in the study-key notation an agent writes studies in. `value` is the selection **as the file spells it** (a word, integer or boolean), or a tuple of values any of which matches. |
+| `selections` | `{"<document>:<dotted.key>": value}`: the model selections the case's files make, in the study-key notation an agent writes studies in. `value` is the selection **as the file spells it** (a word, integer or boolean), `ABSENT` (the case does not set the key), or a tuple of values any of which matches. |
 | `regression` | `True` when the case must carry the stack's regression script (the case file with role `case.regression_test`; for OpenFOAM stacks `regression/regressionTest.sh`, declared in `openfoam-environment.yaml`). Default `False`. |
 | `documents` | Case-relative files the case must hold, by **presence only**: what tells a case from its siblings when they agree on every selection (a dictionary only that case's workflow reads). Default `()`. |
 
@@ -34,14 +34,16 @@ What goes in `selections`:
   `monodomainSolverCoeffs.dimension`, spelled `'"3D"'` since the file quotes it). A dimension an axis
   switches is no part of the signature, and neither is one only the mesh fixes: reading a mesh's
   dimension needs the mesh, which a case may only generate when it runs.
+- a key the case must not set, as `ABSENT` (`omnidriver.core.tutorial_records.ABSENT`), or as one alternative of a
+  tuple: cardiacFOAM's eikonal cable requires `ecgDomains` and `eikonalSolverCoeffs.conductionNetworkDomains`
+  absent, and `eikonalSolverCoeffs.verificationModel.type` to be `(ABSENT, "none")`, since the solver builds no
+  verifier for a missing block or for `none`. Core gives `none` no meaning; the record spells the alternative.
 - enough selections to tell the case from its siblings under the root. Check by running `describe` against
   an export of the solver's main: a refusal `record_case_ambiguous` lists the siblings that matched.
 
-What goes in `documents`: a file whose presence is what the case is, when no selection tells it apart, and
-only then. The cond2cardiacFOAM slab variant holds `system/setPurkinjeSlabDict`, whose keys are all numeric,
-where its tree siblings hold `generatePurkinjeTreeDict`; cardiacFOAM's eikonal cable holds `system/cableProbes`,
-the probe line its conduction velocity is read from, where the eikonal cases `configurationChecks` generates
-select the same solver and differ only in numbers. A document is named by its path, not by a stack case-file
+What goes in `documents`: a file whose presence is what the case is, when no selection, present or absent, tells it
+apart, and only then. The cond2cardiacFOAM slab variant holds `system/setPurkinjeSlabDict`, whose keys are all
+numeric, where its tree siblings hold `generatePurkinjeTreeDict`. A document is named by its path, not by a stack case-file
 role: roles name the layout every case of a stack shares (`openfoam-environment.yaml`), and a file that tells one
 case from its siblings belongs to that solver, so a role for it would put a solver's file in a layer that must not
 know it. A document a selection already reads is refused as redundant, since reading it requires it.
@@ -55,7 +57,7 @@ A slot is a path in the file as the solver reads it today. When the solver restr
 it does the record refuses by name, which is the point.
 
 Construction refuses (`TutorialRecordError`): no selection (an empty signature matches every case), a slot
-that is not `document:dotted.key`, a document escaping the case, an empty or non-scalar value; a `documents`
+that is not `document:dotted.key`, a document escaping the case, an empty or non-scalar value other than `ABSENT`; a `documents`
 entry that is empty, escapes the case, repeats, or is already read by a selection. A record must
 declare `native_case_relpath`, a `signature`, or both; with a signature the path may be `None`.
 
@@ -72,26 +74,46 @@ record with `native_case_relpath` set to the case it resolved, and a `case_resol
 | no hint, or the hinted directory is gone, and exactly one directory matches | `{"by": "signature", "path": found, "hint": hint, "signature": ...}` |
 | ... and none matches | refused `record_case_not_found` |
 | ... and several match | refused `record_case_ambiguous` |
-| the stack has no config-value reader or comparator | refused `record_case_unreadable` |
+| the stack has no config-value reader or comparator, or its reader refuses a document a selection reads | refused `record_case_unreadable` |
 
 A directory **matches** when, for every selection, the stack's config-value reader returns a value at
-that slot and the stack's case-value comparator agrees it with one of the declared values; when every one of
+that slot and the stack's case-value comparator agrees it with one of the declared values, or returns no value
+(`None`) from a document the directory holds and `ABSENT` is one of them; when every one of
 its `documents` is a file in it; and, with `regression`, when the regression case file exists in it. The
 **candidates** are every directory under the root holding all the documents the selections read; hidden
-directories are not walked. A directory lacking one of the `documents` is still a candidate, so a refusal lists
+directories are not walked, and neither is the supplied repository's `configuration_checks` folder. A directory lacking one of the `documents` is still a candidate, so a refusal lists
 it as a near miss. The walk
-happens only when the hint fails. Run output inside the root (a sweep's case copies) is a candidate too,
+happens only when the hint fails.
+
+Absence is a fact the reader reports, never an inference from a failure. A missing document is no absence: the
+slot differs (and the directory is no candidate). A document the reader refuses (`ValueError`, `OSError`) is
+refused `record_case_unreadable`, naming it, wherever it is met, the hinted case or a candidate. A reader must
+therefore return a value for every key that is set: the OpenFOAM reader returns a set sub-dictionary as its text
+(`dictionary_reader.read_foam_dictionary`), since `read_foam_entry` reads only scalar and list entries.
+
+**Configuration checks.** A solver repository may declare, in its own `omnidriver.toml`,
+`configuration_checks = "<path>"`: cases that exercise configurations rather than physical problems, some of which
+hold a tutorial's dictionaries unchanged (cardiacFOAM's `configurationChecks/variants/eikonal` holds the eikonal
+cable's selections exactly). The search skips that folder; a hint may still point into it. It is read only from the
+supplied repository (`Repository.configuration_checks`), like `tutorials`; without it the search walks everything.
+
+Run output inside the root (a sweep's case copies) is a candidate too,
 so a root with run output in it may be ambiguous: hand omniD a clean tree, as `check` already asks.
 
 Every refusal is the one omniD refusal shape (`{"status": "failed", "code", "error", "refusals"}`); its
 one diagnostic's `detail` carries:
 
-- `record_case_differs`: `path`, `signature`, `declares` (the value read at each slot, `true`/`false` for each
-  of the `documents`, and `regression`),
+- `record_case_differs`: `path`, `signature`, `declares` (the value read at each slot, `"absent"` where the case
+  does not set it, `"present"` where it does and the slot accepts only absence, `null` where the document is
+  missing; `true`/`false` for each of the `documents`, and `regression`),
   `differs` (the slots that disagree), `matching_elsewhere` (directories that do match: a hint to the
   agent, never taken).
 - `record_case_not_found`: `hint`, `signature`, `candidates` (`path`, `declares`, `differs`), the closest first.
 - `record_case_ambiguous`: `hint`, `signature`, `candidates` (`path`, `declares`).
+- both searches add `excluded`, the configuration-checks folder skipped, when the repository declares one.
+- `record_case_unreadable` from a document: `path` (the case), `document`, `error`.
+
+A signature's JSON (`signature.selections`) writes `ABSENT` as `"absent"`.
 
 ## Where each piece lives
 
@@ -137,8 +159,10 @@ conformance checks, the regression run) reads the resolved `native_case_relpath`
    current path. A record whose case has a `regression/regressionTest.sh` sets `regression=True`.
 3. Run `omnidriver describe --repo <scratch>/x --entry <record>` (`--plugin opencarp --cases-root ...` for
    a solver with no repository) and read `entry.case_resolution`: `by: hint` is the goal. A
-   `record_case_ambiguous` names siblings to tell apart; add the selection that differs, or, when they agree
-   on every selection, a document only the record's case holds.
+   `record_case_ambiguous` names siblings to tell apart; add the selection that differs, a key the siblings set
+   and the case does not (`ABSENT`), or, when they agree on every selection, a document only the record's case
+   holds. A sibling under the repository's configuration checks needs none of these once the repository declares
+   `configuration_checks`.
 4. Test the matcher, not the solver: build case trees in `tmp_path` from the solver's files copied verbatim
    into `tests/fixtures` (with their source path, no commit), as
    `packages/omnidriver-cardiacfoam/tests/test_case_signature.py` does. Never assert where a case lives in

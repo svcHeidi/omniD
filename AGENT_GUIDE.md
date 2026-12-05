@@ -28,14 +28,20 @@ is tested against the code; verify any other module path before relying on it.
 ## Selecting the stack
 
 A solver repository names itself in an `omnidriver.toml` at its root, with
-exactly four keys, each a path relative to the repository and inside it:
+four required keys and one optional key, each path relative to the repository
+and inside it:
 
 ```toml
 plugin = "cardiacfoam"
 tutorials = "tutorials"
 source = "src"
 scripts = "applications/scripts"
+configuration_checks = "tutorials/configurationChecks"
 ```
+
+`configuration_checks`, when set, names the folder of cases that exercise
+configurations rather than physical problems; a record's case-signature search
+skips it, though a record's path hint may point into it.
 
 omnidriver reads it only from a place you supply, never by searching upward
 from the working directory:
@@ -1148,7 +1154,7 @@ expression of other parameters is a string under its own key
 | `record_case_differs` | the case at a record's hinted path declares other physics than the record's signature |
 | `record_case_not_found` | no case under the cases root matches the record's signature |
 | `record_case_ambiguous` | several cases under the cases root match the record's signature |
-| `record_case_unreadable` | the record declares a case signature and the stack has no reader or comparator for its files |
+| `record_case_unreadable` | the record declares a case signature and the stack has no reader or comparator for its files, or cannot read one it reads |
 | `unknown_key` | a study key the solver's catalogue does not declare and its C++ does not read there |
 | `unknown_document` | a study key names a document the solver does not read |
 | `catalog_rule` | a study value breaks its catalogue entry's rule (refusals[].detail.rule) |
