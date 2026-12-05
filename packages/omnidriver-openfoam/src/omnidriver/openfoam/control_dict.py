@@ -86,11 +86,6 @@ CONTROL_DICT_ENTRIES: Final[tuple[DictEntry, ...]] = (
             "timeStep writes every writeInterval time steps."
         ),
         source_refs=_SOURCE,
-        notes=(
-            "enum_values matches Foam::Time::writeControlNames (OpenFOAM "
-            "v2412 src/OpenFOAM/db/Time/Time.C): all seven names, including "
-            "adjustableRunTime, which the native bathBidomain case uses."
-        ),
         value_kind="enum",
         enum_values=(
             "none", "timeStep", "runTime", "adjustable", "adjustableRunTime",

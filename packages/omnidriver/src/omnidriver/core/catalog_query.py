@@ -64,19 +64,9 @@ def cxx_evidence(
 
 
 _UNCATALOGUED_HOW = (
-    "Each uncatalogued key carries `entry`: the DictEntry arguments the scan establishes "
-    "(driver_path when its block is placed, value_kind, required, typical_value, source_refs). "
-    "Write the description, unit and applicable_when/required_when from the C++ at `source`, "
-    "then add the entry to the plugin's catalogue; `selected_as` names the selection-table "
-    "class that reads it, and `required` is true when the read has no default and is not "
-    "tested first. A `menu_value` or `selection_table` item names a model to add to an enum's "
-    "enum_values, and a `compared_value` item a literal the C++ compares the enum's value against."
+    "Each item is a read the supplied C++ makes that the catalogue lacks; `entry` holds the DictEntry fields the scan establishes."
 )
-_UNREAD_HOW = (
-    "Each key is catalogued, and the supplied C++ no longer reads it, so setting it has no "
-    "effect. Delete the entry, or correct its driver_path if the C++ moved the key; its "
-    "description and source_refs say what it was for."
-)
+_UNREAD_HOW = "Each key is catalogued and the supplied C++ no longer reads it, so setting it has no effect."
 
 
 def scan_query(driver_context: "DriverContext", *, cache_root: Path | None, unread: bool = False) -> dict[str, Any]:

@@ -116,7 +116,7 @@ def _pre_pacing_entries(scope: str) -> tuple[DictEntry, ...]:
                 "Left unset, the cell uses the tissue's."
             ),
             source_refs=(*_PRE_PACING_SOURCE, *prepacing, "src/ionicModels/ionicModel/batchedIonicModel.H"),
-            notes="Read by the batched ionic models only; any other value is fatal there.",
+            notes="Read by the batched ionic models only.",
         ),
         entry(
             "deltaT", value_kind="scalar", unit="s",

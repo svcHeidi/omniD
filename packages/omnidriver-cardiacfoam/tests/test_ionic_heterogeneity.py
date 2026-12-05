@@ -154,7 +154,7 @@ def test_heterogeneity_enum_values():
 def test_gradient_axes_numeric_constraints():
     by_leaf = {e.driver_path.rsplit(".", 1)[-1]: e for e in _gradient_axes_entries()}
     assert any("scalingMax" in c for c in by_leaf["scalingMin"].constraints)
-    assert any("> 0" in c for c in by_leaf["scalingMin"].constraints)
+    assert by_leaf["scalingMin"].exclusive_minimum == 0 and by_leaf["scalingMax"].exclusive_minimum == 0
 
 
 def test_heterogeneity_entries_are_optional_except_what_a_declared_axis_must_set():
