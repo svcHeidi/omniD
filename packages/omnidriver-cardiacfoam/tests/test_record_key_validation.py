@@ -286,3 +286,10 @@ def test_every_record_declares_how_omnidriver_check_exercises_it():
     assert all(record.conformance is not None for record in TUTORIAL_RECORDS.values())
     quantity = TUTORIAL_RECORDS["niederer2011"].conformance.quantity
     assert quantity.reference.name == "niederer2011.json" and not quantity.reference.is_absolute()
+
+
+def test_a_case_variable_is_written_as_asked_and_unvalidated():
+    """cardiacFOAM's key check skips a keyword beginning with ``_`` at any depth (the reviewed ``case_variables``)."""
+    assert record_key_validator(
+        "constant/electroProperties", ("_leadFieldVerifier", "reference"), "layered",
+    ) == ("word", False)

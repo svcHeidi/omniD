@@ -174,6 +174,38 @@ ecgDomains
     assert [d.field for d in diags] == ["sigmaExtracellulr"]
 
 
+def test_a_case_variable_and_a_macro_expansion_are_not_reported(tmp_path):
+    """cardiacFOAM's leadFieldECG: a ``_`` case variable the solver skips, expanded with ``$:`` where it is used."""
+    _write(tmp_path, """
+_leadFieldVerifier
+{
+    type            manufacturedLeadFieldECGVerifier;
+    reference       slab;
+    #includeIfPresent "<case>/local/reference"
+}
+
+ecgDomains
+{
+    ECG
+    {
+        ecgSolver       torsoECG;
+        electrodePositions { $:_leadFieldElectrodes; }
+        verificationModel { $:_leadFieldVerifier; }
+    }
+}
+""")
+    paths = (
+        "ecgDomains.<name>.ecgSolver", "ecgDomains.<name>.electrodePositions.<electrode>",
+        "ecgDomains.<name>.verificationModel.type",
+    )
+    reported = case_dict_key_diagnostics(tmp_path, catalogued_paths=paths, dict_relpaths=("constant/electroProperties",))
+    assert [d.field for d in reported] == ["_leadFieldVerifier"]
+    diags = case_dict_key_diagnostics(
+        tmp_path, catalogued_paths=paths, dict_relpaths=("constant/electroProperties",), case_variable_prefix="_",
+    )
+    assert diags == ()
+
+
 # From the sphericalShell eikonalECG case of cardiacFOAM:
 # constant/electroProperties and system/fvSchemes.
 _INCLUDE_IF_PRESENT_ELECTRO = """\
