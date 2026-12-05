@@ -23,7 +23,7 @@ def test_a_sub_dictionary_reads_as_set_and_an_unset_key_as_none():
     reader = OpenFOAMEnvironmentPlugin().get_config_value_reader()
 
     verifier = reader(ELECTRO_PROPERTIES.parent, ELECTRO_PROPERTIES.name, ("bidomainSolverCoeffs", "verificationModel"))
-    assert verifier.startswith("{\n") and "type            manufacturedFDABathBidomainVerifier;" in verifier
+    assert verifier.startswith("{\n") and "type manufacturedFDABathBidomainVerifier;" in verifier
     assert reader(ELECTRO_PROPERTIES.parent, ELECTRO_PROPERTIES.name, ("bidomainSolverCoeffs", "bathPotentialDomain", "groundPatches")) == "{\n}"
     assert reader(ELECTRO_PROPERTIES.parent, ELECTRO_PROPERTIES.name, ("bidomainSolverCoeffs", "conductionNetworkDomains")) is None
     assert reader(ELECTRO_PROPERTIES.parent, ELECTRO_PROPERTIES.name, ("ecgDomains",)) is None
