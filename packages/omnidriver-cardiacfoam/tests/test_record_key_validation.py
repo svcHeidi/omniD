@@ -131,7 +131,7 @@ def test_a_dynamic_path_binding_is_checked_against_its_declared_domain():
         )
 
 
-_BATH = ("bidomainSolverCoeffs", "bathPotentialDomain")
+_TORSO = ("torso",)
 
 
 @pytest.mark.parametrize("value", [{"xMax": 0.01}, {"xMin": 0}, {}])
@@ -139,14 +139,14 @@ def test_a_whole_patch_map_validates_member_by_member(value):
     """An empty map is real: ``groundPatches {}`` is the native electrodePair state."""
     for name in ("groundPatches", "surfaceCurrentPatches"):
         assert record_key_validator(
-            "constant/electroProperties", _BATH + (name,), value,
+            "constant/electroProperties", _TORSO + (name,), value,
         ) == ("mapping", True)
 
 
 def test_a_patch_map_member_of_the_wrong_kind_is_refused_by_name():
     with pytest.raises(ValueError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", _BATH + ("groundPatches",), {"xMin": "zero"},
+            "constant/electroProperties", _TORSO + ("groundPatches",), {"xMin": "zero"},
         )
     assert "groundPatches.xMin" in str(excinfo.value)
 
@@ -154,7 +154,7 @@ def test_a_patch_map_member_of_the_wrong_kind_is_refused_by_name():
 def test_a_map_at_a_key_with_no_catalogued_members_is_refused():
     with pytest.raises(TutorialRecordError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", _BATH + ("groundPatchez",), {"xMin": 0},
+            "constant/electroProperties", _TORSO + ("groundPatchez",), {"xMin": 0},
         )
     assert "groundPatchez" in str(excinfo.value)
 
@@ -286,3 +286,10 @@ def test_every_record_declares_how_omnidriver_check_exercises_it():
     assert all(record.conformance is not None for record in TUTORIAL_RECORDS.values())
     quantity = TUTORIAL_RECORDS["niederer2011"].conformance.quantity
     assert quantity.reference.name == "niederer2011.json" and not quantity.reference.is_absolute()
+
+
+def test_a_case_variable_is_written_as_asked_and_unvalidated():
+    """cardiacFOAM's key check skips a keyword beginning with ``_`` at any depth (the reviewed ``case_variables``)."""
+    assert record_key_validator(
+        "constant/electroProperties", ("_leadFieldVerifier", "reference"), "layered",
+    ) == ("word", False)

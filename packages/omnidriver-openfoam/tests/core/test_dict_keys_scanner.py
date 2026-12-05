@@ -759,6 +759,36 @@ Author
 }
 '''
 
+# cardiacFOAM src/electroModels/core/system/electrophysicsSystemBuilder.C: configureBathPotentialDomain, to its
+# check of the myocardium solver, which runs only for torsoCoupling bath.
+CONFIGURE_BATH_POTENTIAL_DOMAIN = '''void configureBathPotentialDomain
+(
+    electrophysicsSystem& system,
+    const fvMesh&         mesh,
+    const dictionary&     electroProperties
+)
+{
+    system.clearPotentialDomain();
+
+    if (torsoCoupling::read(electroProperties) != torsoCoupling::type::bath)
+    {
+        return;
+    }
+
+    const word solverType(electroProperties.get<word>("myocardiumSolver"));
+
+    if (solverType != "bidomainSolver")
+    {
+        FatalIOErrorInFunction(electroProperties)
+            << "torsoCoupling bath solves phiE of the heart and the torso "
+            << "together, which needs myocardiumSolver bidomainSolver; "
+            << "myocardiumSolver is '" << solverType << "'. Use torsoCoupling "
+            << "leadField for a one-way torso ECG of a monodomainSolver heart."
+            << exit(FatalIOError);
+    }
+}
+'''
+
 # cardiacFOAM src/activeTensionModels: the dictionary member of activeTensionModel.H, the class heads of
 # batchedActiveTensionModel.H and LandNiedererBatched.H, and LandNiedererBatched.C's constructor, whose
 # couplingSignal menu fails on any other value (the first lines of its body).
@@ -1230,6 +1260,12 @@ def test_a_check_nested_in_another_branch_names_a_value_without_closing_the_menu
     assert (mode.compared, mode.closed) == (("blend", "hard"), True)
     smoothing = _read(scan, "smoothing", "lookup")
     assert (smoothing.compared, smoothing.closed) == (("smoothstep",), False)
+
+
+def test_a_check_after_an_early_return_names_a_value_without_closing_the_menu(tmp_path):
+    scan = scan_source(_tree(tmp_path, **{"electrophysicsSystemBuilder.C": CONFIGURE_BATH_POTENTIAL_DOMAIN}))
+    solver = _read(scan, "myocardiumSolver")
+    assert (solver.compared, solver.closed) == (("bidomainSolver",), False)
 
 
 def test_a_test_against_the_reads_own_default_in_a_function_that_accepts_any_value_names_no_menu_value(tmp_path):

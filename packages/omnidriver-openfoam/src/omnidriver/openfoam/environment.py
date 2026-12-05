@@ -194,14 +194,14 @@ class OpenFOAMEnvironmentPlugin:
     def is_installed_environment_command(self, command: str, *, env) -> bool:
         return is_installed_openfoam_application(command, env)
 
-    def get_parallel_steps(self, step, *, request, read_value, allocation, launcher):
-        """A record's solve step in OpenFOAM's parallel form. The solve
-        command is the solver plugin's (``get_solve_step_commands``); how
-        any OpenFOAM solver runs in parallel is this layer's."""
+    def get_parallel_steps(self, steps, *, request, read_value, allocation, launcher):
+        """A record's consecutive parallel steps in OpenFOAM's parallel form, under one decomposition. The solve
+        command is the solver plugin's (``get_solve_step_commands``); how any OpenFOAM application runs in parallel
+        is this layer's."""
         from .parallel_execution import parallel_steps_for_record
 
         return parallel_steps_for_record(
-            step, request=request, read_value=read_value, allocation=allocation, launcher=launcher,
+            steps, request=request, read_value=read_value, allocation=allocation, launcher=launcher,
         )
 
     @staticmethod

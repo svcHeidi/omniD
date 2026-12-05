@@ -736,3 +736,30 @@ def test_read_foam_entries_takes_every_top_level_key_in_one_pass(tmp_path):
     }
     for key in ("rootNode", "pvjNodes", "conductionEdges"):
         assert read_foam_entry(path, key).split() == found[key].split()
+
+
+# From cardiacFOAM's leadFieldECG/sphericalShell system/blockMeshDict, with its banner comment.
+_EVAL_BLOCK_MESH_DICT = """\
+/*--------------------------------*- C++ -*----------------------------------*\\
+| =========                 |                                                 |
+\\*---------------------------------------------------------------------------*/
+N   12;
+#includeIfPresent "<case>/local/mesh"
+
+r1  0.5;
+
+k   #eval{ round($N/4) };
+nt  #eval{ 3*$k };
+nP  #eval{ 2*$k };
+nM  $nP;
+"""
+
+
+def test_an_entry_in_a_file_foamlib_cannot_decode_is_spliced_in_place(tmp_path):
+    """foamlib decodes no ``#eval`` line, which OpenFOAM expands itself; the entry beside it is still written."""
+    path = tmp_path / "blockMeshDict"
+    path.write_text(_EVAL_BLOCK_MESH_DICT)
+    update_foam_entry(path, "N", 16)
+    assert path.read_text() == _EVAL_BLOCK_MESH_DICT.replace("N   12;", "N    16;")
+    with pytest.raises(ValueError):
+        update_foam_entry(path, "notThere", 1)

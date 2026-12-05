@@ -22,6 +22,8 @@ from .cable_1d_eikonal_cv import RECORD as _CABLE_1D_EIKONAL_CV_RECORD
 from .ionic_heterogeneity import RECORD as _IONIC_HETEROGENEITY_RECORD
 from .rotor_instability import RECORD as _ROTOR_INSTABILITY_RECORD
 from .purkinje_restitution_2d import RECORDS as _PURKINJE_RESTITUTION_2D_RECORDS
+from .manufactured_lead_field_ecg import RECORD as _MANUFACTURED_LEAD_FIELD_ECG_RECORD
+from .manufactured_lead_field_ecg import SHELL_RECORD as _MANUFACTURED_LEAD_FIELD_ECG_SHELL_RECORD
 
 #: Built with build_tutorial_record_catalog, not a dict comprehension: two
 #: records sharing a name are refused by name, not silently overwritten.
@@ -40,4 +42,6 @@ TUTORIAL_RECORDS = build_tutorial_record_catalog((
     _IONIC_HETEROGENEITY_RECORD,
     _ROTOR_INSTABILITY_RECORD,
     *_PURKINJE_RESTITUTION_2D_RECORDS,
+    _MANUFACTURED_LEAD_FIELD_ECG_RECORD,
+    _MANUFACTURED_LEAD_FIELD_ECG_SHELL_RECORD,
 ), conformance=STUDIES)

@@ -39,7 +39,7 @@ class TestDictEntryCatalog(unittest.TestCase):
             "$ELECTRO_MODEL_COEFFS.singleCellStimulus.stim_period_S1",
             "$ELECTRO_MODEL_COEFFS.externalStimulus.stimulusIntensity",
             "$ELECTRO_MODEL_COEFFS.eikonalAdvectionDiffusionApproach",
-            "$ELECTRO_MODEL_COEFFS.bathPotentialDomain.bathCellZones",
+            "torso.cellZones",
             "ecgDomains.<name>.ecgSolver",
             "$ELECTRO_MODEL_COEFFS.activeTensionModel",
             "$ELECTRO_MODEL_COEFFS.couplingSignal",
@@ -222,6 +222,8 @@ class TestConductionSystemSchemaContract(unittest.TestCase):
             (
                 "manufacturedPseudoECGVerifier",
                 "manufacturedEikonalECGVerifier",
+                "manufacturedLeadFieldECGVerifier",
+                "manufacturedShellLeadFieldECGVerifier",
             ),
         )
         self.assertNotIn(prefix + "alpha", entries)

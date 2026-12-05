@@ -3,6 +3,7 @@ from __future__ import annotations
 import difflib
 import re
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,12 @@ def coerce_value(value: Any) -> Any:
     grammar decides the type rather than a hand-rolled parser. A token that
     fails to parse, or parses back to a plain ``str``, is returned unchanged.
     """
+    if isinstance(value, Mapping):
+        return {key: coerce_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        # A plan's frozen list arrives as a tuple, which foamlib writes as
+        # several tokens of one entry rather than as an OpenFOAM list.
+        return [coerce_value(item) for item in value]
     if not isinstance(value, str):
         return value
 

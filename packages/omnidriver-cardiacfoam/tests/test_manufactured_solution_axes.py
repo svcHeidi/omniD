@@ -26,11 +26,16 @@ _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source=
 _FIXTURES = Path(__file__).parent / "fixtures" / "local_includes"
 
 
-def _resolve(record_name: str, study: dict, tmp_path):
-    record = _CTX.stack.call("get_tutorial_records")[record_name]
+def _staged(tmp_path):
     (tmp_path / "system").mkdir(exist_ok=True)
     for name in ("controlDict", "blockMeshDict.3D"):
         shutil.copy(_FIXTURES / name, tmp_path / "system" / name)
+    return tmp_path
+
+
+def _resolve(record_name: str, study: dict, tmp_path):
+    record = _CTX.stack.call("get_tutorial_records")[record_name]
+    _staged(tmp_path)
     combined, command_arguments, _ = resolve_case_patches(
         record, study_by_source={"base": study}, staged_case_root=tmp_path,
         direct_key_validator=_CTX.stack.call("get_record_key_validator", driver_context=_CTX),
@@ -210,11 +215,11 @@ def _records_with_a_gmsh_step():
 
 
 def test_a_manufactured_gmsh_step_defaults_to_the_allruns_n_and_niederer_to_the_template():
-    """``Allrun -mesh tet`` meshes at its default N = 20 (lc 0.05); Niederer's tet route has no Allrun, so gmsh takes
-    the template's own DefineConstant."""
+    """``Allrun -mesh tet`` meshes at its default N = 20 (lc 0.05) and seed 1; Niederer's tet route has no Allrun, so
+    gmsh takes the template's own DefineConstant."""
     steps = {record.name: steps["gmsh"] for record, steps in _records_with_a_gmsh_step()}
     for name in ("manufacturedBidomain", "manufacturedBathBidomain", "manufacturedEikonalECG", "manufacturedMonodomainPseudoECG"):
-        assert steps[name].argv()[-3:] == ("-setnumber", "lc", "0.05"), name
+        assert steps[name].argv()[-6:] == ("-setnumber", "lc", "0.05", "-setnumber", "seed", "1"), name
     assert "-setnumber" not in steps["niederer2011"].argv()
 
 
@@ -230,7 +235,34 @@ def test_a_tet_axis_adds_lc_to_the_gmsh_command_line(record_name, study, lc, tmp
     gmsh = next(step for step in record.workflow_steps if step.step_id == "gmsh")
     argv = gmsh.argv(command_arguments["gmsh"])
     assert argv[-3:] == ("-setnumber", "lc", lc)
-    assert argv.count("-setnumber") == 1
+    assert argv.count("lc") == 1
+
+
+@pytest.mark.parametrize("record_name", [
+    "manufacturedBidomain", "manufacturedBathBidomain", "manufacturedEikonalECG", "manufacturedMonodomainPseudoECG",
+])
+def test_the_seed_axis_replaces_the_allruns_seed_beside_the_tet_n(record_name, tmp_path):
+    """``Allrun -mesh tet -N 40 -seed 3``: the seed takes the default's place, the N is appended."""
+    record = _CTX.stack.call("get_tutorial_records")[record_name]
+    combined, command_arguments, replacements = resolve_case_patches(
+        record, study_by_source={"base": {"tetNumberCells": 40, "seed": 3}},
+        staged_case_root=_staged(tmp_path),
+        direct_key_validator=_CTX.stack.call("get_record_key_validator", driver_context=_CTX),
+        workflow_step_ids=record.workflow_variants["tet"],
+    )
+    gmsh = next(step for step in record.workflow_steps if step.step_id == "gmsh")
+    argv = gmsh.argv(command_arguments["gmsh"], replacements["gmsh"])
+    assert argv[-6:] == ("-setnumber", "seed", "3", "-setnumber", "lc", "0.025")
+
+
+def test_a_hex_study_naming_the_seed_is_refused(tmp_path):
+    record = _CTX.stack.call("get_tutorial_records")["manufacturedBidomain"]
+    with pytest.raises(TutorialRecordError, match="does not run"):
+        resolve_case_patches(
+            record, study_by_source={"base": {"seed": 3}}, staged_case_root=_staged(tmp_path),
+            direct_key_validator=_CTX.stack.call("get_record_key_validator", driver_context=_CTX),
+            workflow_step_ids=record.workflow_variants["hex"],
+        )
 
 
 def test_every_gmsh_route_hands_its_mesh_file_from_gmsh_to_gmsh_to_foam():

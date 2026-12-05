@@ -19,8 +19,9 @@ _RTS_COEFFS_SUFFIX = "Coeffs"
 
 
 def _is_directive(key: object) -> bool:
-    """A preprocessing directive (`#includeIfPresent`, `#include`, `#calc` ...) that the parser surfaces as a key."""
-    return str(key).startswith("#")
+    """A preprocessing directive (`#includeIfPresent`, `#include`, `#calc` ...), or the expansion of a variable into
+    the dictionary (`$var;`, `$:a.b;`), that the parser surfaces as a key."""
+    return str(key).startswith(("#", "$"))
 
 
 def _scope_relative(trail: tuple[str, ...]) -> tuple[str, ...]:
@@ -60,6 +61,7 @@ def case_dict_key_diagnostics(
     dict_relpaths: Sequence[str],
     scanned: Callable[[str, tuple[str, ...]], bool] | None = None,
     unread: Iterable[tuple[str, str]] = (),
+    case_variable_prefix: str | None = None,
 ) -> tuple[StrictDiagnostic, ...]:
     """Warn (never error) about keys in `dict_relpaths` absent from the
     catalogue; the catalogue deliberately omits keys OpenFOAM itself owns, so
@@ -69,7 +71,8 @@ def case_dict_key_diagnostics(
     that key: the plan then reports it once, as an uncatalogued note, and this
     check stays silent. A key at one of the catalogue paths in ``unread``, each
     ``(document, path)`` (the supplied C++ no longer reads them), is warned
-    about as having no effect in that document only.
+    about as having no effect in that document only. A key beginning with
+    ``case_variable_prefix`` is a case variable the solver skips: never warned about.
 
     Matching is by position, not bare name: a trail matches a catalogue path
     (or a path prefix) with `<placeholder>` segments matching any name --
@@ -95,7 +98,8 @@ def case_dict_key_diagnostics(
             parsed = FoamFile(path)
             unmatched = [
                 trail for trail in _unmatched(parsed, known)
-                if scanned is None or not scanned(relpath, trail)
+                if (scanned is None or not scanned(relpath, trail))
+                and not (case_variable_prefix and trail[-1].startswith(case_variable_prefix))
             ]
             retired = unread_paths.get(relpath.rsplit("/", 1)[-1], set())
             ignored = [trail for trail in _leaves(parsed) if _matches(_scope_relative(trail), retired)]

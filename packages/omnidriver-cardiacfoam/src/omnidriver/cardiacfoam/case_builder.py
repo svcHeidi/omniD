@@ -146,7 +146,7 @@ def _all_electro_entries() -> list[DictEntry]:
         "sealed_wall",
         "monodomain",
         "bidomain",
-        "bath_potential_domain",
+        "torso",
         "eikonal_diffusion",
         "ionic_heterogeneity",
         "ionic_constant_overrides",

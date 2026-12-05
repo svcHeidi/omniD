@@ -145,9 +145,9 @@ class _EntrypointParallelToy(E2EFolderPlugin):
 
     handed: list = []
 
-    def get_parallel_steps(self, step, *, request, read_value, allocation, launcher):
-        self.handed.append((step["command"], request))
-        return [dict(step)]
+    def get_parallel_steps(self, steps, *, request, read_value, allocation, launcher):
+        self.handed.extend((step["command"], request) for step in steps)
+        return [dict(step) for step in steps]
 
 
 def test_a_parallel_request_hands_the_entrypoint_step_to_the_stacks_parallel_form(tmp_path):

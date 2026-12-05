@@ -28,6 +28,8 @@ def infer_unvalidated_value_kind(value: Any) -> str:
 
     `bool` is checked before `int` because `bool` is an `int` subclass.
     """
+    if isinstance(value, Mapping):
+        return "mapping"
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, int):
@@ -164,6 +166,17 @@ def _numeric_spelling(kind: str, value: Any) -> "tuple[Any, bool]":
         return value, False
 
 
+def case_variable_prefix(mapping: Any) -> str | None:
+    """The prefix of the keys the plugin's solver skips at any depth, its reviewed ``case_variables`` fact: a case
+    variable read only through a ``$`` macro, written as asked and never judged. ``None`` when it states none."""
+    if mapping is None or not Path(mapping.allowlist_path).is_file():
+        return None
+    import json
+
+    reviewed = json.loads(Path(mapping.allowlist_path).read_text())
+    return reviewed.get("case_variables", {}).get("prefix")
+
+
 def check_binding(entry: Any, placeholder: str, bound_value: str) -> None:
     """Refuse a dynamic-path binding the entry's own ``allowed_bindings``
     does not sanction: an undeclared placeholder, an open domain whose value
@@ -233,6 +246,9 @@ def make_validator(
         dotted = ".".join(key_path)
         catalogued = documents.get(document)
         if catalogued is not None:
+            prefix = case_variable_prefix(mapping())
+            if prefix is not None and any(segment.startswith(prefix) for segment in key_path):
+                return infer_unvalidated_value_kind(value), False
             match = catalogued.match(key_path)
             if match is None and isinstance(value, Mapping) and catalogued.members(key_path):
                 for member, member_value in value.items():

@@ -263,3 +263,14 @@ def test_remove_dict_maps_decode_error_to_value_error(tmp_path):
 def test_missing_file_raises_file_not_found(tmp_path):
     with pytest.raises(FileNotFoundError):
         foam_backend.update_entry(tmp_path / "nope", "k", "1")
+
+
+def test_a_frozen_list_in_a_written_block_stays_an_openfoam_list(tmp_path):
+    """A plan freezes a study's lists into tuples, which foamlib would write as several tokens of one entry."""
+    from types import MappingProxyType
+
+    path = _dict(tmp_path, "_leadFieldVerifier\n{\n    type    manufacturedLeadFieldECGVerifier;\n    reference slab;\n}\n")
+    block = MappingProxyType({"type": "manufacturedLeadFieldECGVerifier", "reference": "layered", "layerInterfaces": (-0.5, 1.5)})
+    foam_backend.update_entry(path, "_leadFieldVerifier", block)
+    assert FoamFile(path)["_leadFieldVerifier"]["layerInterfaces"] == [-0.5, 1.5]
+    assert "layerInterfaces    (-0.5 1.5);" in path.read_text()

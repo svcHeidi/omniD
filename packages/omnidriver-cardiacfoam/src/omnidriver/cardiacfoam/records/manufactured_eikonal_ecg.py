@@ -13,7 +13,7 @@ from omnidriver.core.tutorial_records import (
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
-    BLOCK_MESH_DICT_DOCUMENTS, dimension_axis, number_cells_axis, tet_number_cells_axis,
+    BLOCK_MESH_DICT_DOCUMENTS, dimension_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
 from .routes import block_mesh_step, gmsh_route, solve_step
 
@@ -21,6 +21,8 @@ _TET_TEMPLATE_RELPATH = "box.geo.template"
 _TET_MESH = "box.msh"
 #: The N ``Allrun`` meshes at when given no ``-N``, hex and tet alike.
 _ALLRUN_N = 20
+#: The seed ``Allrun -mesh tet`` passes gmsh when given no ``-seed``.
+_ALLRUN_SEED = 1
 
 _ECG_DOMAINS = ("ecgDomains",)
 _ECG = _ECG_DOMAINS + ("ECG",)
@@ -106,6 +108,7 @@ AXES = (
     dimension_axis("dimension", mesh_step_id="mesh", ecg_domains=(ELECTRO_PROPERTIES, _ECG_DOMAINS)),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
+    gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
     template_axis("template"),
     electrodes_axis("electrodes"),
 )
@@ -146,7 +149,8 @@ RECORD = TutorialRecord(
     signature=SIGNATURE,
     axes=AXES,
     workflow_steps=(
-        _MESH_STEP, _SOLVE_STEP, *gmsh_route(_TET_TEMPLATE_RELPATH, _TET_MESH, "internal", allrun_n=_ALLRUN_N),
+        _MESH_STEP, _SOLVE_STEP,
+        *gmsh_route(_TET_TEMPLATE_RELPATH, _TET_MESH, "internal", allrun_n=_ALLRUN_N, allrun_seed=_ALLRUN_SEED),
         _WRITE_CELL_CENTRES_STEP,
     ),
     variant_selector="mesh",

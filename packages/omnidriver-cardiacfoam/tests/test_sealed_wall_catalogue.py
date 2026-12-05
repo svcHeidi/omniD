@@ -27,6 +27,13 @@ def test_a_single_cell_run_is_not_asked_for_it():
 
 
 def test_the_bath_heart_phie_trace_is_one_of_the_two_words_the_cxx_accepts():
-    errors = _errors({"myocardiumSolver": "bidomainSolver", SEALED: "true", TRACE: "conormal"})
+    torso = {"$torso_present": True, "torsoCoupling": "bath", "torso.cellZones": ["bath"]}
+    errors = _errors({"myocardiumSolver": "bidomainSolver", SEALED: "true", TRACE: "conormal", **torso})
     assert "conormal" in errors[TRACE]
-    assert TRACE not in _errors({"myocardiumSolver": "bidomainSolver", SEALED: "true", TRACE: "global"})
+    assert TRACE not in _errors({"myocardiumSolver": "bidomainSolver", SEALED: "true", TRACE: "global", **torso})
+
+
+def test_a_torso_asks_a_bidomain_heart_for_its_phie_trace_and_no_torso_does_not():
+    torso = {"$torso_present": True, "torsoCoupling": "leadField", "torso.cellZones": ["bath"]}
+    assert TRACE in _errors({"myocardiumSolver": "bidomainSolver", SEALED: "true", **torso})
+    assert TRACE not in _errors({"myocardiumSolver": "bidomainSolver", SEALED: "true"})

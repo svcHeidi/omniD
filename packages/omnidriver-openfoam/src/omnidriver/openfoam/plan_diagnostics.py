@@ -17,6 +17,7 @@ from omnidriver.core.repository import source_prefix
 from .case_dict_keys import case_dict_key_diagnostics
 from .dict_keys_scanner import cached_scan, locate, reads_at
 from .function_object_fields import function_object_field_diagnostics
+from .record_key_validation import case_variable_prefix
 from .fv_schemes import fv_schemes_diagnostics
 from .scheme_tables import snapshot_diagnostics
 
@@ -50,6 +51,7 @@ def plan_diagnostics(
         dict_relpaths=held,
         scanned=scanned,
         unread=[(item["document"], slot_key(item["driver_path"])) for item in (report or {}).get("unread", ())],
+        case_variable_prefix=case_variable_prefix(mapping),
     )
     rules = tuple(
         item for item in driver_context.stack.call("validate_run_semantics", case_root, driver_context=driver_context)

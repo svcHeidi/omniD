@@ -98,6 +98,45 @@ def test_only_the_declared_solve_step_is_rewritten_and_the_chain_is_rewired():
     assert steps["mesh"]["args"] == ["-p", "mesh"]
 
 
+#: A step that runs in parallel beside the solve, and one that runs in parallel apart from it.
+GROUPED = TutorialRecord(
+    name="grouped", native_case_relpath="grouped",
+    workflow_steps=(
+        WorkflowStep(step_id="mesh", command=("mkdir", "-p", "mesh")),
+        WorkflowStep(step_id="alone", command=("cp", "a", "b"), runs_parallel=True),
+        WorkflowStep(step_id="between", command=("cp", "b", "c")),
+        WorkflowStep(step_id="prepare", command=("cp", "c", "d"), runs_parallel=True),
+        WorkflowStep(step_id="solve", command=("touch", "solved.marker"), produces=("solved.marker",)),
+        WorkflowStep(step_id="post", command=("cp", "solved.marker", "post.marker")),
+    ),
+)
+
+
+def test_consecutive_steps_that_run_in_parallel_go_to_the_form_together(monkeypatch):
+    """One decomposition serves an unbroken run of parallel steps; a serial step between two runs splits them."""
+    context = _toy_context()
+    handed: list[list[str]] = []
+
+    def form(self, steps, **_):
+        handed.append([step["id"] for step in steps])
+        first, last = steps[0]["id"], steps[-1]["id"]
+        return (
+            {"id": f"{first}.split", "command": "touch", "args": [], "depends_on": list(steps[0]["depends_on"])},
+            *({**step, "depends_on": [f"{first}.split"]} if index == 0 else step for index, step in enumerate(steps)),
+            {"id": f"{last}.join", "command": "touch", "args": [], "depends_on": [last]},
+        )
+
+    monkeypatch.setattr(type(context.providers[-1]), "get_parallel_steps", form)
+    dag = _parallel_workflow_dag(GROUPED, _serial(GROUPED), request=True, driver_context=context,
+                                 read_value=_reader({}), allocation=None)
+    assert handed == [["alone"], ["prepare", "solve"]]
+    assert [(step["id"], step["depends_on"]) for step in dag["steps"]] == [
+        ("mesh", []), ("alone.split", ["mesh"]), ("alone", ["alone.split"]), ("alone.join", ["alone"]),
+        ("between", ["alone.join"]), ("prepare.split", ["between"]), ("prepare", ["prepare.split"]),
+        ("solve", ["prepare"]), ("solve.join", ["solve"]), ("post", ["solve.join"]),
+    ]
+
+
 def test_a_stack_without_a_parallel_form_is_refused_by_name():
     with pytest.raises(TutorialRecordError) as excinfo:
         _parallel_workflow_dag(
@@ -135,14 +174,14 @@ def test_the_solver_layers_refusal_names_the_record_and_the_step():
 
 @pytest.mark.parametrize("form, fragment", [
     (lambda step: (), "returned no steps"),
-    (lambda step: ({**step, "id": "renamed"},), "keep the solve step's id"),
-    (lambda step: (step, dict(step)), "keep the solve step's id"),
-    (lambda step: ({**step, "produces": []},), "keep its produces"),
+    (lambda step: ({**step, "id": "renamed"},), "keep step id 'solve'"),
+    (lambda step: (step, dict(step)), "keep step id 'solve'"),
+    (lambda step: ({**step, "produces": []},), "keep the produces"),
     (lambda step: ({"id": "post", "command": "touch", "args": [], "depends_on": []}, step), "'post'"),
 ])
 def test_a_form_that_breaks_the_rewrite_rules_is_refused(monkeypatch, form, fragment):
     context = _toy_context()
-    monkeypatch.setattr(type(context.providers[-1]), "get_parallel_steps", lambda self, step, **_: form(step))
+    monkeypatch.setattr(type(context.providers[-1]), "get_parallel_steps", lambda self, steps, **_: form(steps[0]))
     with pytest.raises(TutorialRecordError, match=fragment):
         _parallel_workflow_dag(THREE_STEPS, _serial(), request=True, driver_context=context,
                                read_value=_reader({}), allocation=None)
@@ -156,7 +195,7 @@ def test_the_form_runs_under_the_launcher_the_stack_declares(monkeypatch):
     declared = dataclasses.replace(provider().get_profile(), environment=EnvironmentConnection(mpi_launcher="mpiexec"))
     handed: list = []
     monkeypatch.setattr(provider, "get_profile", lambda self: declared)
-    monkeypatch.setattr(provider, "get_parallel_steps", lambda self, step, **kw: handed.append(kw["launcher"]) or (step,))
+    monkeypatch.setattr(provider, "get_parallel_steps", lambda self, steps, **kw: handed.append(kw["launcher"]) or tuple(steps))
     _parallel_workflow_dag(THREE_STEPS, _serial(), request=True, driver_context=context,
                            read_value=_reader({}), allocation=None)
     assert handed == ["mpiexec"]

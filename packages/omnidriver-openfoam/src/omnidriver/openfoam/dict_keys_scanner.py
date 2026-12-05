@@ -1181,6 +1181,8 @@ def _with_comparisons(
             owner = max(bound, key=lambda index: produced[index][2])
             compared[owner].add(literal)
             closed[owner] = closed[owner] or _rejects(structure, function, chains, position, name, comparisons)
+    returned = [_returns_before(structure, function, chains, start) for _read, start, _close, _variable in produced]
+    closed = [shut and not early for shut, early in zip(closed, returned)]
     for (read, _start, _close, _variable), literals, shut in zip(produced, compared, closed):
         if not shut and read.default is not None:
             # Where the function accepts any other value, a test against the
@@ -1212,6 +1214,16 @@ def _if_chains(structure: str, function: _Function) -> Iterator[tuple[int, list[
             links.append(((-1, -1), (tail.end(), _statement_end(structure, tail.end(), function.end))))
             break
         yield head.start(), links
+
+
+def _returns_before(structure: str, function: _Function, chains: dict, position: int) -> bool:
+    """Whether an ``if`` chain of ``function`` before ``position`` returns from a branch, so the code at ``position``
+    runs only for some of the values that reach the function: what it rejects there is no menu of the whole key."""
+    return any(
+        head < position and links[-1][1][1] <= position
+        and any(re.match(r"\s*\{?\s*return\b", structure[body[0]:body[1]]) for _span, body in links)
+        for head, links in chains.items()
+    )
 
 
 def _statement_end(structure: str, at: int, limit: int) -> int:

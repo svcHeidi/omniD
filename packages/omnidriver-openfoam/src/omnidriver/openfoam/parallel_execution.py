@@ -1,9 +1,9 @@
-"""OpenFOAM's parallel form of a solve step: ``decomposePar`` -> ``<launcher> -np
-N <solve> -parallel`` -> ``reconstructPar``, with N the case's own
+"""OpenFOAM's parallel form of consecutive steps that run in parallel: ``decomposePar`` -> each step under
+``<launcher> -np N ... -parallel`` -> ``reconstructPar``, with N the case's own
 ``system/decomposeParDict:numberOfSubdomains``."""
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from omnidriver.core.runtime import mpi
 
@@ -15,12 +15,14 @@ _SUBDOMAINS = f"{DECOMPOSE_PAR_DICT}:{_SUBDOMAINS_KEY_PATH[0]}"
 
 
 def parallel_steps_for_record(
-    step: Mapping[str, Any], *, request: Any,
+    steps: Sequence[Mapping[str, Any]], *, request: Any,
     read_value: Callable[[str, tuple[str, ...]], Any], allocation: Any, launcher: str | None,
 ) -> list[dict]:
-    """The OpenFOAM layer's ``get_parallel_steps``: a record's serial solve step as
-    ``<id>.decompose`` -> ``<id>`` under ``<launcher> -np N ... -parallel`` ->
-    ``<id>.reconstruct``; later steps follow the reconstruct step. A case
+    """The OpenFOAM layer's ``get_parallel_steps``: consecutive serial steps as
+    ``<first>.decompose`` -> each step under ``<launcher> -np N ... -parallel``
+    -> ``<last>.reconstruct``. One decomposition serves them all: a second
+    ``decomposePar -force`` would delete what the first parallel step wrote in
+    the processor directories. Later steps follow the reconstruct step. A case
     folder's ``Allrun`` step is kept as it is, once N is checked.
 
     N is the case's own ``numberOfSubdomains``, read through ``read_value``.
@@ -46,27 +48,31 @@ def parallel_steps_for_record(
             f"{supplied} in the study, or ask with parallel true"
         )
     mpi.agree(n, allocation, stated_by=_SUBDOMAINS)
-    if step["command"] in openfoam_case_runtime_conventions().case_entrypoints:
+    entrypoints = openfoam_case_runtime_conventions().case_entrypoints
+    if any(step["command"] in entrypoints for step in steps):
         # An Allrun decomposes and launches its own solve from the same numberOfSubdomains;
         # whether it runs in parallel at all is its own option, passed in its arguments.
-        return [dict(step)]
-    id_ = step["id"]
-    solve = mpi.wrap({**step, "args": [*step.get("args", ()), "-parallel"], "depends_on": [f"{id_}.decompose"]}, n, launcher)
-    return [
-        {
-            "id": f"{id_}.decompose",
-            "command": "decomposePar",
-            # -force: a shared case_root across sweep entries can leave a prior
-            # case's processor*/ dirs on disk; bare decomposePar refuses to run
-            # against those, but -force rmDirs each one first (decomposePar.C).
-            # No -time restriction: OpenFOAM's -time <value> matches the
-            # *nearest* existing time, not an exact one (timeSelector.C), so a
-            # case with no real 0/ could otherwise pick up a leftover
-            # reconstructed time from a prior sweep case.
-            "args": ["-force"],
-            "depends_on": list(step["depends_on"]),
-            "consumes": [DECOMPOSE_PAR_DICT],
-        },
-        solve,
-        {"id": f"{id_}.reconstruct", "command": "reconstructPar", "depends_on": [id_]},
+        return [dict(step) for step in steps]
+    first, last = steps[0]["id"], steps[-1]["id"]
+    decompose = {
+        "id": f"{first}.decompose",
+        "command": "decomposePar",
+        # -force: a shared case_root across sweep entries can leave a prior
+        # case's processor*/ dirs on disk; bare decomposePar refuses to run
+        # against those, but -force rmDirs each one first (decomposePar.C).
+        # No -time restriction: OpenFOAM's -time <value> matches the
+        # *nearest* existing time, not an exact one (timeSelector.C), so a
+        # case with no real 0/ could otherwise pick up a leftover
+        # reconstructed time from a prior sweep case.
+        "args": ["-force"],
+        "depends_on": list(steps[0]["depends_on"]),
+        "consumes": [DECOMPOSE_PAR_DICT],
+    }
+    launched = [
+        mpi.wrap({
+            **step, "args": [*step.get("args", ()), "-parallel"],
+            "depends_on": [decompose["id"]] if index == 0 else list(step["depends_on"]),
+        }, n, launcher)
+        for index, step in enumerate(steps)
     ]
+    return [decompose, *launched, {"id": f"{last}.reconstruct", "command": "reconstructPar", "depends_on": [last]}]
