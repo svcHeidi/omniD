@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 from .case_write import _check_case_relative
 from .contracts.dictionary import bound_reasons, bound_violations, numeric_bounds, validate_value_shape
 from .planning_types import StrictDiagnostic, diagnostic
+from .plugin_interface import ConfigValueUndetermined
 from .refusal import refusal_code
 
 if TYPE_CHECKING:
@@ -1408,7 +1409,7 @@ def split_unchanged(
     patches: Sequence[SourcedPatch],
     *,
     case_root: Path,
-    read_current_value: Callable[[Path, str], Any] | None,
+    read_current_value: Callable[[Path, str, tuple[str, ...]], Any] | None,
     values_agree: Callable[[str, Any, Any], bool] | None,
 ) -> tuple[tuple[SourcedPatch, ...], tuple[SourcedPatch, ...]]:
     """Split ``patches`` into ``(to_write, unchanged)``.
@@ -1419,8 +1420,9 @@ def split_unchanged(
     Python equality: a requested ``1e-3`` and a resolved ``0.001`` are one
     value. The reader receives ``patch.key_path`` as a tuple.
 
-    Without a reader or a comparator every patch is reported changed. An
-    exception either raises propagates.
+    Without a reader or a comparator every patch is reported changed, and so
+    is a patch whose current value the reader cannot determine from the case
+    (``ConfigValueUndetermined``). Any other exception either raises propagates.
     """
     if read_current_value is None or values_agree is None:
         return tuple(patches), ()
@@ -1431,8 +1433,11 @@ def split_unchanged(
         if patch.removes:
             to_write.append(sourced)
             continue
-        document_path = Path(case_root) / patch.document
-        current = read_current_value(document_path, patch.key_path)
+        try:
+            current = read_current_value(Path(case_root), patch.document, patch.key_path)
+        except ConfigValueUndetermined:
+            to_write.append(sourced)
+            continue
         if current is not None and values_agree(patch.value_kind, patch.value, current):
             unchanged.append(sourced)
         else:

@@ -111,7 +111,7 @@ def test_half_of_a_pair_is_refused(present):
 
 
 def test_the_stack_hands_back_the_providers_own_callable_and_its_exceptions():
-    def read(path, key):
+    def read(case_root, document, key_path):
         return "sentinel"
 
     class Reader(_Bare):

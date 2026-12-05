@@ -115,7 +115,7 @@ def test_dispatched_through_the_config_value_reader(tmp_path: Path):
     document.write_text(_ONE_HEX_BLOCK_DICT)
 
     reader = OpenFOAMEnvironmentPlugin().get_config_value_reader()
-    assert reader(document, HEX_CELL_COUNTS_KEY_PATH) == "10 20 30"
+    assert reader(document.parent, document.name, HEX_CELL_COUNTS_KEY_PATH) == "10 20 30"
 
 
 # ---------------------------------------------------------------------------
@@ -156,7 +156,7 @@ def test_config_value_reader_honours_an_explicit_expected_blocks_in_the_key_path
 
     reader = OpenFOAMEnvironmentPlugin().get_config_value_reader()
 
-    assert reader(document, ("hex_cell_counts", "3")) == "80 80 80"
+    assert reader(document.parent, document.name, ("hex_cell_counts", "3")) == "80 80 80"
 
 
 def test_config_value_reader_refuses_the_wrong_explicit_expected_blocks(tmp_path: Path):
@@ -168,7 +168,7 @@ def test_config_value_reader_refuses_the_wrong_explicit_expected_blocks(tmp_path
     reader = OpenFOAMEnvironmentPlugin().get_config_value_reader()
 
     with pytest.raises(KeyError, match="expected 1 hex"):
-        reader(document, HEX_CELL_COUNTS_KEY_PATH)
+        reader(document.parent, document.name, HEX_CELL_COUNTS_KEY_PATH)
 
 
 # ---------------------------------------------------------------------------

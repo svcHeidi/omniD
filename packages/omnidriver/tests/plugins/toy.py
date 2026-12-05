@@ -134,7 +134,8 @@ def _typed_agree(value_kind: str, requested, current) -> bool:
     return str(requested) == str(current)
 
 
-def _read_json_value(document_path: Path, key_path: tuple):
+def _read_json_value(case_root: Path, document: str, key_path: tuple):
+    document_path = Path(case_root) / document
     if not document_path.exists():
         return None
     node = json.loads(document_path.read_text())
@@ -723,7 +724,7 @@ class RefusingReaderPlugin(ToyStack):
     """Its reader refuses the native value it finds, as openCARP's refuses a non-0/1 Flag."""
 
     def get_config_value_reader(self):
-        def _read(document_path, key_path):
+        def _read(case_root, document, key_path):
             raise ToyFormatError(TOY_REFUSAL)
 
         return _read

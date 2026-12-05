@@ -66,7 +66,7 @@ class _Reading:
                 self.differs.append(slot)
                 continue
             try:
-                current = read(path, key_path)
+                current = read(case, document, key_path)
             except (ValueError, OSError) as exc:
                 raise _Unreadable(path, exc) from exc
             if current is None:

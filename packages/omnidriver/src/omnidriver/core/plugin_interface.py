@@ -24,6 +24,12 @@ if TYPE_CHECKING:
     from omnidriver.core.runtime.models import DataArtifact, TutorialSpec
 
 
+class ConfigValueUndetermined(LookupError):
+    """A config-value reader cannot tell from the case alone whether, or to what, a key is set: the document
+    defers it to something outside the case (an install's files, the environment) or computes it when the solver
+    reads it. Never an absence."""
+
+
 @dataclass(frozen=True)
 class RuntimeDependency:
     """Something a run's executable consumes outside the case tree: the
@@ -334,7 +340,10 @@ class SolverPlugin(Protocol):
         """A ``(value_kind, requested, current) -> bool`` typed comparison."""
 
     def get_config_value_reader(self):
-        """A ``(path, key_path_tuple) -> value | None`` reader of this format."""
+        """A ``(case_root, document, key_path_tuple) -> value | None`` reader of this format: what the case's
+        ``document`` sets at the key path, ``None`` when it sets nothing there. Raises
+        :class:`ConfigValueUndetermined` when the case alone cannot tell, ``ValueError`` for a document it
+        cannot read."""
 
     def get_parallel_steps(self, step, *, request, read_value, allocation, launcher):
         """The steps replacing one serial solve step for a parallel run, or a

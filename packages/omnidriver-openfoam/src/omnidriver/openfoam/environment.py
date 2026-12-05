@@ -10,7 +10,7 @@ from .command_authorization import is_installed_openfoam_application, openfoam_r
 from .profile import load_openfoam_profile
 
 
-def _read_config_value_by_key_path(file_path: Path, key_path):
+def _read_config_value_by_key_path(case_root: Path, document: str, key_path):
     """Split a key-path tuple into ``read_foam_entry``'s scope/key pair; a bare string is refused, not iterated per character.
     A key naming a sub-dictionary reads as the sub-dictionary's text, so ``None`` means the key is not set."""
     from .case_planning import (
@@ -20,6 +20,7 @@ def _read_config_value_by_key_path(file_path: Path, key_path):
     )
     from .dictionary_reader import read_foam_dictionary, read_foam_entry
 
+    file_path = Path(case_root) / document
     if isinstance(key_path, str):
         raise TypeError(
             f"a config value read needs a key-path TUPLE, not a bare string "

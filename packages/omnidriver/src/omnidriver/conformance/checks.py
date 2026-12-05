@@ -191,21 +191,21 @@ def check_patch_preserves(target: ConformanceTarget) -> CheckVerdict:
     except MemberAbsent as exc:
         return _verdict("C4", False, str(exc))
     untouched_doc, untouched_key = target.untouched
-    before = reader(staged / untouched_doc, untouched_key)
+    before = reader(staged, untouched_doc, untouched_key)
     if before is None:
         return _verdict("C4", False, f"target misconfigured: {untouched_doc}:{'.'.join(untouched_key)} is absent from the native case")
     patch_name, patch_value = target.patch
     patch_doc, patch_key = _split_study_key(patch_name)
     value_kind, _validated = validator(patch_doc, patch_key, patch_value)
-    if comparator(value_kind, patch_value, reader(staged / patch_doc, patch_key)):
+    if comparator(value_kind, patch_value, reader(staged, patch_doc, patch_key)):
         return _verdict("C4", False, f"target misconfigured: the native case already holds {patch_name} = {patch_value!r}")
     commit_record_case(
         record, cases_root=target.cases_root, staged_case_root=staged,
         study_by_source={"base": {patch_name: patch_value}}, driver_context=ctx,
         inputs=target.inputs,
     )
-    after_patched = reader(staged / patch_doc, patch_key)
-    after_untouched = reader(staged / untouched_doc, untouched_key)
+    after_patched = reader(staged, patch_doc, patch_key)
+    after_untouched = reader(staged, untouched_doc, untouched_key)
     problems = []
     if not comparator(value_kind, patch_value, after_patched):
         problems.append(f"{patch_name} reads {after_patched!r} after patching it to {patch_value!r}")
