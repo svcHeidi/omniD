@@ -102,6 +102,7 @@ MEMBERS: dict[str, tuple[str, Any]] = {
     "get_case_value_comparator": ("single", _RECORD),
     "get_config_value_reader": ("single", _RECORD),
     "get_parallel_steps": ("single", Needed("running a record in parallel")),
+    "get_regression_environment": ("map", None),
     # case writing
     "resolve_case_mutation": ("single", _WRITE),
     "get_supported_mutation_modes": ("single", _WRITE),

@@ -7,7 +7,7 @@ import pytest
 
 from omnidriver.cli import main
 from cli_refusal import refusal
-from plugins.toy import PROBING_PLUGIN, TOY_PLUGIN, WARNING_PREFLIGHT_PLUGIN, write_toy_native_case
+from plugins.toy import PROBING_PLUGIN, REGRESSION_ENVIRONMENT_PLUGIN, TOY_PLUGIN, WARNING_PREFLIGHT_PLUGIN, write_toy_native_case
 
 
 def _check(tmp_path, capsys, *extra, prepare=None, plugin=TOY_PLUGIN):
@@ -105,7 +105,7 @@ def _native_with_script(tmp_path, body):
     return native, native / "regression" / "regressionTest.sh"
 
 
-def _regression_of(script, native, work, timeout_s, repository=None, *, inputs=(), supplied=None):
+def _regression_of(script, native, work, timeout_s, repository=None, *, inputs=(), supplied=None, plugin=TOY_PLUGIN):
     """``_regression`` over the toy record pointed at ``native``, declaring ``inputs``."""
     import dataclasses
 
@@ -118,7 +118,7 @@ def _regression_of(script, native, work, timeout_s, repository=None, *, inputs=(
         _TOY_RECORD, native_case_relpath=native.name, inputs=tuple(inputs),
         workflow_steps=(_solve(("touch", "solved.marker"), consumes=consumed),),
     )
-    context = dataclasses.replace(load_plugin_context(TOY_PLUGIN), repository=repository)
+    context = dataclasses.replace(load_plugin_context(plugin), repository=repository)
     return _regression(
         record, script, cases_root=native.parent, work=work, timeout_s=timeout_s,
         driver_context=context, inputs=supplied,
@@ -162,6 +162,13 @@ def test_a_regression_that_declines_or_fails_is_reported_as_such(tmp_path, body,
     result = _regression_of(script, native, tmp_path / "work", 30.0)
     assert result["status"] == status
     assert "drifted" in result["output_tail"] or status == "skipped"
+
+
+def test_a_regression_runs_with_the_variables_the_stack_names_for_its_native_case(tmp_path):
+    native, script = _native_with_script(tmp_path, 'echo "$TOY_NATIVE_CASE"; echo "${PATH:+path kept}"\n')
+    result = _regression_of(script, native, tmp_path / "work", 30.0, plugin=REGRESSION_ENVIRONMENT_PLUGIN)
+    assert result["status"] == "passed"
+    assert result["output_tail"].split("\n")[:2] == [str(native), "path kept"]
 
 
 def test_a_regression_that_outlives_its_timeout_is_a_failure_naming_it(tmp_path):

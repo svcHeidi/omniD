@@ -77,6 +77,7 @@ Implement what your solver has; omit the rest. Do not write stubs.
 | write a case (a study patch) | `resolve_case_mutation` + `get_supported_mutation_modes`, `render_case_files` + `get_rendered_formats` (each pair from one provider) | — |
 | run in parallel | `get_parallel_steps` | `get_solve_step_commands` |
 | compare a quantity | — | `get_artifact_value_reader` (no reader: the quantity is `not_evaluated`) |
+| run the native regression (`check --regression`) | — | `get_regression_environment` (variables the staged script needs for what it finds from the native case's place in the repository) |
 
 The smallest provider that runs a record serially:
 
