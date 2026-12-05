@@ -1060,3 +1060,71 @@ unknowns^(-2/3) is about 5.6e-4 against 6.8e-4). The discrete L2 norms differ
 near the boundary (finite-volume centroids against finite-element nodes with
 lumped volumes, where boundary nodes carry about 32 % of the weight at
 N = 10), so the coarse-level ratios are rough.
+
+## AF. Where a record run is not the native default run
+
+The records follow
+#59's Allruns: N, the time step, `writeInterval` and the 1D-3D graph are
+derived as `Allrun -N`/`-endTime` derive them. Measured byte-identical to
+the native run: pseudo-ECG 3D, bidomain 3D and bathBidomain 3D at N = 10,
+and monodomain1D3D at N = 10. They differ here:
+- eikonalECG 3D reports all 161 electrodes unless a study names the
+  `electrodes five` axis, where the Allrun's default `-electrodes five`
+  keeps 5 (the activation time is identical); `-errorField` is only the
+  `tet-errorLocalisation` route, while the Allrun also takes it on hex;
+- gmsh's `seed` (bath and eikonalECG `-seed`) is no axis; a tet study at
+  1D or 2D, or naming `numberCells`, is not refused, though the Allrun
+  refuses `-mesh tet` below 3D;
+- the four pseudo-ECG studies restate the conductivity, the verifier and
+  `anisotropic` as keys where the `field` axis says it in one word; moving
+  them to the axis is a native edit;
+- the `sphericalShell` cases, the electromechanical cases
+  (`monodomainTotalLagrangianEM`, `springSupportedSlab`) and the idealized
+  heart have no record. EM needs per-region documents: `solve_step` reads
+  `constant/electroProperties`.
+
+## AG. Native run mechanics an omniD plan cannot see
+
+- The manufactured `Allrun`s write `local/` (mesh size, time step, field,
+  verifier) from their options when they run, and the case dictionaries
+  include it. A `document:key` patch to a key the `Allrun` rewrites from an
+  option has no effect, and a bad option value is refused by the `Allrun`
+  itself (exit 2 with its usage), not by the plan. The plan carries the info
+  note `entrypoint_options_unplanned`.
+- Whether an `Allrun` runs in parallel is its own option, `parallel`, passed
+  after `--`: `--parallel 6 -- parallel ...` runs on six ranks, and
+  `--parallel 6` without `parallel` records six ranks for an `Allrun` that runs
+  serial. The gradient scheme is also an `Allrun` option (`-gradient`), written
+  into `local/`, so a patch of `gradSchemes` has no effect.
+- OpenFOAM's `runApplication` skips any application whose
+  `log.<application>` exists. A rerun inside an already-run staged case
+  repeats nothing until that log is deleted; rerun `--case`, which restages.
+- The per-ODE stability limit on `deltaT` is the anchor for numerical
+  control: around `1e-6` s for biophysical (Hodgkin-Huxley-style) ionic models
+  and around `2e-5` s for phenomenological ones.
+
+### Making a build omniD uses
+
+The same holds for cond2cardiacFOAM. One build folder per source state, each
+with the environment file that selects it:
+
+```bash
+# env.sh, beside the build: OpenFOAM, then this folder's products first
+source <OpenFOAM>/etc/bashrc
+export WM_PROJECT_USER_DIR=<build folder>
+export FOAM_USER_APPBIN="$WM_PROJECT_USER_DIR/platforms/$WM_OPTIONS/bin"
+export FOAM_USER_LIBBIN="$WM_PROJECT_USER_DIR/platforms/$WM_OPTIONS/lib"
+export PATH="$FOAM_USER_APPBIN:$PATH"
+export DYLD_LIBRARY_PATH="$FOAM_USER_LIBBIN:$DYLD_LIBRARY_PATH"   # macOS
+
+source env.sh
+(cd <solver repository> && ./Allwmake)
+omnidriver build-record --repo <solver repository> --environment-source env.sh
+omnidriver plan --strict --repo <solver repository> --entry <record> \
+  --scratch-dir <scratch> --environment-source env.sh
+```
+
+The plan's `solverProvenance` then lists every build as `recorded` with
+`matchesRepository: true`. Building every branch into one shared folder
+overwrites one build with another, library by library; a folder per source
+state keeps each build whole and its record true.

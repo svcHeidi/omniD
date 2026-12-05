@@ -91,11 +91,8 @@ def test_every_code_in_the_vocabulary_is_emitted_somewhere_in_the_source():
     assert [code for code in CODES if code not in literals] == []
 
 
-def test_the_agent_guide_lists_every_code():
-    from pathlib import Path
-
-    guide = (Path(__file__).resolve().parents[4] / "AGENT_GUIDE.md").read_text()
-    assert [code for code in CODES if f"`{code}`" not in guide] == []
+def test_every_code_carries_its_own_description():
+    assert [code for code, meaning in CODES.items() if not isinstance(meaning, str) or not meaning.strip()] == []
 
 
 def test_a_structured_refusal_keeps_its_diagnostics_beside_the_text():

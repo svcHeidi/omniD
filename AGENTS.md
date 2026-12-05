@@ -2,11 +2,7 @@
 
 This is the one entry point for an agent working in OmniD, whatever its
 provider. Read it before planning a change or run; every other document is
-reached from the role you choose here. It does not assume that a provider reads
-files automatically: an agent launcher must inject this file and the selected
-documents from `agent-handbook/guidance-manifest.yaml`.
-When implementing such a launcher, also read
-[`agent-handbook/provider-integration.md`](agent-handbook/provider-integration.md).
+reached from the role you choose here.
 
 ## Choose one role
 
@@ -36,8 +32,8 @@ general abstraction.
 
 ## Reference documents
 
-- [`AGENT_GUIDE.md`](AGENT_GUIDE.md): what each `omnidriver` command prints and
-  refuses.
+- [`AGENT_GUIDE.md`](AGENT_GUIDE.md): what the `omnidriver` commands do that
+  their JSON, `--help` and refusals do not say.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md): the packages, what each may import, and
   what the agent knows as data.
 - [`docs/superpowers/ROADMAP.md`](docs/superpowers/ROADMAP.md): the current

@@ -184,13 +184,14 @@ is not a count of concepts. Delete on evidence from every package and script.
 
 - `ARCHITECTURE.md` — the layer map, the package-independence rules and what
   core may name.
-- `docs/superpowers/ROADMAP.md` — **start here for the current state**: the clean state of all three repositories (omniD, native cardiacFOAM, native cond2cardiacFOAM), exactly how the owner's native branches relate to ours, and what is next. `docs/superpowers/specs/` and
-  `plans/` hold the design reasoning and plan for work in progress.
+- `docs/superpowers/ROADMAP.md` — **start here for the current state**: what
+  each repository follows, what waits on the owner and what omniD can do next.
+  `docs/superpowers/specs/` and `plans/` hold the design reasoning and plan for
+  work in progress.
 - `docs/solver-learning/` — evidence about each solver, one probe at a time.
-- `AGENT_GUIDE.md` — the domain guide: planning, sweeping, post-processing,
-  and authoring a plugin or a tutorial. Its minimal plugin is a tested fixture
-  (`test_agent_guide_plugin.py`); the rest is not import-checked, so verify a
-  module path before relying on it.
+- `AGENT_GUIDE.md` — what the CLI does that its JSON, `--help` and refusals do
+  not say. Plugin and tutorial authoring is `agent-handbook/builder.md`, whose
+  minimal plugin is a tested fixture (`test_agent_guide_plugin.py`).
 
 ## House style
 

@@ -3,7 +3,6 @@
 Maintain OmniD's generic implementation without silently broadening a solver
 adapter's scientific contract.
 
-- Read `CLAUDE.md` for package boundaries and verification requirements.
 - Preserve unrelated working-tree changes and test the narrowest affected
   package boundary.
 - Put OpenFOAM conventions in `omnidriver-openfoam`, solver meaning in the

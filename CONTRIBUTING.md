@@ -69,4 +69,4 @@ Write clear, descriptive commit messages and open a Pull Request against the mai
 
 ## Plugin Development
 
-OmniDriver is designed to be extensible. External solvers or pipelines should ideally be developed as separate Python packages exposing a `omnidriver.plugins` entry point. `AGENT_GUIDE.md`'s "Plugin Guide" shows a minimal plugin and how to register it without modifying the core `omnidriver` repository.
+OmniDriver is designed to be extensible. External solvers or pipelines should ideally be developed as separate Python packages exposing a `omnidriver.plugins` entry point. `agent-handbook/builder.md`'s "Plugin Guide" shows a minimal plugin and how to register it without modifying the core `omnidriver` repository.

@@ -98,4 +98,4 @@ class Cond2CardiacPlugin:
 
     def get_agent_guidance(self) -> tuple[dict[str, str], ...]:
         text = resources.files(__package__).joinpath("guidance.md").read_text()
-        return ({"title": "cond2cardiacFOAM: records, study keys and coordinate conventions", "text": text},)
+        return ({"title": "cond2cardiacFOAM: what omniD does that a reader would not guess", "text": text},)

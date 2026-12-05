@@ -487,3 +487,12 @@ nodes with lumped volumes; boundary nodes carry about 32 % of the weight at
 N = 10), so the coarse-level ratios are rough. The orders in O2 are against
 `lc`; against the measured mean edge they are 1.66 and 2.01 for the first two
 pairs, so part of the 1.57 is the definition of `lc`.
+
+## R. The shell on this machine
+
+The `omnidriver env` call that checks clean here (L1):
+
+```bash
+OPENCARP_MPI_BIN=/usr/local/lib/opencarp/lib/petsc/bin DYLD_LIBRARY_PATH=/opt/homebrew/lib \
+HYDRA_IFACE=lo0 omnidriver env --plugin opencarp
+```

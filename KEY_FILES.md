@@ -54,7 +54,7 @@ answers without them, is the table in `agent-handbook/builder.md`, "Plugin Guide
 
 | File | Role |
 |---|---|
-| `AGENT_GUIDE.md` | Agent CLI reference: `omnidriver` commands, stack selection, RunDocument, case folders, sweeps, post-processing, plugin guide. |
+| `AGENT_GUIDE.md` | What the `omnidriver` commands do that their JSON, `--help` and refusals do not say: stack selection, the strict loop, case folders, sweeps, comparison. |
 | `packages/omnidriver-verifier/` | `omnidriver-verify`, the manufactured-problem library and its checks (`problems`, `show`, `residual`, `cell-model`, `norms`, `compare`), each answering in JSON; `mms.py` reads each problem's mathematics from a supplied cardiac-mms checkout. |
 | `packages/omnidriver-agents/` | `omnidriver-agents`, the harness that runs one task under agent CLIs with and without omniD and writes a task record per trial. It imports nothing from omniD. |
 
