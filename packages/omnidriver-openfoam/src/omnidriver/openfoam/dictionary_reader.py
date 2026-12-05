@@ -298,6 +298,25 @@ def read_foam_entry(
     return None
 
 
+def read_foam_dictionary(
+    file_path: Path,
+    key: str,
+    *,
+    scope: str | list[str] | tuple[str, ...] | None = None,
+) -> str | None:
+    """The text of the sub-dictionary ``key`` names, braces included and one entry per line, or ``None`` when
+    ``file_path`` holds no such sub-dictionary. :func:`read_foam_entry` reads no sub-dictionary, so this tells one that
+    is set from one that is not."""
+    if not file_path.exists():
+        return None
+    lines = _explode_inline_blocks(_mask_comments(file_path.read_text()).splitlines(keepends=True))
+    try:
+        start, end = _resolve_search_region(lines, [*normalize_scope(scope), key])
+    except KeyError:
+        return None
+    return "{\n" + "".join(line.strip() + "\n" for line in lines[start:end] if line.strip()) + "}"
+
+
 #: A quoted string, kept, or a comment or ``#`` directive line, blanked: one regex pass, not a character loop.
 _STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|^[ \t]*#[^\n]*', re.S | re.M)
 #: A uniform list ``N{value}``, whose braces open no sub-dictionary.
