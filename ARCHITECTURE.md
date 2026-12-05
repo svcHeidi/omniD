@@ -119,7 +119,14 @@ not set (`ABSENT`, alone or as one alternative), and, where no value tells it
 from a sibling, case files it must hold, by presence only
 (`CaseSignature.documents`). The search skips the folder the repository's
 `omnidriver.toml` names as `configuration_checks`, cases that exercise
-configurations rather than physical problems.
+configurations rather than physical problems. Cases are read through the
+stack's config-value reader, `(case_root, document, key_path)`, which may
+answer that the case alone cannot settle a key
+(`ConfigValueUndetermined`): such a key is never absent, and a searched case
+the reader cannot settle is listed as `unchecked`, never taken and never a
+refusal. The OpenFOAM reader follows `#include`, `#includeIfPresent`,
+`#remove` and `$name;` as OpenFOAM reads them, and leaves what needs an
+install (`#includeEtc`) undetermined rather than look for one.
 `docs/superpowers/specs/2026-12-04-case-signature.md` is the design.
 The owner items that follow from it are in `docs/superpowers/ROADMAP.md`.
 
