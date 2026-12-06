@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
+    ABSENT, AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
 )
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
@@ -150,6 +150,8 @@ SHELL_SIGNATURE = CaseSignature(
     selections={
         electro_slot("myocardiumSolver"): "monodomainSolver",
         electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedShellMonodomainVerifier",
+        # The coupled 1D-3D shell holds the same tissue verifier and a conduction network.
+        electro_slot("monodomainSolverCoeffs.conductionNetworkDomains"): ABSENT,
     },
     regression=True,
 )

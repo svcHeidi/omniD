@@ -16,7 +16,7 @@ from omnidriver.openfoam.case_planning import cell_counts_from_dx, read_hex_bloc
 
 from ..activation_probes import ACTIVATION_PROBES_FORMAT
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
-from .manufactured_solution_axes import GMSH_LC_KEY, control_dict_axis
+from .manufactured_solution_axes import GMSH_LC_KEY, case_value, control_dict_axis
 from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
 
 _PHYSICS_DOCUMENT = "constant/physicsProperties"
@@ -301,13 +301,8 @@ def _c0_axis(name: str) -> AxisContract:
     """``Allrun -c0``: the speed coefficient, in the dimensions the case writes it in."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        from foamlib import FoamFile
-
         key_path = (_EIKONAL, "c0")
-        try:
-            current = FoamFile(Path(staged_case_root) / ELECTRO_PROPERTIES).get(key_path)
-        except (OSError, ValueError):
-            current = None
+        current = case_value(staged_case_root, ELECTRO_PROPERTIES, key_path)
         if not hasattr(current, "dimensions"):
             raise TutorialRecordError(
                 f"c0 axis {name!r}: {ELECTRO_PROPERTIES} holds no dimensioned {'.'.join(key_path)} to take the dimensions from",

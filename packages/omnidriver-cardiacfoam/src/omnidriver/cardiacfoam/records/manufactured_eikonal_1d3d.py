@@ -13,7 +13,7 @@ from omnidriver.core.tutorial_records import (
 )
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
-from .manufactured_solution_axes import GMSH_LC_KEY, gmsh_seed_axis
+from .manufactured_solution_axes import GMSH_LC_KEY, case_value, gmsh_seed_axis
 from .routes import gmsh_route, solve_step
 
 _FV_SCHEMES = "system/fvSchemes"
@@ -195,12 +195,7 @@ def _pe_axis(name: str) -> AxisContract:
 
 
 def _case_scalar(staged_case_root: Path, key_path: tuple[str, ...]) -> float:
-    from foamlib import FoamFile
-
-    try:
-        found = FoamFile(Path(staged_case_root) / ELECTRO_PROPERTIES).get(key_path)
-    except (OSError, ValueError):
-        found = None
+    found = case_value(staged_case_root, ELECTRO_PROPERTIES, key_path)
     value = getattr(found, "value", found)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
         raise TutorialRecordError(

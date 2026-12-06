@@ -1,40 +1,36 @@
-# cardiacFOAM tutorial alignment: what omniD has to do
+# cardiacFOAM tutorial alignment: what is left
 
-**Status:** a gap list and four decisions, for the owner to discuss first.
+**Status:** every sweep entry on cardiacFOAM `main` names a record. 26 of the 31 tutorials with an `Allrun` have one
+or more (32 records). What remains needs a native change or an owner decision.
 
-What omniD does not cover of cardiacFOAM `main`, and what only the owner can decide: every sweep spec's `entry` against the records, and every tutorial that has an `Allrun` against the records.
+## 1. Tutorials with no record
 
-## 1. Sweep specs that name an entry omniD does not define
+| tutorial | why |
+|---|---|
+| `configurationChecks` | the solver's own regression harness (`regressionTest.sh` over its variants), not one case |
+| `electromechanicsProtocols/springSupportedSlab`, `idealizedHeart/electroMechHeart`, `manufacturedSolutions/electromechanics/totalLagrangianEM` | electromechanics is parked: per-region documents (`constant/<region>/`) |
+| `idealizedHeart/pathos/conductionBlock` | its `Allrun` severs a bundle branch with inline `awk` over the 3.8 MB graph; no step can run it |
 
-| entry | sweeps | where in cardiacFOAM |
-|---|---|---|
-| `niederer2011Bidomain` | 1 | `benchmarks/NiedererEtAl2011verification/bidomain/setup/studies/benchmarkLadder/sweep_hex_ladder.json` |
+## 2. Records that need a native change to run from a clean checkout
 
-Every other entry the sweeps name is defined.
+Each is a small change in cardiacFOAM; `docs/solver-learning/cardiacfoam.md` AF holds the evidence.
 
-## 2. Tutorials with an `Allrun` and no record
+1. **`electroHeart*`, `ionicPathology*`**: the heart mesh is written by `idealizedHeart/prepareHeartMesh` into
+   `idealizedHeart/mesh`, which a clean checkout lacks, so the `heartMesh` input is refused by name until it has run.
+   `prepareHeartMesh <case>` writing into a given case would let a record step run it.
+2. **`niederer2011Eikonal`**: the `Allrun` writes the template `0/Conductivity` before `setExprFields` fills it.
+   Committing those 11 lines as `0/Conductivity` (and the record's `setConductivity` then consuming it) makes
+   `omnidriver check` pass (12 passed, 2 not applicable, measured on a copy).
+3. **`manufacturedMonodomain1D3DShell`, `manufacturedEikonal1D3DSphere`**: the `Allrun`s write
+   `constant/purkinjeGraph` with `awk` or a heredoc; a script under `setup/` would let a step write it. Their
+   dictionaries also lack what the `Allrun` always writes into `local/` (the shell's `reference continuum`, the
+   sphere's verifier problem), so check C2 reports changes to an untouched case.
+4. **`pathos/conductionBlock`**: the same `awk` moved into a script under `setup/`.
+5. **`manufacturedMonodomainShell`**: `system/controlDict` holds `deltaT 0.00620079`, not the `Allrun`'s `0.2/33`.
 
-16 tutorials tracked on cardiacFOAM `main`:
+## 3. omniD changes these would need instead
 
-- `benchmarks/NiedererEtAl2011verification/{bidomain,eikonal}`
-- `configurationChecks`, `electromechanicsProtocols/springSupportedSlab`
-- `idealizedHeart/{electroHeart,electroMechHeart,idealizedTorso}` and `idealizedHeart/pathos/{conductionBlock,ionicPathology}`
-- `manufacturedSolutions/bathBidomain/sphericalShell`, `bidomain/sphericalShell`, `eikonal/sphericalShell`, `eikonal/coupled1D3DSphere`, `monodomain/sphericalShell`, `monodomain/coupled1D3DShell`
-- `manufacturedSolutions/electromechanics/totalLagrangianEM`
-
-
-## 3. Decisions for the owner
-
-1. **The bidomain record.** The tutorial's `Allrun` takes `parallel`, `-dx`, `-dt`, `-endTime` and `-conductivity equal|published`, and its `system/blockMeshDict` reads the cell counts `_nx`, `_ny`, `_nz` from `local/mesh`. The `niederer2011` record's `dx` axis rewrites literal counts in `system/blockMeshDict` (`block_mesh_resolution_axis`, one block); whether it handles `$_nx $_ny $_nz` is untested. Either a record whose axes are the `Allrun` options, as the manufactured records do, or a literal-count mesh dictionary in cardiacFOAM.
-2. **An eikonal record.** The eikonal tutorial takes `parallel`, `-dx`, `-fibres aligned|rotated`, `-wall default|sealedFlux|sealedWall`, `-c0`, `-tolerance`, `-relaxation` and `-iterations`. The wall treatment and the solver numbers are plain dictionary keys a sweep can override (`sealedHeartBoundary`, the gradient scheme in `fvSchemes`, `c0`). The rotated fibres are a generated field (`setExprFields` with `system/setExprFieldsDict.rotated`), so they need a step or an option.
-3. **Which of the 16 deserve a record.** omniD aims at normal use of the solver, not at the manufactured cases, and electromechanics is parked; an `electroHeart` record is an idea.
-4. **A guard.** A check in `scripts/` that fails when a record's native case path is missing in a supplied cardiacFOAM checkout, or a sweep spec names an undefined entry, would catch what sections 1 and 2 list. It needs the checkout as an optional input, like `--repo`.
-
-## 4. Redoing the comparison by hand
-
-```bash
-# 1. record path -> exists in the checkout?   grep native_case_relpath in the records, test <checkout>/tutorials/<path>/Allrun
-# 2. sweep entry -> defined?                  every setup/studies/**/*.json: base.entry, then grep the name in records/
-# 3. tutorial -> covered?                     every tutorials/**/Allrun not named by a record's native_case_relpath
-```
-
+- **`idealizedTorso bath`**: a route that drops `buildLeadFields` and patches the coupling; an axis named like the
+  record's `variant_selector` receiving its value would allow it.
+- **The sphere's `-relaxation`**: `system/fvSolution` is not catalogued, so the case writer cannot add
+  `relaxationFactors`.
