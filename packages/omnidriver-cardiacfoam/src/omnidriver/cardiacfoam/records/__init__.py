@@ -9,6 +9,7 @@ from omnidriver.core.tutorial_records import build_tutorial_record_catalog
 from ..conformance_studies import STUDIES
 
 from .niederer_2011 import BIDOMAIN_RECORD as _NIEDERER_2011_BIDOMAIN_RECORD
+from .niederer_2011 import EIKONAL_RECORD as _NIEDERER_2011_EIKONAL_RECORD
 from .niederer_2011 import RECORD as _NIEDERER_2011_RECORD
 from .manufactured_eikonal_ecg import RECORD as _MANUFACTURED_EIKONAL_ECG_RECORD
 from .restitution_curves import RECORD as _RESTITUTION_CURVES_RECORD
@@ -33,6 +34,7 @@ TUTORIAL_RECORDS = build_tutorial_record_catalog((
     _MANUFACTURED_BIDOMAIN_RECORD,
     _NIEDERER_2011_RECORD,
     _NIEDERER_2011_BIDOMAIN_RECORD,
+    _NIEDERER_2011_EIKONAL_RECORD,
     _MANUFACTURED_EIKONAL_ECG_RECORD,
     _MANUFACTURED_BATH_BIDOMAIN_RECORD,
     _SINGLE_CELL_RECORD,

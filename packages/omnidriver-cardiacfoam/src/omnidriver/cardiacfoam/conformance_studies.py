@@ -252,6 +252,18 @@ STUDIES: dict[str, ConformanceStudy] = {
         sweep_values=(0.0005, 0.001),
         unknown_name="constant/electroProperties:bidomainSolverCoeffs.tissu",
     ),
+    "niederer2011Eikonal": ConformanceStudy(
+        # The coarsest slab (1 mm: 20 x 3 x 7 cells) with the rotated fibres, cut to 100 outer iterations: a
+        # check of the mechanism, not of the solution. The native cap of 8000 takes about a minute at this mesh.
+        requires=_COMMANDS + ("setExprFields", "postProcess"),
+        base_study={"dx": 0.001, "fibres": "rotated", "iterations": 100},
+        # A catalogued boolean the native case sets `true`.
+        patch=("constant/electroProperties:eikonalSolverCoeffs.sealedHeartBoundary", False),
+        untouched=("constant/electroProperties", ("eikonalSolverCoeffs", "eikonalAdvectionDiffusionApproach")),
+        sweep_name="dx",
+        sweep_values=(0.001, 0.0005),
+        unknown_name="constant/electroProperties:eikonalSolverCoeffs.sealedHeartBoundar",
+    ),
     "niederer2011": ConformanceStudy(
         # Hex route at the coarsest cartesianConvergence dx (0.5 mm); a few seconds. The quantity
         # runs to 0.15 s so all nine probes activate (P8 at 0.143 s); a decomposed solve differs
