@@ -240,7 +240,7 @@ def test_describe_and_plan_report_where_the_case_was_found(tmp_path):
     assert report.resolved_entry["entry_path"] == "new/place"
     assert report.resolved_entry["case_resolution"]["hint"] == "old/place"
     assert report.run_document.resolvedEntry["caseResolution"]["path"] == "new/place"
-    moved = [d for d in report.run_document.validation["diagnostics"] if d["code"] == "record_case_found_by_signature"]
+    moved = [d for d in report.to_json()["workflow_diagnostics"] if d["code"] == "record_case_found_by_signature"]
     assert [d["level"] for d in moved] == ["info"]
 
 
@@ -372,7 +372,7 @@ def test_a_plan_warns_naming_the_cases_its_search_could_not_check(tmp_path):
         scratch_root=tmp_path / "scratch",
     )
     assert report.resolved_entry["entry_path"] == "new/place"
-    [warning] = [d for d in report.run_document.validation["diagnostics"] if d["code"] == "record_case_search_unchecked"]
+    [warning] = [d for d in report.to_json()["workflow_diagnostics"] if d["code"] == "record_case_search_unchecked"]
     assert warning["level"] == "warning" and "broken" in warning["message"]
     assert [item["path"] for item in warning["detail"]["unchecked"]] == ["broken"]
     assert report.run_document.status == "planned"

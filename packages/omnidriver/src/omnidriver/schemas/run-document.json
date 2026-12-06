@@ -233,14 +233,11 @@
     },
     "validation": {
       "type": "object",
+      "description": "Whether the plan passed; its diagnostics are in the plan report.",
       "properties": {
-        "status": {"enum": ["ok", "failed", "not_run"]},
-        "diagnostics": {
-          "type": "array",
-          "items": {"$ref": "#/$defs/diagnostic"}
-        }
+        "status": {"enum": ["ok", "failed", "not_run"]}
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
     "solverProvenance": {
       "type": "array",

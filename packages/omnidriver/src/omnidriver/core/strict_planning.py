@@ -381,21 +381,13 @@ def _strict_plan_for_spec(
     study_notes = tuple(
         StrictDiagnostic(**note) for note in (spec.metadata or {}).get("study_notes", ())
     ) + (case_resolution_note(case_resolution) if case_resolution else ())
-    plan_diagnostics = (
-        workflow_diagnostics
-        + command_diagnostics
-        + study_notes
-        + plugin_diagnostics
-        + configuration_diagnostics
+    workflow_diagnostics = workflow_diagnostics + study_notes
+    failed = has_error(
+        workflow_diagnostics + command_diagnostics + plugin_diagnostics + configuration_diagnostics
     )
-    all_diagnostics = plan_diagnostics + env_diagnostics
-    failed = has_error(plan_diagnostics)
     blocked = has_error(env_diagnostics)
     run_document.status = "failed" if failed else "planned"
-    run_document.validation = {
-        "status": "failed" if failed else "ok",
-        "diagnostics": [asdict(diagnostic) for diagnostic in all_diagnostics],
-    }
+    run_document.validation = {"status": "failed" if failed else "ok"}
     run_document.intent["configuration_evidence_policy"] = configuration_evidence_policy
     unresolved_dictionaries = [
         str(record.get("dictionary", "<unknown>"))

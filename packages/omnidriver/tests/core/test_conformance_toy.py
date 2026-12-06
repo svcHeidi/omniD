@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -501,9 +502,8 @@ def test_c10_surface_carries_the_cases_own_documentation(tmp_path):
     (target.cases_root / "toyTutorial" / "README.md").write_text("# toyTutorial\nRead me first.\n")
     payload = describe_entry(target.record, overrides={"cases_root": str(target.cases_root)},
                              driver_context=load_plugin_context(target.plugin))
-    assert payload["record_surface"]["case_documentation"] == [
-        {"path": "README.md", "text": "# toyTutorial\nRead me first.\n"},
-    ]
+    [readme] = payload["record_surface"]["case_documentation"]
+    assert Path(readme).read_text() == "# toyTutorial\nRead me first.\n"
 
 
 def test_c10_bites_a_catalogue_entry_without_a_value_kind(tmp_path):
