@@ -175,6 +175,19 @@ def allrun_time_controls(step_at_ten: float, *, mesh_document: str = "system/blo
     )
 
 
+def control_dict_axis(name: str, keys: tuple[str, ...], description: str) -> AxisContract:
+    """A named positive-time axis (the native ``Allrun -dt`` or ``-endTime``): its value is written to each of
+    ``keys`` of ``system/controlDict``."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        return AxisResult(patches=tuple(
+            AxisPatch(document=CONTROL_DICT_DOCUMENT, key_path=(key,), value=value, value_kind="scalar") for key in keys
+        ))
+
+    return AxisContract(name=name, value_kind="scalar", unit="s", exclusive_minimum=0, resolve=resolve, description=description)
+
+
 def number_cells_axis(name: str, *, documents: tuple[str, ...] = BLOCK_MESH_DICT_DOCUMENTS) -> AxisContract:
     """A named ``numberCells`` axis, the native ``Allrun -N``: ``N`` patches the top-level ``N`` of each of
     ``documents``, whose blocks count ``$N`` cells along each direction that is not one cell, so it holds whichever
