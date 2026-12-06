@@ -242,6 +242,16 @@ STUDIES: dict[str, ConformanceStudy] = {
     "purkinjeRestitution2DAntegrade": _purkinje_restitution_2d_study(0.1, 5000.0),
     "purkinjeRestitution2DRetrograde": _purkinje_restitution_2d_study(0.1, 5000.0),
     "purkinjeRestitution2DMonodomain": _purkinje_restitution_2d_study(0.05, 10000.0),
+    "niederer2011Bidomain": ConformanceStudy(
+        # The regression's mesh and end time (-dx 5e-4 -endTime 0.015).
+        requires=_COMMANDS + ("postProcess",),
+        base_study={"dx": 0.0005, "endTime": 0.015},
+        patch=("constant/electroProperties:bidomainSolverCoeffs.tissue", "endocardialCells"),
+        untouched=("constant/electroProperties", ("bidomainSolverCoeffs", "ionicModel")),
+        sweep_name="dx",
+        sweep_values=(0.0005, 0.001),
+        unknown_name="constant/electroProperties:bidomainSolverCoeffs.tissu",
+    ),
     "niederer2011": ConformanceStudy(
         # Hex route at the coarsest cartesianConvergence dx (0.5 mm); a few seconds. The quantity
         # runs to 0.15 s so all nine probes activate (P8 at 0.143 s); a decomposed solve differs
