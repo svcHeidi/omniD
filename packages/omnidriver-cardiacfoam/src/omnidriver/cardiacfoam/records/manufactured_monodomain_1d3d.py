@@ -1,19 +1,21 @@
-"""``manufacturedMonodomain1D3D``, the coupled 1D-3D monodomain manufactured-solution record.
-A ``coupled`` and a ``graphOnly`` variant.
-"""
+"""``manufacturedMonodomain1D3D``, the coupled 1D-3D monodomain manufactured-solution record on the box
+(a ``coupled`` and a ``graphOnly`` variant), and ``manufacturedMonodomain1D3DShell``, the same junction on gmsh
+tetrahedra of a sealed spherical shell."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from omnidriver.core.tutorial_records import (
     AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
-from .manufactured_solution_axes import allrun_time_controls, number_cells_axis
-from .routes import block_mesh_step
+from .manufactured_solution_axes import (
+    allrun_time_controls, control_dict_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
+)
+from .routes import block_mesh_step, gmsh_route, solve_step
 
 GRAPH_FILE_AXIS_NAME = "graphFile"
 NUMBER_CELLS_AXIS_NAME = "numberCells"
@@ -171,4 +173,148 @@ RECORD = TutorialRecord(
     variant_selector=VARIANT_SELECTOR_NAME,
     default_variant=COUPLED_VARIANT,
     derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN), _graph_for_n()),
+)
+
+
+_SHELL_TEMPLATE = "shell.geo.template"
+_SHELL_MESH = "shell.msh"
+_COUPLING = ("monodomainSolverCoeffs", "domainCouplings", "couplingA")
+_SHELL_VERIFIER = ("monodomainSolverCoeffs", "verificationModel")
+
+#: A study that names no ``numberCells`` meshes at the ``N`` the case's dictionary gives the verifier, which names its
+#: output (the ``Allrun``'s own default is 10).
+_SHELL_N = 12
+_SHELL_SEED = 1
+#: The time step the ``Allrun`` takes at N = 10, which it scales with the cell size squared.
+_SHELL_STEP_AT_TEN = 0.00892857
+
+_COUPLING_MODES = ("unidirectional", "bidirectional")
+_KERNELS = ("uniform", "linear", "gaussian", "cosine")
+
+
+def _shell_number_cells_axis(name: str) -> AxisContract:
+    """``Allrun -N``: the gmsh element size 1/N (:func:`tet_number_cells_axis`) and the tissue verifier's ``N``, which
+    the Allrun writes together."""
+    cells = tet_number_cells_axis(name, gmsh_step_id="gmsh")
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        meshing = cells.resolve(value, staged_case_root)
+        return AxisResult(
+            patches=(AxisPatch(
+                document=ELECTRO_PROPERTIES, key_path=_SHELL_VERIFIER + ("N",), value=value, value_kind="integer",
+            ),),
+            command_arguments=meshing.command_arguments,
+        )
+
+    return AxisContract(
+        name=name, value_kind="integer", unit=None, exclusive_minimum=0, resolve=resolve,
+        description=(
+            "Cells N along the shell's unit radius (Allrun -N): the gmsh step gets -setnumber lc 1/N and the tissue "
+            f"verifier's N is N. Unset, {_SHELL_N}. With no dt, deltaT follows N and endTime. The graph, "
+            "constant/purkinjeGraph, is the case folder's: the Allrun writes it from N, this record does not."
+        ),
+    )
+
+
+def _coupling_axis(
+    name: str, key: str, description: str, *, choices: tuple[str, ...] | None = None, unit: str | None = None,
+) -> AxisContract:
+    """An ``Allrun`` option the junction's ``couplingA`` holds as ``key``: a word among ``choices``, or a positive
+    number."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        if choices is not None and value not in choices:
+            raise TutorialRecordError(f"{name} axis: {value!r} is not one of {list(choices)}", code="axis_rule")
+        return AxisResult(patches=(AxisPatch(
+            document=ELECTRO_PROPERTIES, key_path=_COUPLING + (key,), value=value,
+            value_kind="enum" if choices else "scalar",
+        ),))
+
+    if choices:
+        return AxisContract(name=name, value_kind="enum", unit=None, resolve=resolve, description=description)
+    return AxisContract(
+        name=name, value_kind="scalar", unit=unit, exclusive_minimum=0, resolve=resolve, description=description,
+    )
+
+
+def _continuum_reference() -> Derivation:
+    """The junction verifier's reference, which the shell's ``Allrun`` always writes: the dictionary holds none, and the
+    verifier refuses its default, discrete, on a shell field."""
+
+    def derive(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
+        del stated, staged_case_root  # what the Allrun writes does not depend on its options
+        return (AxisPatch(
+            document=ELECTRO_PROPERTIES, key_path=_COUPLING + ("verificationModel", "reference"), value="continuum",
+            value_kind="enum", yields=True,
+        ),)
+
+    return Derivation(
+        name="continuumReference", derive=derive,
+        description=(
+            "The junction verifier's reference, continuum, which the shell's Allrun always writes: the case holds "
+            "none, and the verifier refuses its default, discrete, on the shell's tissue field. A study's own value "
+            "replaces it."
+        ),
+    )
+
+
+SHELL_SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "monodomainSolver",
+        electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedShellMonodomainVerifier",
+        electro_slot(".".join(_PURKINJE_GRAPH_MODEL_COEFFS + ("conductionSystemSolver",))): "monodomain1DSolver",
+        electro_slot(".".join(_COUPLING + ("verificationModel", "type"))): "coupled1D3DMonodomainVerifier",
+    },
+    regression=True,
+)
+
+SHELL_RECORD = TutorialRecord(
+    name="manufacturedMonodomain1D3DShell",
+    native_case_relpath="manufacturedSolutions/monodomain/coupled1D3DShell",
+    signature=SHELL_SIGNATURE,
+    axes=(
+        _shell_number_cells_axis("numberCells"),
+        gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
+        _coupling_axis(
+            "coupling", "couplingMode",
+            f"The junction's transfer, one of {list(_COUPLING_MODES)} (Allrun -coupling): couplingA.couplingMode.",
+            choices=_COUPLING_MODES,
+        ),
+        _coupling_axis("rPvj", "rPvj", "The junction resistance (Allrun -rPvj): couplingA.rPvj."),
+        _coupling_axis(
+            "kernel", "pvjKernel",
+            f"The junction's kernel, one of {list(_KERNELS)} (Allrun -kernel): couplingA.pvjKernel.", choices=_KERNELS,
+        ),
+        _coupling_axis(
+            "radius", "pvjRadius", "The junction's support radius (Allrun -radius): couplingA.pvjRadius.", unit="m",
+        ),
+        control_dict_axis(
+            "dt", ("deltaT",),
+            "Time step (Allrun -dt): system/controlDict's deltaT. Without it, deltaT follows numberCells and endTime.",
+        ),
+        control_dict_axis(
+            "endTime", ("endTime",),
+            "End time (Allrun -endTime): system/controlDict's endTime; writeInterval is the same, and without dt "
+            "deltaT follows it.",
+        ),
+    ),
+    derivations=(allrun_time_controls(_SHELL_STEP_AT_TEN), _continuum_reference()),
+    workflow_steps=(
+        *gmsh_route(_SHELL_TEMPLATE, _SHELL_MESH, "myocardium", allrun_n=_SHELL_N, allrun_seed=_SHELL_SEED),
+        WorkflowStep(
+            # The shell verifier's conductivity tensor at the cell centres.
+            step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
+            produces=("0", "0/Conductivity"),
+        ),
+        solve_step(
+            (
+                WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat", *_GRAPH_VERIFIER_OUTPUTS,
+                # The directory too: staging does not drop `verification/`, so a restage would carry it forward.
+                "verification", "verification/coupled1D3DMonodomain_map.csv",
+                "verification/coupled1D3DMonodomain_steps.csv", "verification/coupled1D3DMonodomain_local.csv",
+            ),
+            consumes=("0/Conductivity",),
+        ),
+    ),
 )

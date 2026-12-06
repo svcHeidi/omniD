@@ -249,6 +249,29 @@ STUDIES: dict[str, ConformanceStudy] = {
         sweep_values=("purkinjeGraph.nodes011", "purkinjeGraph.nodes021"),
         unknown_name="constant/electroProperties:monodomainSolverCoeffs.domainCouplings.couplingA.rPv",
     ),
+    "manufacturedMonodomain1D3DShell": ConformanceStudy(
+        # The regression's mesh (numberCells 10) for three steps.
+        requires=("gmsh", "gmshToFoam", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"numberCells": 10, "endTime": 0.02},
+        # A catalogued scalar the coupling reads (native 1.0).
+        patch=("constant/electroProperties:monodomainSolverCoeffs.domainCouplings.couplingA.rPvj", 2.0),
+        untouched=("constant/electroProperties", ("monodomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(10, 12),
+        unknown_name="constant/electroProperties:monodomainSolverCoeffs.domainCouplings.couplingA.rPv",
+    ),
+    "manufacturedEikonal1D3DSphere": ConformanceStudy(
+        # seedProfile exact: the verifier holds the ball, so the run needs no graph. Two coarse meshes (about 15k and
+        # 35k tetrahedra).
+        requires=("gmsh", "gmshToFoam", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"seedProfile": "exact", "numberCells": 6},
+        # A catalogued boolean the native case sets `true`.
+        patch=("constant/electroProperties:eikonalSolverCoeffs.useGraphPrePopulation", False),
+        untouched=("constant/electroProperties", ("eikonalSolverCoeffs", "sealedHeartBoundary")),
+        sweep_name="numberCells",
+        sweep_values=(6, 8),
+        unknown_name="constant/electroProperties:eikonalSolverCoeffs.useGraphPrePopulatio",
+    ),
     "cable1DEikonalCV": ConformanceStudy(
         # A quarter of the native 400 cells; the whole run takes a few seconds.
         requires=_COMMANDS,

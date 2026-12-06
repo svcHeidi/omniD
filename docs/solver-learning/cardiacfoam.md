@@ -1110,6 +1110,29 @@ and monodomain1D3D at N = 10. They differ here:
     check and the record restates from the `Allrun`;
   - the `Allrun` stops when `log.gmsh` holds `Error` or `log.checkMesh` holds `Failed n mesh checks`; the steps stop
     only on a non-zero exit.
+- `monodomain/coupled1D3DShell` and `eikonal/coupled1D3DSphere` write
+  `constant/purkinjeGraph` with an `awk` or a heredoc in the `Allrun`, from
+  `-N`, `-graphY` and `-graphY2` (the shell) and from `-PeL` (the sphere's one
+  edge, `Tk` times 3.33). No record step or patch can create it: `awk` is no
+  authorised command, and a patch edits a document the case holds. The records
+  have no `graphY` or `graphY2` axis, and a run reads the graph the case folder
+  holds, so a clean tree stops in `cardiacFoam`; a sphere study with
+  `seedProfile exact`, or `axes` other than 1 1 1, needs no graph. A study
+  that sets `numberCells` or `PeL` does not move the graph's edge length.
+- the sphere's `-relaxation` has no axis: `relaxationFactors` is a block the
+  `Allrun` adds to `system/fvSolution`, which the OpenFOAM layer does not
+  catalogue, and the case writer only sets keys a document holds. A sphere run
+  has no equation relaxation, where the `Allrun` runs 0.7.
+- both dictionaries lack what their `Allrun` writes into `local/` whatever its
+  options: the shell's `reference continuum` (its verifier refuses the default
+  on a shell field), the sphere's whole verifier problem and the junction of
+  its default `seedProfile front`. The records derive them, so `describe`
+  proposes changes to the untouched case (check C2 reports it); the sphere's
+  defaults are the `Allrun`'s (`PeL` 46, `ballRatio` 0.25, `front`), where the
+  shell's other values stay the case's own: `numberCells` 12 (`Allrun`: 10),
+  `endTime` 0.2 (0.1), `coupling` unidirectional (bidirectional).
+- neither record restates the `Allrun`'s refusal of a failed `checkMesh` (nor,
+  for the shell, of a gmsh error): the steps run, and a failure is theirs.
 
 ## AG. Native run mechanics an omniD plan cannot see
 

@@ -48,7 +48,7 @@ def set_manufactured_fields_step(*produces: str) -> WorkflowStep:
 
 def gmsh_route(
     template: str, mesh: str, *physical_volumes: str, allrun_n: int | None = None, allrun_seed: int | None = None,
-    alternatives: tuple[str, ...] = (),
+    alternatives: tuple[str, ...] = (), allrun_arguments: tuple[DefaultArgument, ...] = (),
 ) -> tuple[WorkflowStep, ...]:
     """The tet route's mesh steps: ``gmsh`` on ``template`` into ``mesh``,
     ``gmshToFoam``, ``checkMesh``. ``physical_volumes`` are the template's
@@ -59,12 +59,14 @@ def gmsh_route(
     ``allrun_seed`` is the seed the ``Allrun`` passes when given no ``-seed``,
     which :func:`gmsh_seed_axis` replaces. The template is the default of
     ``-3``; ``alternatives`` are the other templates an axis may put in its
-    place (:data:`GMSH_TEMPLATE_KEY`), which the step consumes too."""
+    place (:data:`GMSH_TEMPLATE_KEY`), which the step consumes too. ``allrun_arguments`` are the other arguments
+    the ``Allrun`` always passes (the template's own constants), which an axis replaces by their keys."""
     defaults = (DefaultArgument(key=GMSH_TEMPLATE_KEY, values=(template,)),)
     if allrun_n is not None:
         defaults += (DefaultArgument(key=GMSH_LC_KEY, values=(str(1.0 / allrun_n),)),)
     if allrun_seed is not None:
         defaults += (DefaultArgument(key=GMSH_SEED_KEY, values=(str(allrun_seed),)),)
+    defaults += allrun_arguments
     return (
         WorkflowStep(
             step_id="gmsh", command=("gmsh", "-o", mesh, "-format", "msh2"),
