@@ -31,7 +31,7 @@ def generated_output_globs(
 
 
 #: The case-local scripts a record step runs, by path from the case root (``./<path>`` on the step).
-_CASE_SCRIPTS: tuple[str, ...] = ("setup/extract_cv.py",)
+_CASE_SCRIPTS: tuple[str, ...] = ("setup/extract_cv.py", "setup/heartConductivity.py")
 
 
 def case_runtime_conventions() -> CaseRuntimeConventions:

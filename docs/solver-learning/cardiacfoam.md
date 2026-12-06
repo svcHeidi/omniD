@@ -1079,9 +1079,27 @@ and monodomain1D3D at N = 10. They differ here:
   `anisotropic` as keys where the `field` axis says it in one word; moving
   them to the axis is a native edit;
 - the `sphericalShell` cases, the electromechanical cases
-  (`monodomainTotalLagrangianEM`, `springSupportedSlab`) and the idealized
-  heart have no record. EM needs per-region documents: `solve_step` reads
-  `constant/electroProperties`.
+  (`monodomainTotalLagrangianEM`, `springSupportedSlab`, `electroMechHeart`),
+  `idealizedHeart/pathos/conductionBlock` and `idealizedTorso bath` have no
+  record. EM needs per-region documents: `solve_step` reads
+  `constant/electroProperties`;
+- the idealized-heart records (`electroHeart{Monodomain,Eikonal,Hybrid}`,
+  `ionicPathology{Ischemia,Brugada}`) never run `prepareHeartMesh`: the
+  `heartMesh` input takes the mesh and fields it wrote under
+  `idealizedHeart/mesh`, so a clean checkout is refused by name until a native
+  `prepareHeartMesh` (or any heart `Allrun`) has run, or `--input
+  heartMesh=<dir>` supplies them. Nothing checks that the prepared mesh is
+  current with `heartTorso` (the script's `.heartMesh.stamp`);
+- `purkinjeTree pig` stages both graphs under their own names and sets
+  `graphFile purkinjeGraphPig`, where the `Allrun` copies the pig graph onto
+  `constant/purkinjeGraph`; the graph read is the same;
+- `idealizedTorso` writes `gradSchemes` and `laplacianSchemes` of
+  `system/fvSchemes` whole (the case's entries and the option's) where the
+  `Allrun` fills them through `#include "<case>/local/..."`; the comments in
+  those two blocks go. Its `postProcess` leaves
+  `postProcessing/myocardiumVmMin/<time>/volFieldValue.dat` where the
+  `Allrun` moves it to `postProcessing/myocardiumVmMin.dat`, the path the
+  regression reference reads.
 
 ## AG. Native run mechanics an omniD plan cannot see
 

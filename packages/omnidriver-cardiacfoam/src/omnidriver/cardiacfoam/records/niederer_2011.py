@@ -16,7 +16,7 @@ from omnidriver.openfoam.case_planning import cell_counts_from_dx, read_hex_bloc
 from ..activation_probes import ACTIVATION_PROBES_FORMAT
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import GMSH_LC_KEY
-from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
+from .routes import block_mesh_step, control_dict_axis, gmsh_route, redistribute_restart_state_step, solve_step
 
 _PHYSICS_DOCUMENT = "constant/physicsProperties"
 _BLOCK_MESH_DICT_DOCUMENT = "system/blockMeshDict"
@@ -136,7 +136,6 @@ RECORD = TutorialRecord(
 )
 
 
-_CONTROL_DICT_DOCUMENT = "system/controlDict"
 _BIDOMAIN = "bidomainSolverCoeffs"
 #: ``Allrun -conductivity published``: Niederer et al. (2011)'s sigma_i and sigma_e, S/m. equal is the case's own.
 _PUBLISHED_CONDUCTIVITIES = {
@@ -170,16 +169,6 @@ def _bidomain_dx_axis(name: str) -> AxisContract:
             "direction over dx, which must divide it evenly."
         ),
     )
-
-
-def _control_dict_axis(name: str, keys: tuple[str, ...], description: str) -> AxisContract:
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        del staged_case_root  # this axis reads nothing from the staged case
-        return AxisResult(patches=tuple(
-            AxisPatch(document=_CONTROL_DICT_DOCUMENT, key_path=(key,), value=value, value_kind="scalar") for key in keys
-        ))
-
-    return AxisContract(name=name, value_kind="scalar", unit="s", exclusive_minimum=0, resolve=resolve, description=description)
 
 
 def _bidomain_conductivity_axis(name: str) -> AxisContract:
@@ -224,8 +213,8 @@ BIDOMAIN_RECORD = TutorialRecord(
     signature=BIDOMAIN_SIGNATURE,
     axes=(
         _bidomain_dx_axis(DX_AXIS_NAME),
-        _control_dict_axis("dt", ("deltaT",), "Time step (Allrun -dt): system/controlDict's deltaT."),
-        _control_dict_axis(
+        control_dict_axis("dt", ("deltaT",), "Time step (Allrun -dt): system/controlDict's deltaT."),
+        control_dict_axis(
             "endTime", ("endTime", "writeInterval"),
             "End time (Allrun -endTime): system/controlDict's endTime, and its writeInterval, so the run writes once.",
         ),

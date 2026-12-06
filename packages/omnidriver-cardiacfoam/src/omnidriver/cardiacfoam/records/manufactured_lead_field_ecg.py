@@ -15,7 +15,7 @@ from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
 from .manufactured_solution_axes import (
     GMSH_TEMPLATE_KEY, MESH_DICT_KEY, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
-from .routes import block_mesh_step, gmsh_route, solve_step
+from .routes import block_mesh_step, build_lead_fields_step, gmsh_route, solve_step
 
 _BLOCK_MESH_DICT = "system/blockMeshDict"
 _LAYERED_BLOCK_MESH_DICT = "system/blockMeshDict.layered"
@@ -281,14 +281,6 @@ LAYERED_ALLRUN = Derivation(
 #: The verifier's per-sample errors and its summary, named after the ECG domain (``leadFieldECGVerifierBase``).
 _VERIFIER_OUTPUTS = ("postProcessing/manufacturedLeadFieldECG_*.dat", "postProcessing/manufacturedLeadFieldECGSummary_*.dat")
 
-#: The lead fields go to constant/ in a serial run and to each processor's constant/ in a parallel one, so the step
-#: declares none; the solve stops when they are missing or belong to other cells. In parallel it runs under the
-#: solve's decomposition, as the Allrun's ``decomposePar; runParallel buildLeadFields; runParallel cardiacFoam`` does.
-_BUILD_LEAD_FIELDS = WorkflowStep(
-    step_id="buildLeadFields", command=("buildLeadFields",),
-    consumes=(ELECTRO_PROPERTIES, "system/fvSchemes", "system/fvSolution"), runs_parallel=True,
-)
-
 _SOLVE = solve_step((WITH_DEFAULT_VALUES, *_VERIFIER_OUTPUTS))
 
 #: The box is told from the shell by its monodomain tissue verifier; the myocardium is the ``myocardium`` axis's.
@@ -330,7 +322,7 @@ RECORD = TutorialRecord(
             step_id="setConductivity", command=("setTorsoOrganConductivityField",),
             consumes=(_CONDUCTIVITY_DICT, _LAYERED_CONDUCTIVITY_DICT), produces=("0", "0/bodyAndOrgansConductivity"),
         ),
-        _BUILD_LEAD_FIELDS,
+        build_lead_fields_step(),
         _SOLVE,
     ),
     workflow_variants={
@@ -393,7 +385,7 @@ SHELL_RECORD = TutorialRecord(
             step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
             produces=("0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity"),
         ),
-        _BUILD_LEAD_FIELDS,
+        build_lead_fields_step(),
         _SOLVE,
     ),
     workflow_variants={

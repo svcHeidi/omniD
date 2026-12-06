@@ -1,11 +1,14 @@
-"""The workflow steps several cardiacFOAM records share, stated once.
+"""The workflow steps, and the ``controlDict`` axis, several cardiacFOAM records share, stated once.
 
 ``scripts/check-case-writes.py`` scans this package: nothing here writes a case.
 """
 
 from __future__ import annotations
 
-from omnidriver.core.tutorial_records import DefaultArgument, WorkflowStep
+from pathlib import Path
+from typing import Any
+
+from omnidriver.core.tutorial_records import AxisContract, AxisPatch, AxisResult, DefaultArgument, WorkflowStep
 
 from .case_outputs import ELECTRO_PROPERTIES, POLY_MESH_OUTPUTS, gmsh_to_foam_outputs
 from .manufactured_solution_axes import GMSH_LC_KEY, GMSH_SEED_KEY, GMSH_TEMPLATE_KEY, MESH_DICT_KEY
@@ -89,3 +92,26 @@ def redistribute_restart_state_step() -> WorkflowStep:
     in its parallel branch: the models' restart-state files, which ``reconstructPar`` leaves in the processor
     directories. A serial run leaves it out."""
     return WorkflowStep(step_id="redistributeRestartState", command=("redistributeRestartState",), parallel_only=True)
+
+
+def build_lead_fields_step() -> WorkflowStep:
+    """``buildLeadFields``. The lead fields go to constant/ in a serial run and to each processor's constant/ in a
+    parallel one, so the step declares none; the solve stops when they are missing or belong to other cells. In
+    parallel it runs under the solve's decomposition, as an Allrun's ``decomposePar; runParallel buildLeadFields;
+    runParallel cardiacFoam`` does."""
+    return WorkflowStep(
+        step_id="buildLeadFields", command=("buildLeadFields",),
+        consumes=(ELECTRO_PROPERTIES, "system/fvSchemes", "system/fvSolution"), runs_parallel=True,
+    )
+
+
+def control_dict_axis(name: str, keys: tuple[str, ...], description: str) -> AxisContract:
+    """A time (s) set on each of ``keys`` in ``system/controlDict``, as an ``Allrun`` option writes it."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        return AxisResult(patches=tuple(
+            AxisPatch(document="system/controlDict", key_path=(key,), value=value, value_kind="scalar") for key in keys
+        ))
+
+    return AxisContract(name=name, value_kind="scalar", unit="s", exclusive_minimum=0, resolve=resolve, description=description)
