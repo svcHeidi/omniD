@@ -12,10 +12,11 @@ from omnidriver.core.tutorial_records import (
 )
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .manufactured_shell_axes import mesh_steps, shell_number_cells_axis, variants
 from .manufactured_solution_axes import (
-    GMSH_TEMPLATE_KEY, MESH_DICT_KEY, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
+    GMSH_TEMPLATE_KEY, MESH_DICT_KEY, case_value, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
-from .routes import block_mesh_step, gmsh_route, solve_step
+from .routes import block_mesh_step, gmsh_route, set_manufactured_fields_step, solve_step
 
 _BLOCK_MESH_DICT = "system/blockMeshDict"
 _LAYERED_BLOCK_MESH_DICT = "system/blockMeshDict.layered"
@@ -61,24 +62,15 @@ _MONODOMAIN_ECG_KEYS = ("conductivitySource", "conductivityIntracellular", "cond
 _MYOCARDIA = ("monodomain", "bidomain")
 
 
-def _read(staged_case_root: Path, document: str, key_path: tuple[str, ...]) -> Any:
-    from foamlib import FoamFile
-
-    try:
-        return FoamFile(Path(staged_case_root) / document).get(key_path)
-    except (OSError, ValueError):
-        return None
-
-
 def _ecg_domains(staged_case_root: Path) -> dict[str, Any]:
-    domains = _read(staged_case_root, ELECTRO_PROPERTIES, ("ecgDomains",))
+    domains = case_value(staged_case_root, ELECTRO_PROPERTIES, ("ecgDomains",))
     if not hasattr(domains, "keys"):
         return {}
     return {str(name): domains[name] for name in domains.keys() if name is not None and hasattr(domains[name], "keys")}
 
 
 def _interfaces(staged_case_root: Path) -> dict[str, float]:
-    found = {name: _read(staged_case_root, _LAYERED_BLOCK_MESH_DICT, (name,)) for name in _INTERFACES}
+    found = {name: case_value(staged_case_root, _LAYERED_BLOCK_MESH_DICT, (name,)) for name in _INTERFACES}
     for name, value in found.items():
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise TutorialRecordError(
@@ -100,7 +92,7 @@ def problem_axis(name: str) -> AxisContract:
         if value != "layered":
             return AxisResult(patches=(reference,))
         interfaces = _interfaces(staged_case_root)
-        verifier = _read(staged_case_root, ELECTRO_PROPERTIES, _VERIFIER)
+        verifier = case_value(staged_case_root, ELECTRO_PROPERTIES, _VERIFIER)
         if not hasattr(verifier, "keys"):
             raise TutorialRecordError(f"{ELECTRO_PROPERTIES} holds no {_VERIFIER[0]} block to set the reference in", code="axis_rule")
         # The case writer adds no key the case lacks, and layerInterfaces is the Allrun's (local/reference), so the
@@ -199,7 +191,7 @@ def conductivity_axis(name: str) -> AxisContract:
             )
         if value == "anisotropic":
             return AxisResult()
-        chosen = _read(staged_case_root, ELECTRO_PROPERTIES, ("_conductivities", value))
+        chosen = case_value(staged_case_root, ELECTRO_PROPERTIES, ("_conductivities", value))
         if not hasattr(chosen, "keys"):
             raise TutorialRecordError(
                 f"conductivity axis {name!r}: {ELECTRO_PROPERTIES} holds no _conductivities.{value}", code="axis_rule",
@@ -210,7 +202,7 @@ def conductivity_axis(name: str) -> AxisContract:
                 raise TutorialRecordError(
                     f"conductivity axis {name!r}: _conductivities.{value} holds no {member}", code="axis_rule",
                 )
-            written = _read(staged_case_root, ELECTRO_PROPERTIES, like)
+            written = case_value(staged_case_root, ELECTRO_PROPERTIES, like)
             return {"value": [float(item) for item in chosen[member]], "dimensions": list(written.dimensions)}
 
         patches = tuple(
@@ -342,29 +334,6 @@ RECORD = TutorialRecord(
 )
 
 
-#: ``sphericalShell/Allrun``'s N when given no ``-N``, hex and tet alike, and its seed.
-_SHELL_ALLRUN_N = 12
-_SHELL_ALLRUN_SEED = 1
-
-
-def shell_number_cells_axis(name: str) -> AxisContract:
-    """``numberCells`` of the shell's cubed sphere: N in ``system/blockMeshDict``, a multiple of 4, since its
-    ``#eval`` splits each layer into k = N/4 parts, as the Allrun refuses any other N on the hex route."""
-    cells = number_cells_axis(name, documents=(_BLOCK_MESH_DICT,))
-
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        if value % 4:
-            raise TutorialRecordError(
-                f"numberCells axis {name!r}: the shell's hex mesh takes a multiple of 4, not {value}", code="axis_rule",
-            )
-        return cells.resolve(value, staged_case_root)
-
-    return AxisContract(
-        name=name, value_kind="integer", unit=None, exclusive_minimum=0, resolve=resolve,
-        description=f"{cells.description} A multiple of 4: the cubed sphere has k = N/4 cells per layer part.",
-    )
-
-
 SHELL_SIGNATURE = CaseSignature(
     selections={
         electro_slot("torsoCoupling"): "leadField",
@@ -383,23 +352,15 @@ SHELL_RECORD = TutorialRecord(
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
     ),
     workflow_steps=(
-        block_mesh_step((_BLOCK_MESH_DICT, "system/controlDict")),
-        *gmsh_route(
-            "shell.geo.template", "shell.msh", "bloodPool", "myocardium", "bath",
-            allrun_n=_SHELL_ALLRUN_N, allrun_seed=_SHELL_ALLRUN_SEED,
-        ),
-        WorkflowStep(
-            # The shell lead-field verifier's Gi, Ge and torso conductivity at the cell centres.
-            step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
-            produces=("0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity"),
+        *mesh_steps("bloodPool", "myocardium", "bath"),
+        # The shell lead-field verifier's Gi, Ge and torso conductivity at the cell centres.
+        set_manufactured_fields_step(
+            "0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity",
         ),
         _BUILD_LEAD_FIELDS,
         _SOLVE,
     ),
-    workflow_variants={
-        "hex": ("mesh", "checkMesh", "setManufacturedFields", "buildLeadFields", "solve"),
-        "tet": ("gmsh", "gmshToFoam", "checkMesh", "setManufacturedFields", "buildLeadFields", "solve"),
-    },
+    workflow_variants=variants("buildLeadFields", "solve"),
     variant_selector="mesh",
     default_variant="hex",
 )

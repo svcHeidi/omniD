@@ -37,6 +37,15 @@ def solve_step(produces: tuple, *, consumes: tuple[str, ...] = ()) -> WorkflowSt
     )
 
 
+def set_manufactured_fields_step(*produces: str) -> WorkflowStep:
+    """``setManufacturedFields``, serial: the verifier's conductivity fields at the cell centres, which are
+    ``produces``."""
+    return WorkflowStep(
+        step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
+        produces=produces,
+    )
+
+
 def gmsh_route(
     template: str, mesh: str, *physical_volumes: str, allrun_n: int | None = None, allrun_seed: int | None = None,
     alternatives: tuple[str, ...] = (),

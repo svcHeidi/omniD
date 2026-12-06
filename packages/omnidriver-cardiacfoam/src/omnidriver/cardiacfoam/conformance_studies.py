@@ -54,6 +54,17 @@ def _purkinje_restitution_2d_study(end_time: float, r_pvj: float) -> Conformance
 
 # One study per record, each cut short so a real run takes seconds.
 STUDIES: dict[str, ConformanceStudy] = {
+    "manufacturedEikonalShell": ConformanceStudy(
+        # Hex route at numberCells 8, the coarsest of the case's own ladder.
+        requires=("blockMesh", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"mesh": "hex", "numberCells": 8},
+        # A catalogued boolean the native case sets `true`.
+        patch=("constant/electroProperties:eikonalSolverCoeffs.useGraphPrePopulation", False),
+        untouched=("constant/electroProperties", ("eikonalSolverCoeffs", "eikonalAdvectionDiffusionApproach")),
+        sweep_name="numberCells",
+        sweep_values=(8, 12),
+        unknown_name="constant/electroProperties:eikonalSolverCoeffs.useGraphPrePopulatio",
+    ),
     "manufacturedEikonalECG": ConformanceStudy(
         # Coarsest study resolution (numberCells 10); a real run takes ~13 s.
         requires=_COMMANDS,
@@ -100,6 +111,17 @@ STUDIES: dict[str, ConformanceStudy] = {
         sweep_values=(10, 20),
         unknown_name="constant/electroProperties:bidomainSolverCoeffs.verificationModel.q",
     ),
+    "manufacturedBidomainShell": ConformanceStudy(
+        # Hex route at numberCells 8, the coarsest of the case's own ladder, to the Allrun's 0.2 s.
+        requires=("blockMesh", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"mesh": "hex", "numberCells": 8},
+        # The ODESolver's step cap (native 1e9), which a run this short never reaches.
+        patch=("constant/electroProperties:bidomainSolverCoeffs.maxSteps", 100000000),
+        untouched=("constant/electroProperties", ("bidomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(8, 12),
+        unknown_name="constant/electroProperties:bidomainSolverCoeffs.maxStep",
+    ),
     "manufacturedLeadFieldECG": ConformanceStudy(
         # Hex route at numberCells 10, two steps, as the case's studies run it.
         requires=(
@@ -123,6 +145,16 @@ STUDIES: dict[str, ConformanceStudy] = {
         sweep_values=(8, 12),
         unknown_name="constant/electroProperties:torso.cellZone",
     ),
+    "manufacturedBathBidomainShell": ConformanceStudy(
+        # Hex route at numberCells 8, the coarsest of the case's own ladder, to the Allrun's 0.2 s.
+        requires=("blockMesh", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"mesh": "hex", "numberCells": 8},
+        patch=("constant/electroProperties:bidomainSolverCoeffs.maxSteps", 100000000),
+        untouched=("constant/electroProperties", ("bidomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(8, 12),
+        unknown_name="constant/electroProperties:bidomainSolverCoeffs.maxStep",
+    ),
     "manufacturedBathBidomain": ConformanceStudy(
         # Hex route, 1D N=10, endTime 0.02 at the native Allrun's step for N=10 (3 steps); a real run takes about a second.
         requires=(
@@ -139,6 +171,16 @@ STUDIES: dict[str, ConformanceStudy] = {
         sweep_name="numberCells",
         sweep_values=(10, 20),
         unknown_name="constant/electroProperties:bidomainSolverCoeffs.bathPredictorCorector",
+    ),
+    "manufacturedMonodomainShell": ConformanceStudy(
+        # Hex route at numberCells 8, the coarsest of the case's own ladder, to the Allrun's 0.2 s.
+        requires=("blockMesh", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"mesh": "hex", "numberCells": 8},
+        patch=("constant/electroProperties:monodomainSolverCoeffs.maxSteps", 100000000),
+        untouched=("constant/electroProperties", ("monodomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(8, 12),
+        unknown_name="constant/electroProperties:monodomainSolverCoeffs.maxStep",
     ),
     "manufacturedMonodomainPseudoECG": ConformanceStudy(
         # Hex route, 3D at numberCells 5 (~4 s real run). 3D, unlike the other manufactured targets:
