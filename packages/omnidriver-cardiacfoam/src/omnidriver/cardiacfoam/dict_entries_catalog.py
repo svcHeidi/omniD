@@ -1103,18 +1103,14 @@ ELECTRO_PROPERTY_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.stimulusLocationMin',
             phases=frozenset({'stimulus'}),
-            description='Minimum corner of the eikonal stimulus bounding box.',
+            description='Minimum corner of the eikonal stimulus bounding box. Without a box the activation comes from the junctions of a coupled conduction network or from the verification model, and the solver stops at a step with no seed at all.',
             value_kind='vector3',
-            required=True,
-            required_when={"myocardiumSolver": "eikonalSolver"},
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.stimulusLocationMax',
             phases=frozenset({'stimulus'}),
-            description='Maximum corner of the eikonal stimulus bounding box.',
+            description='Maximum corner of the eikonal stimulus bounding box, given with stimulusLocationMin.',
             value_kind='vector3',
-            required=True,
-            required_when={"myocardiumSolver": "eikonalSolver"},
         ),
         DictEntry(
             driver_path='$ELECTRO_MODEL_COEFFS.c0',
