@@ -1088,10 +1088,11 @@ and monodomain1D3D at N = 10. They differ here:
   C14 are `not_applicable`. The step produces the file, so staging drops a
   template the case commits; once cardiacFOAM commits it, `setConductivity`
   must consume it as well;
-- the `sphericalShell` cases, the electromechanical cases
-  (`monodomainTotalLagrangianEM`, `springSupportedSlab`) and the idealized
-  heart have no record. EM needs per-region documents: `solve_step` reads
-  `constant/electroProperties`.
+- the electromechanical cases
+  (`monodomainTotalLagrangianEM`, `springSupportedSlab`, `electroMechHeart`),
+  `idealizedHeart/pathos/conductionBlock` and `idealizedTorso bath` have no
+  record. EM needs per-region documents: `solve_step` reads
+  `constant/electroProperties`;
 - the four `sphericalShell` records (`manufacturedBidomainShell`, `manufacturedMonodomainShell`,
   `manufacturedBathBidomainShell`, `manufacturedEikonalShell`) name the `Allrun`'s options as axes, the one-key
   options too (`dt`, `endTime`, `phiTolerance`, `interface`, ...). Measured byte-identical to the `Allrun`
@@ -1142,7 +1143,24 @@ and monodomain1D3D at N = 10. They differ here:
   shell's other values stay the case's own: `numberCells` 12 (`Allrun`: 10),
   `endTime` 0.2 (0.1), `coupling` unidirectional (bidirectional).
 - neither record restates the `Allrun`'s refusal of a failed `checkMesh` (nor,
-  for the shell, of a gmsh error): the steps run, and a failure is theirs.
+  for the shell, of a gmsh error): the steps run, and a failure is theirs;
+- the idealized-heart records (`electroHeart{Monodomain,Eikonal,Hybrid}`,
+  `ionicPathology{Ischemia,Brugada}`) never run `prepareHeartMesh`: the
+  `heartMesh` input takes the mesh and fields it wrote under
+  `idealizedHeart/mesh`, so a clean checkout is refused by name until a native
+  `prepareHeartMesh` (or any heart `Allrun`) has run, or `--input
+  heartMesh=<dir>` supplies them. Nothing checks that the prepared mesh is
+  current with `heartTorso` (the script's `.heartMesh.stamp`);
+- `purkinjeTree pig` stages both graphs under their own names and sets
+  `graphFile purkinjeGraphPig`, where the `Allrun` copies the pig graph onto
+  `constant/purkinjeGraph`; the graph read is the same;
+- `idealizedTorso` writes `gradSchemes` and `laplacianSchemes` of
+  `system/fvSchemes` whole (the case's entries and the option's) where the
+  `Allrun` fills them through `#include "<case>/local/..."`; the comments in
+  those two blocks go. Its `postProcess` leaves
+  `postProcessing/myocardiumVmMin/<time>/volFieldValue.dat` where the
+  `Allrun` moves it to `postProcessing/myocardiumVmMin.dat`, the path the
+  regression reference reads.
 
 ## AG. Native run mechanics an omniD plan cannot see
 

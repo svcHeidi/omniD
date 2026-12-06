@@ -52,6 +52,21 @@ def _purkinje_restitution_2d_study(end_time: float, r_pvj: float) -> Conformance
     )
 
 
+def _idealized_heart_study(sweep_name: str, sweep_values: tuple) -> ConformanceStudy:
+    """Two written steps of the idealized heart (native 40 ms and 0.7 s; eikonal solves its one steady problem
+    regardless). The ``heartMesh`` input resolves only once ``prepareHeartMesh`` has written it."""
+    return ConformanceStudy(
+        requires=("setExprFields", "cardiacFoam"),
+        base_study={"system/controlDict:endTime": 0.0004, "system/controlDict:writeInterval": 0.0002},
+        # The variant's `electroProperties` is an overlay, so the patch and its sibling sit in documents the folder holds.
+        patch=("system/controlDict:writePrecision", 8),
+        untouched=("system/fvSchemes", ("gradSchemes", "default")),
+        sweep_name=sweep_name,
+        sweep_values=sweep_values,
+        unknown_name="system/controlDict:writePrecisio",
+    )
+
+
 # One study per record, each cut short so a real run takes seconds.
 STUDIES: dict[str, ConformanceStudy] = {
     "manufacturedEikonalShell": ConformanceStudy(
@@ -354,5 +369,21 @@ STUDIES: dict[str, ConformanceStudy] = {
         ),
         # The serial solve of the quantity's run takes about six minutes.
         timeout_s=1500.0,
+    ),
+    "electroHeartMonodomain": _idealized_heart_study("purkinjeTree", ("human", "pig")),
+    "electroHeartEikonal": _idealized_heart_study("purkinjeTree", ("human", "pig")),
+    "electroHeartHybrid": _idealized_heart_study("purkinjeTree", ("human", "pig")),
+    "ionicPathologyIschemia": _idealized_heart_study(f"{_PURKINJE_COUPLING}.rPvj", (1000.0, 2000.0)),
+    "ionicPathologyBrugada": _idealized_heart_study(f"{_PURKINJE_COUPLING}.rPvj", (1000.0, 2000.0)),
+    "idealizedTorso": ConformanceStudy(
+        # Two written steps (native 0.6 s); buildLeadFields solves one passive problem per electrode on 299,482 cells.
+        requires=("checkMesh", "buildLeadFields", "cardiacFoam", "postProcess"),
+        base_study={"endTime": 0.0004, "system/controlDict:writeInterval": 0.0002},
+        patch=("system/controlDict:writePrecision", 10),
+        untouched=("system/fvSchemes", ("ddtSchemes", "default")),
+        sweep_name="laplacian",
+        sweep_values=("corrected", "bounded"),
+        unknown_name="system/controlDict:writePrecisio",
+        timeout_s=3600.0,
     ),
 }

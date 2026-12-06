@@ -32,6 +32,8 @@ from .rotor_instability import RECORD as _ROTOR_INSTABILITY_RECORD
 from .purkinje_restitution_2d import RECORDS as _PURKINJE_RESTITUTION_2D_RECORDS
 from .manufactured_lead_field_ecg import RECORD as _MANUFACTURED_LEAD_FIELD_ECG_RECORD
 from .manufactured_lead_field_ecg import SHELL_RECORD as _MANUFACTURED_LEAD_FIELD_ECG_SHELL_RECORD
+from .idealized_heart import RECORDS as _IDEALIZED_HEART_RECORDS
+from .idealized_torso import RECORD as _IDEALIZED_TORSO_RECORD
 
 #: Built with build_tutorial_record_catalog, not a dict comprehension: two
 #: records sharing a name are refused by name, not silently overwritten.
@@ -60,4 +62,6 @@ TUTORIAL_RECORDS = build_tutorial_record_catalog((
     *_PURKINJE_RESTITUTION_2D_RECORDS,
     _MANUFACTURED_LEAD_FIELD_ECG_RECORD,
     _MANUFACTURED_LEAD_FIELD_ECG_SHELL_RECORD,
+    *_IDEALIZED_HEART_RECORDS,
+    _IDEALIZED_TORSO_RECORD,
 ), conformance=STUDIES)
