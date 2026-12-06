@@ -1082,6 +1082,34 @@ and monodomain1D3D at N = 10. They differ here:
   (`monodomainTotalLagrangianEM`, `springSupportedSlab`) and the idealized
   heart have no record. EM needs per-region documents: `solve_step` reads
   `constant/electroProperties`.
+- the four `sphericalShell` records (`manufacturedBidomainShell`, `manufacturedMonodomainShell`,
+  `manufacturedBathBidomainShell`, `manufacturedEikonalShell`) name the `Allrun`'s options as axes, the one-key
+  options too (`dt`, `endTime`, `phiTolerance`, `interface`, ...). Measured byte-identical to the `Allrun`
+  (summary file and every field of the final time, serial): each case on hex at N = 8 and on tet at N = 6; the
+  bidomain with `-wallGradient stock -endTime 0.1 -phiTolerance 1e-6` and with `-dt`; the monodomain with `-ecg`;
+  the bath with `-outer grounded -parameterSet alternate -trace global -predictorCorrector no -outerCorrectors 2`;
+  the eikonal with `-iterations -exactStart -c0 -relaxation -pinnedRadius`, `-eigenvalues -fibreAngles` and `-ecg`
+  with either template. A parallel run differs from the
+  `Allrun`'s by at most 7e-14 relative, as the bidomain `Allrun` differs from its own rerun by 9e-15. The eikonal
+  with `-formulation explicit -relaxation none -c0 2 -wallGradient stock -exactStart` stops in a floating-point trap
+  in the `Allrun` and in the record alike. `-electrodes file` is no axis: it only adds ECG output sites, and a study
+  names each extra electrode as a key `ecgDomains.ECG.electrodePositions.<name>`. They differ here:
+  - the `Allrun` writes `-N` twice, to `local/mesh` and to `local/verification`, whose `N` the verifier names
+    `postProcessing/3D_<hex|tet>_<N>_cells.dat` after. The records derive the verifier's `N` from the one `N` a
+    study states, so a tet study that names `numberCells` is not refused: gmsh meshes at the default `N = 12`, while
+    the verifier's `N` and the time step follow `numberCells`;
+  - `monodomain/sphericalShell/system/controlDict` holds `deltaT 0.00620079`, not the `0.2/33` the `Allrun` writes
+    to `local/time` for its default `N = 12`: its 32 steps end at 0.198425, not at `endTime`. A monodomain shell
+    study that names neither N nor endTime takes the case's own step; naming `numberCells 12` gives the `Allrun`'s;
+  - `-ecg` makes the case variable `_ecgDomains` the block `ecgDomains` through `local/ecg`. The key validator has
+    no entry for that block, so the `ecg` axis writes each entry of the variable as a key under `ecgDomains`;
+  - a boolean a record writes is `yes` or `no`, where the `Allrun` writes `true` or `false`: the eikonal summary
+    header echoes `eikonalAdvectionDiffusionApproach` as written, and under
+    `-formulation explicit -wallGradient stock` that line is the only difference between the two runs;
+  - `-outer grounded` writes the parameter set's `c0` (0.1 or -0.05) as the ground value, which the verifier does not
+    check and the record restates from the `Allrun`;
+  - the `Allrun` stops when `log.gmsh` holds `Error` or `log.checkMesh` holds `Failed n mesh checks`; the steps stop
+    only on a non-zero exit.
 
 ## AG. Native run mechanics an omniD plan cannot see
 
