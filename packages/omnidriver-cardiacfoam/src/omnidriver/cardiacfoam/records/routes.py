@@ -37,9 +37,18 @@ def solve_step(produces: tuple, *, consumes: tuple[str, ...] = ()) -> WorkflowSt
     )
 
 
+def set_manufactured_fields_step(*produces: str) -> WorkflowStep:
+    """``setManufacturedFields``, serial: the verifier's conductivity fields at the cell centres, which are
+    ``produces``."""
+    return WorkflowStep(
+        step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
+        produces=produces,
+    )
+
+
 def gmsh_route(
     template: str, mesh: str, *physical_volumes: str, allrun_n: int | None = None, allrun_seed: int | None = None,
-    alternatives: tuple[str, ...] = (),
+    alternatives: tuple[str, ...] = (), allrun_arguments: tuple[DefaultArgument, ...] = (),
 ) -> tuple[WorkflowStep, ...]:
     """The tet route's mesh steps: ``gmsh`` on ``template`` into ``mesh``,
     ``gmshToFoam``, ``checkMesh``. ``physical_volumes`` are the template's
@@ -50,12 +59,14 @@ def gmsh_route(
     ``allrun_seed`` is the seed the ``Allrun`` passes when given no ``-seed``,
     which :func:`gmsh_seed_axis` replaces. The template is the default of
     ``-3``; ``alternatives`` are the other templates an axis may put in its
-    place (:data:`GMSH_TEMPLATE_KEY`), which the step consumes too."""
+    place (:data:`GMSH_TEMPLATE_KEY`), which the step consumes too. ``allrun_arguments`` are the other arguments
+    the ``Allrun`` always passes (the template's own constants), which an axis replaces by their keys."""
     defaults = (DefaultArgument(key=GMSH_TEMPLATE_KEY, values=(template,)),)
     if allrun_n is not None:
         defaults += (DefaultArgument(key=GMSH_LC_KEY, values=(str(1.0 / allrun_n),)),)
     if allrun_seed is not None:
         defaults += (DefaultArgument(key=GMSH_SEED_KEY, values=(str(allrun_seed),)),)
+    defaults += allrun_arguments
     return (
         WorkflowStep(
             step_id="gmsh", command=("gmsh", "-o", mesh, "-format", "msh2"),
@@ -89,3 +100,15 @@ def redistribute_restart_state_step() -> WorkflowStep:
     in its parallel branch: the models' restart-state files, which ``reconstructPar`` leaves in the processor
     directories. A serial run leaves it out."""
     return WorkflowStep(step_id="redistributeRestartState", command=("redistributeRestartState",), parallel_only=True)
+
+
+def build_lead_fields_step() -> WorkflowStep:
+    """``buildLeadFields``. The lead fields go to constant/ in a serial run and to each processor's constant/ in a
+    parallel one, so the step declares none; the solve stops when they are missing or belong to other cells. In
+    parallel it runs under the solve's decomposition, as an Allrun's ``decomposePar; runParallel buildLeadFields;
+    runParallel cardiacFoam`` does."""
+    return WorkflowStep(
+        step_id="buildLeadFields", command=("buildLeadFields",),
+        consumes=(ELECTRO_PROPERTIES, "system/fvSchemes", "system/fvSolution"), runs_parallel=True,
+    )
+

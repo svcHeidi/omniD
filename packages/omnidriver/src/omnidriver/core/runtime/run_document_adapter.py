@@ -47,5 +47,5 @@ def build_run_document(
             "outputDir": launch.get("output_dir"),
         },
         expectedArtifacts=[artifact_to_json(artifact) for artifact in expected_artifacts],
-        validation={"status": "not_run", "diagnostics": []},
+        validation={"status": "not_run"},
     )

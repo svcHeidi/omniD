@@ -1,16 +1,28 @@
-"""``manufacturedBathBidomain``, the FDA bidomain-with-bath manufactured-solution record.
+"""``manufacturedBathBidomain``, the FDA bidomain-with-bath manufactured-solution record, and
+``manufacturedBathBidomainShell``, the bidomain heart shell coupled to a bath ball and an outer bath.
 Hex and tet routes."""
 
 from __future__ import annotations
 
-from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord, WorkflowStep
+from pathlib import Path
+from typing import Any, Mapping
+
+from omnidriver.core.tutorial_records import (
+    AxisPatch, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
+)
 
 from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .manufactured_shell_axes import (
+    FV_SOLUTION, key_axis, mesh_steps, shell_number_cells_axis, time_axes, time_controls, variants, verifier_n,
+    wall_gradient_axis,
+)
 from .manufactured_solution_axes import (
-    BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
+    BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
-from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
+from .routes import (
+    block_mesh_step, gmsh_route, redistribute_restart_state_step, set_manufactured_fields_step, solve_step,
+)
 
 _TET_TEMPLATE = "three_domain_box.geo.template"
 _TET_MESH = "three_domain_box.msh"
@@ -114,6 +126,110 @@ RECORD = TutorialRecord(
             "interfaceMetrics", "interfaceMetricsExact",
         ),
     },
+    variant_selector="mesh",
+    default_variant="hex",
+)
+
+
+_SHELL_VERIFIER = ("bidomainSolverCoeffs", "verificationModel")
+_SHELL_TORSO = ("torso",)
+_CLOSURE_SLOT = f"{ELECTRO_PROPERTIES}::{'.'.join(_SHELL_VERIFIER + ('outerClosure',))}"
+_PARAMETER_SET_SLOT = f"{ELECTRO_PROPERTIES}::{'.'.join(_SHELL_VERIFIER + ('parameterSet',))}"
+
+#: The ground value ``Allrun -outer grounded`` gives the outer sphere: the ``c0`` of each parameter set of the
+#: manufactured solution (``manufacturedShellBathBidomainReference.H``), which the verifier does not check.
+_GROUND_VALUES = {"default": 0.1, "alternate": -0.05}
+
+
+def _outer_ground(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
+    if stated.get(_CLOSURE_SLOT) != "grounded":
+        return ()
+    parameter_set = stated.get(_PARAMETER_SET_SLOT) or case_value(
+        staged_case_root, ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("parameterSet",),
+    ) or "default"
+    if parameter_set not in _GROUND_VALUES:
+        raise TutorialRecordError(
+            f"no ground value for parameterSet {parameter_set!r}; the verifier takes {list(_GROUND_VALUES)}",
+            code="axis_rule",
+        )
+    return (AxisPatch(
+        document=ELECTRO_PROPERTIES, key_path=_SHELL_TORSO + ("groundPatches",),
+        value={"outer": _GROUND_VALUES[parameter_set]}, value_kind="mapping", yields=True,
+    ),)
+
+
+OUTER_GROUND = Derivation(
+    name="outerGround", derive=_outer_ground,
+    description=(
+        f"What Allrun -outer grounded writes besides the verifier's outerClosure: torso.groundPatches {{ outer <c0> }}, "
+        f"c0 the ground value of the parameter set ({_GROUND_VALUES}), the case's own parameterSet when the study "
+        "states none."
+    ),
+)
+
+SHELL_SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "bidomainSolver",
+        electro_slot("torsoCoupling"): "bath",
+        electro_slot("bidomainSolverCoeffs.verificationModel.type"): "manufacturedShellBathBidomainVerifier",
+    },
+    regression=True,
+)
+
+SHELL_RECORD = TutorialRecord(
+    name="manufacturedBathBidomainShell",
+    native_case_relpath="manufacturedSolutions/bathBidomain/sphericalShell",
+    signature=SHELL_SIGNATURE,
+    axes=(
+        shell_number_cells_axis("numberCells"),
+        tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
+        gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
+        key_axis(
+            "outer", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("outerClosure",),
+            "The outer sphere, one of ['insulated', 'grounded'] (Allrun -outer): the verifier's outerClosure. "
+            "insulated, the case's own, pins phiE at phiERefPoint; grounded also sets torso.groundPatches.outer to the "
+            f"ground value of the parameter set ({_GROUND_VALUES}).",
+            kind="enum", words=("insulated", "grounded"),
+        ),
+        key_axis(
+            "parameterSet", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("parameterSet",),
+            "The manufactured parameters, one of ['default', 'alternate'] (Allrun -parameterSet): the verifier's "
+            "parameterSet; alternate turns the common mode on.",
+            kind="enum", words=("default", "alternate"),
+        ),
+        key_axis(
+            "interface", ELECTRO_PROPERTIES, _SHELL_TORSO + ("interfaceConductivityInterpolation",),
+            "The interface conductivity interpolation, one of ['distanceWeightedHarmonic', 'conormalHarmonic'] "
+            "(Allrun -interface): torso.interfaceConductivityInterpolation.",
+            kind="enum", words=("distanceWeightedHarmonic", "conormalHarmonic"),
+        ),
+        key_axis(
+            "trace", ELECTRO_PROPERTIES, ("bidomainSolverCoeffs", "bathHeartPhiETrace"),
+            "The bath's phiE trace on the heart, one of ['zeroGradient', 'global'] (Allrun -trace): bathHeartPhiETrace.",
+            kind="enum", words=("zeroGradient", "global"),
+        ),
+        wall_gradient_axis("wallGradient"),
+        key_axis(
+            "predictorCorrector", ELECTRO_PROPERTIES, ("bidomainSolverCoeffs", "bathPredictorCorrector"),
+            "The bath predictor-corrector, one of ['yes', 'no'] (Allrun -predictorCorrector): bathPredictorCorrector.",
+            kind="enum", words={"yes": True, "no": False},
+        ),
+        key_axis(
+            "outerCorrectors", FV_SOLUTION, ("PIMPLE", "nOuterCorrectors"),
+            "Outer correctors per step (Allrun -outerCorrectors): system/fvSolution's PIMPLE nOuterCorrectors.",
+            kind="integer", exclusive_minimum=0,
+        ),
+        *time_axes(),
+    ),
+    derivations=(time_controls(), verifier_n(_SHELL_VERIFIER), OUTER_GROUND),
+    workflow_steps=(
+        *mesh_steps("bloodPool", "myocardium", "bath"),
+        set_manufactured_fields_step(
+            "0", "0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity",
+        ),
+        solve_step((WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat")),
+    ),
+    workflow_variants=variants("solve"),
     variant_selector="mesh",
     default_variant="hex",
 )

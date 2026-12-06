@@ -8,7 +8,7 @@ What is true now and what is open. Evidence about a solver is in
 | repository | follows | open |
 |---|---|---|
 | omniD (`svcHeidi/omniD`) | `main`, the only long-lived branch | — |
-| cardiacFOAM (`solids4foam/cardiacFoam`) | `main`; all 18 records plan `ok` | v0.1 not tagged |
+| cardiacFOAM (`solids4foam/cardiacFoam`) | `main`; 27 of 32 records plan `ok`, the 5 heart records wait on its generated mesh | v0.1 not tagged |
 | cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main`; 9 utilities, all 3 records plan `ok` | — |
 | openCARP | v18.1 | — |
 | TorchCor | 1.0.6, run through its repository's `scripts/run_case.py` | — |
@@ -17,10 +17,11 @@ What is true now and what is open. Evidence about a solver is in
 ## For the owner to decide
 
 1. **Tag cardiacFOAM v0.1**, so omniD can name a release.
-2. **Which cardiacFOAM tutorials get a record.** 16 of the 31 cases with an
-   `Allrun` have none, and one sweep entry names a record omniD lacks
-   (`niederer2011Bidomain`). The decisions are in
-   `plans/2026-12-02-cardiacfoam-tutorial-alignment.md` §3.
+2. **Native changes some records need.** Five tutorials have no record and
+   eight records cannot run from a clean checkout (the heart mesh is
+   generated, two Purkinje graphs and a field template are written by the
+   `Allrun`): each is a small cardiacFOAM change, listed in
+   `plans/2026-12-02-cardiacfoam-tutorial-alignment.md`.
 3. **Electromechanics** is parked: it needs per-region documents
    (`constant/<region>/`), which validation does not address.
 4. **Units across solvers.** Each axis takes its solver's unit. Open: SI
@@ -73,14 +74,8 @@ What is true now and what is open. Evidence about a solver is in
 - **Native post-processing helpers** (`postprocessing.style`,
   `plotting_common`, `table_writer`) serve only cardiacFOAM's native scripts:
   they belong in its `applications/scripts`.
-- **Output that says one thing twice:** a plan serves `plugin_diagnostics`
-  again inside `run_document.validation.diagnostics`; cardiacFOAM's
-  prePacing `regions.<region_name>.*` and `activeTensionTemplates.*` entries
-  copy the root and `personalizedTemplates.*` entries instead of being derived
-  from them; the ionic catalogue's `states`/`algebraic`/`constants` lists
-  restate the C++ `io*Names()` accessors (drift-gated, not derived).
-- **The native README in `describe --entry`** (`case_documentation`) is served
-  verbatim, up to 12 kB a record; an agent that also opens it reads it twice.
+- **The ionic catalogue's `states`/`algebraic`/`constants` lists** restate
+  the C++ `io*Names()` accessors (drift-gated, not derived).
 
 ## Measured before it is built
 

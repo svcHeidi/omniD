@@ -58,7 +58,7 @@ def _pre_pacing_entries(scope: str) -> tuple[DictEntry, ...]:
                 "false, which leaves the cells (at the root: the whole case) at their initial state."
             ),
             source_refs=(*_PRE_PACING_SOURCE, *prepacing),
-            notes="Absent, it is true at the root and, inside a region block, the root's value.",
+            notes="Absent, it is true.",
             typical_value="true",
         ),
         entry(
@@ -128,6 +128,11 @@ def _pre_pacing_entries(scope: str) -> tuple[DictEntry, ...]:
     )
 
 
+def _as(entry: DictEntry, original: str, qualifier: str = "") -> DictEntry:
+    """``entry`` described by the path it copies, so its prose is stated once."""
+    return replace(entry, description=f"As {original}{qualifier}.", notes="", constraints=())
+
+
 def _pre_pacing_stimulus_entries(scope: str) -> tuple[DictEntry, ...]:
     """The pacing protocol, which ``myocardiumPrePacing`` hands to the same ``stimulusIO::loadStimulusProtocol`` as
     electroProperties' ``singleCellStimulus``: that block's entries, re-rooted under ``scope`` and applying to the solvers
@@ -137,16 +142,24 @@ def _pre_pacing_stimulus_entries(scope: str) -> tuple[DictEntry, ...]:
     prefix = "$ELECTRO_MODEL_COEFFS.singleCellStimulus."
     return tuple(
         replace(
-            entry, driver_path=f"{scope}singleCellStimulus.{entry.driver_path.removeprefix(prefix)}",
-            applicable_when=_PRE_PACING_SOLVERS, allowed_bindings=bindings, typical_value="", constraints=(),
+            _as(entry, entry.driver_path),
+            driver_path=f"{scope}singleCellStimulus.{entry.driver_path.removeprefix(prefix)}",
+            applicable_when=_PRE_PACING_SOLVERS, allowed_bindings=bindings, typical_value="",
             required=False, required_when={presence: True} if entry.required_when else {},
             source_refs=(*_PRE_PACING_SOURCE, *entry.source_refs),
-            notes=(
-                "Set to maxBeats whatever it says, so every beat is paced."
-                if entry.driver_path.endswith(".nstim1") else entry.notes
-            ),
+            notes="Set to maxBeats whatever it says, so every beat is paced." if entry.driver_path.endswith(".nstim1") else "",
         )
         for entry in ELECTRO_PROPERTY_ENTRY_GROUPS["single_cell_stimulus"]
+    )
+
+
+def _pre_pacing_region_entries() -> tuple[DictEntry, ...]:
+    """The root entries again inside one ``regions.<region_name>`` block, which overrides each for one tissue region."""
+    root = (*_pre_pacing_entries(_PRE_PACING_TOKEN), *_pre_pacing_stimulus_entries(_PRE_PACING_TOKEN))
+    region = (*_pre_pacing_entries(_PRE_PACING_REGION), *_pre_pacing_stimulus_entries(_PRE_PACING_REGION))
+    return tuple(
+        _as(entry, original.driver_path, ", for one region; absent, the root's value")
+        for original, entry in zip(root, region, strict=True)
     )
 
 
@@ -157,7 +170,7 @@ def _pre_pacing_stimulus_entries(scope: str) -> tuple[DictEntry, ...]:
 #: singleCellSolver and the eikonal solver do not.
 PRE_PACING_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
     *_pre_pacing_entries(_PRE_PACING_TOKEN), *_pre_pacing_stimulus_entries(_PRE_PACING_TOKEN),
-    *_pre_pacing_entries(_PRE_PACING_REGION), *_pre_pacing_stimulus_entries(_PRE_PACING_REGION),
+    *_pre_pacing_region_entries(),
 )
 
 
@@ -179,14 +192,10 @@ def _active_tension_template_entries() -> tuple[DictEntry, ...]:
     def moved(path: str) -> str:
         return here + path.removeprefix(block)
 
-    def renamed(text: str) -> str:
-        return text.replace("personalizedTemplates", "activeTensionTemplates")
-
     return tuple(
         replace(
-            entry, driver_path=moved(entry.driver_path), allowed_bindings={}, applicable_when=_EM_TEMPLATES,
-            description=renamed(entry.description), notes=renamed(entry.notes),
-            constraints=tuple(renamed(text) for text in entry.constraints),
+            _as(entry, entry.driver_path),
+            driver_path=moved(entry.driver_path), allowed_bindings={}, applicable_when=_EM_TEMPLATES,
             required_when={
                 (_EM_COEFFS + "activeTensionSignal" if key == ecg + "$personalizedTemplates_present" else moved(key)):
                     ("templates" if key == ecg + "$personalizedTemplates_present" else value)

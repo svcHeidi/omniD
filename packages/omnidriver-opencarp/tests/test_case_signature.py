@@ -100,4 +100,4 @@ def test_a_plan_stages_the_case_it_found_and_names_the_move(tmp_path):
     assert report.resolved_entry["entry_path"] == "tissue/resolution/nversion"
     assert report.resolved_entry["case_resolution"]["by"] == "signature"
     assert (Path(report.launch["case_root"]) / "nversion.par").is_file()
-    assert "record_case_found_by_signature" in {d["code"] for d in report.run_document.validation["diagnostics"]}
+    assert "record_case_found_by_signature" in {d["code"] for d in report.to_json()["workflow_diagnostics"]}

@@ -116,7 +116,8 @@ def allrun_time_step(n: int, end_time: float, step_at_ten: float) -> float:
     return end_time / steps
 
 
-def _case_value(staged_case_root: Path, document: str, key: str) -> Any:
+def case_value(staged_case_root: Path, document: str, key: str | tuple[str, ...]) -> Any:
+    """``key``, a name or a key path from the document's root, as the staged case holds it; ``None`` when it holds none."""
     from foamlib import FoamFile
 
     try:
@@ -147,9 +148,9 @@ def allrun_time_controls(step_at_ten: float, *, mesh_document: str = "system/blo
         if n is None and end_time is None:
             return ()
         if n is None:
-            n = _case_value(staged_case_root, mesh_document, "N")
+            n = case_value(staged_case_root, mesh_document, "N")
         if end_time is None:
-            end_time = _case_value(staged_case_root, CONTROL_DICT_DOCUMENT, "endTime")
+            end_time = case_value(staged_case_root, CONTROL_DICT_DOCUMENT, "endTime")
         for name, value in (("N", n), ("endTime", end_time)):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
                 raise TutorialRecordError(f"no positive {name} to derive the Allrun's deltaT from (found {value!r})")
@@ -173,6 +174,19 @@ def allrun_time_controls(step_at_ten: float, *, mesh_document: str = "system/blo
             "writeInterval replaces the derived value."
         ),
     )
+
+
+def control_dict_axis(name: str, keys: tuple[str, ...], description: str) -> AxisContract:
+    """A named positive-time axis (the native ``Allrun -dt`` or ``-endTime``): its value is written to each of
+    ``keys`` of ``system/controlDict``."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        return AxisResult(patches=tuple(
+            AxisPatch(document=CONTROL_DICT_DOCUMENT, key_path=(key,), value=value, value_kind="scalar") for key in keys
+        ))
+
+    return AxisContract(name=name, value_kind="scalar", unit="s", exclusive_minimum=0, resolve=resolve, description=description)
 
 
 def number_cells_axis(name: str, *, documents: tuple[str, ...] = BLOCK_MESH_DICT_DOCUMENTS) -> AxisContract:

@@ -185,7 +185,7 @@ def record_surface(
     for rule in stack.call("get_profile").case_files:
         path = Path(native_case_root) / rule.path
         if rule.role == DOCUMENTATION_ROLE and path.is_file():
-            documentation.append({"path": rule.path, "text": path.read_text(errors="replace")})
+            documentation.append(str(path))
     supplied = supplied or {}
     inputs = [
         {

@@ -1078,10 +1078,89 @@ and monodomain1D3D at N = 10. They differ here:
 - the four pseudo-ECG studies restate the conductivity, the verifier and
   `anisotropic` as keys where the `field` axis says it in one word; moving
   them to the axis is a native edit;
-- the `sphericalShell` cases, the electromechanical cases
-  (`monodomainTotalLagrangianEM`, `springSupportedSlab`) and the idealized
-  heart have no record. EM needs per-region documents: `solve_step` reads
-  `constant/electroProperties`.
+- `niederer2011Eikonal` cannot write the tissue tensor's template: the
+  `Allrun` writes `0/Conductivity` (zero-gradient walls) before
+  `setExprFields` fills it, and no record step writes a file. Run on cardiacFOAM
+  main it stops at `setConductivity` with "Field 'Conductivity' seems to be
+  missing. Use 'create'" (`create` would give `calculated` walls, not the
+  template's). `omnidriver check` on main: C6, C7, C8 and C11 fail; on a copy
+  with the template added and the step also consuming it, 12 pass and C13 and
+  C14 are `not_applicable`. The step produces the file, so staging drops a
+  template the case commits; once cardiacFOAM commits it, `setConductivity`
+  must consume it as well;
+- the electromechanical cases
+  (`monodomainTotalLagrangianEM`, `springSupportedSlab`, `electroMechHeart`),
+  `idealizedHeart/pathos/conductionBlock` and `idealizedTorso bath` have no
+  record. EM needs per-region documents: `solve_step` reads
+  `constant/electroProperties`;
+- the four `sphericalShell` records (`manufacturedBidomainShell`, `manufacturedMonodomainShell`,
+  `manufacturedBathBidomainShell`, `manufacturedEikonalShell`) name the `Allrun`'s options as axes, the one-key
+  options too (`dt`, `endTime`, `phiTolerance`, `interface`, ...). Measured byte-identical to the `Allrun`
+  (summary file and every field of the final time, serial): each case on hex at N = 8 and on tet at N = 6; the
+  bidomain with `-wallGradient stock -endTime 0.1 -phiTolerance 1e-6` and with `-dt`; the monodomain with `-ecg`;
+  the bath with `-outer grounded -parameterSet alternate -trace global -predictorCorrector no -outerCorrectors 2`;
+  the eikonal with `-iterations -exactStart -c0 -relaxation -pinnedRadius`, `-eigenvalues -fibreAngles` and `-ecg`
+  with either template. A parallel run differs from the
+  `Allrun`'s by at most 7e-14 relative, as the bidomain `Allrun` differs from its own rerun by 9e-15. The eikonal
+  with `-formulation explicit -relaxation none -c0 2 -wallGradient stock -exactStart` stops in a floating-point trap
+  in the `Allrun` and in the record alike. `-electrodes file` is no axis: it only adds ECG output sites, and a study
+  names each extra electrode as a key `ecgDomains.ECG.electrodePositions.<name>`. They differ here:
+  - the `Allrun` writes `-N` twice, to `local/mesh` and to `local/verification`, whose `N` the verifier names
+    `postProcessing/3D_<hex|tet>_<N>_cells.dat` after. The records derive the verifier's `N` from the one `N` a
+    study states, so a tet study that names `numberCells` is not refused: gmsh meshes at the default `N = 12`, while
+    the verifier's `N` and the time step follow `numberCells`;
+  - `monodomain/sphericalShell/system/controlDict` holds `deltaT 0.00620079`, not the `0.2/33` the `Allrun` writes
+    to `local/time` for its default `N = 12`: its 32 steps end at 0.198425, not at `endTime`. A monodomain shell
+    study that names neither N nor endTime takes the case's own step; naming `numberCells 12` gives the `Allrun`'s;
+  - `-ecg` makes the case variable `_ecgDomains` the block `ecgDomains` through `local/ecg`. The key validator has
+    no entry for that block, so the `ecg` axis writes each entry of the variable as a key under `ecgDomains`;
+  - a boolean a record writes is `yes` or `no`, where the `Allrun` writes `true` or `false`: the eikonal summary
+    header echoes `eikonalAdvectionDiffusionApproach` as written, and under
+    `-formulation explicit -wallGradient stock` that line is the only difference between the two runs;
+  - `-outer grounded` writes the parameter set's `c0` (0.1 or -0.05) as the ground value, which the verifier does not
+    check and the record restates from the `Allrun`;
+  - the `Allrun` stops when `log.gmsh` holds `Error` or `log.checkMesh` holds `Failed n mesh checks`; the steps stop
+    only on a non-zero exit.
+- `monodomain/coupled1D3DShell` and `eikonal/coupled1D3DSphere` write
+  `constant/purkinjeGraph` with an `awk` or a heredoc in the `Allrun`, from
+  `-N`, `-graphY` and `-graphY2` (the shell) and from `-PeL` (the sphere's one
+  edge, `Tk` times 3.33). No record step or patch can create it: `awk` is no
+  authorised command, and a patch edits a document the case holds. The records
+  have no `graphY` or `graphY2` axis, and a run reads the graph the case folder
+  holds, so a clean tree stops in `cardiacFoam`; a sphere study with
+  `seedProfile exact`, or `axes` other than 1 1 1, needs no graph. A study
+  that sets `numberCells` or `PeL` does not move the graph's edge length.
+- the sphere's `-relaxation` has no axis: `relaxationFactors` is a block the
+  `Allrun` adds to `system/fvSolution`, which the OpenFOAM layer does not
+  catalogue, and the case writer only sets keys a document holds. A sphere run
+  has no equation relaxation, where the `Allrun` runs 0.7.
+- both dictionaries lack what their `Allrun` writes into `local/` whatever its
+  options: the shell's `reference continuum` (its verifier refuses the default
+  on a shell field), the sphere's whole verifier problem and the junction of
+  its default `seedProfile front`. The records derive them, so `describe`
+  proposes changes to the untouched case (check C2 reports it); the sphere's
+  defaults are the `Allrun`'s (`PeL` 46, `ballRatio` 0.25, `front`), where the
+  shell's other values stay the case's own: `numberCells` 12 (`Allrun`: 10),
+  `endTime` 0.2 (0.1), `coupling` unidirectional (bidirectional).
+- neither record restates the `Allrun`'s refusal of a failed `checkMesh` (nor,
+  for the shell, of a gmsh error): the steps run, and a failure is theirs;
+- the idealized-heart records (`electroHeart{Monodomain,Eikonal,Hybrid}`,
+  `ionicPathology{Ischemia,Brugada}`) never run `prepareHeartMesh`: the
+  `heartMesh` input takes the mesh and fields it wrote under
+  `idealizedHeart/mesh`, so a clean checkout is refused by name until a native
+  `prepareHeartMesh` (or any heart `Allrun`) has run, or `--input
+  heartMesh=<dir>` supplies them. Nothing checks that the prepared mesh is
+  current with `heartTorso` (the script's `.heartMesh.stamp`);
+- `purkinjeTree pig` stages both graphs under their own names and sets
+  `graphFile purkinjeGraphPig`, where the `Allrun` copies the pig graph onto
+  `constant/purkinjeGraph`; the graph read is the same;
+- `idealizedTorso` writes `gradSchemes` and `laplacianSchemes` of
+  `system/fvSchemes` whole (the case's entries and the option's) where the
+  `Allrun` fills them through `#include "<case>/local/..."`; the comments in
+  those two blocks go. Its `postProcess` leaves
+  `postProcessing/myocardiumVmMin/<time>/volFieldValue.dat` where the
+  `Allrun` moves it to `postProcessing/myocardiumVmMin.dat`, the path the
+  regression reference reads.
 
 ## AG. Native run mechanics an omniD plan cannot see
 

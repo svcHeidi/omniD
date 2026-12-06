@@ -47,7 +47,7 @@ def test_options_after_a_bare_double_dash_are_the_run_steps_arguments_in_the_run
     assert code == 0, payload
     (step,) = payload["run_document"]["workflowDag"]["steps"]
     assert (step["command"], step["args"]) == ("run-test-case", ["-N", "10", "parallel"])
-    notes = [d for d in payload["run_document"]["validation"]["diagnostics"] if d["code"] == "entrypoint_options_unplanned"]
+    notes = [d for d in payload["workflow_diagnostics"] if d["code"] == "entrypoint_options_unplanned"]
     assert [note["detail"] for note in notes] == [{"options": ["-N", "10", "parallel"]}]
 
 
@@ -57,7 +57,7 @@ def test_a_plan_without_options_runs_the_entrypoint_bare_and_notes_nothing(tmp_p
     assert code == 0, payload
     (step,) = payload["run_document"]["workflowDag"]["steps"]
     assert step["args"] == []
-    assert not [d for d in payload["run_document"]["validation"]["diagnostics"] if d["code"] == "entrypoint_options_unplanned"]
+    assert not [d for d in payload["workflow_diagnostics"] if d["code"] == "entrypoint_options_unplanned"]
 
 
 def test_run_passes_the_options_to_the_entrypoint(tmp_path, capsys, monkeypatch):

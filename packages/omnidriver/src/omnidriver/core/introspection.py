@@ -125,7 +125,7 @@ def describe_entry(
     active keys in light form with the case's ``value``; ``reachable``, one
     line per group a study could switch on, with the ``catalog`` call that
     lists it; ``ruled_out``, a count and why), the stack's agent guidance, and
-    the case's own ``case.documentation`` files. ``record_preview`` is each
+    the paths of the case's own ``case.documentation`` files. ``record_preview`` is each
     patch's document, key, value, status and validated flag, plus the command
     arguments per workflow step.
     The stack-level content (records, scripts, catalogs, capability manifest)
