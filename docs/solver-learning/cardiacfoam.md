@@ -1078,6 +1078,16 @@ and monodomain1D3D at N = 10. They differ here:
 - the four pseudo-ECG studies restate the conductivity, the verifier and
   `anisotropic` as keys where the `field` axis says it in one word; moving
   them to the axis is a native edit;
+- `niederer2011Eikonal` cannot write the tissue tensor's template: the
+  `Allrun` writes `0/Conductivity` (zero-gradient walls) before
+  `setExprFields` fills it, and no record step writes a file. Run on cardiacFOAM
+  main it stops at `setConductivity` with "Field 'Conductivity' seems to be
+  missing. Use 'create'" (`create` would give `calculated` walls, not the
+  template's). `omnidriver check` on main: C6, C7, C8 and C11 fail; on a copy
+  with the template added and the step also consuming it, 12 pass and C13 and
+  C14 are `not_applicable`. The step produces the file, so staging drops a
+  template the case commits; once cardiacFOAM commits it, `setConductivity`
+  must consume it as well;
 - the `sphericalShell` cases, the electromechanical cases
   (`monodomainTotalLagrangianEM`, `springSupportedSlab`) and the idealized
   heart have no record. EM needs per-region documents: `solve_step` reads

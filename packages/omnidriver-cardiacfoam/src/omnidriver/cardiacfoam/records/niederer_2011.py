@@ -1,5 +1,6 @@
 """The Niederer et al. (2011) N-version slab benchmark: ``niederer2011`` runs it with ``monodomainSolver`` on a hex
-(blockMesh) and a tet (gmsh) route, ``niederer2011Bidomain`` with ``bidomainSolver`` on the hex route."""
+(blockMesh) and a tet (gmsh) route, ``niederer2011Bidomain`` with ``bidomainSolver`` and ``niederer2011Eikonal`` with
+``eikonalSolver``, both on the hex route."""
 
 from __future__ import annotations
 
@@ -7,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, CaseSignature, ProducedPath, TutorialRecord, TutorialRecordError,
-    WorkflowStep,
+    ABSENT, AxisContract, AxisPatch, AxisResult, CaseSignature, DefaultArgument, ProducedPath, TutorialRecord,
+    TutorialRecordError, WorkflowStep,
 )
 from omnidriver.openfoam.axes import block_mesh_resolution_axis
 from omnidriver.openfoam.case_planning import cell_counts_from_dx, read_hex_block_extent_m
@@ -98,7 +99,8 @@ SIGNATURE = CaseSignature(
     regression=True,
 )
 
-_SOLVE = solve_step((WITH_DEFAULT_VALUES,), consumes=("system/Niedererpoints", "system/Niedererlines"))
+_PROBE_DICTIONARIES = ("system/Niedererpoints", "system/Niedererlines")
+_SOLVE = solve_step((WITH_DEFAULT_VALUES,), consumes=_PROBE_DICTIONARIES)
 _SAMPLE_POINTS = WorkflowStep(
     step_id="samplePoints",
     command=("postProcess", "-func", _POINTS_FUNCTION, "-latestTime"),
@@ -146,7 +148,7 @@ _CONDUCTIVITY_DIMENSIONS = [-1, -3, 3, 0, 0, 2, 0]
 _CONDUCTIVITY_SETS = ("equal", "published")
 
 
-def _bidomain_dx_axis(name: str) -> AxisContract:
+def _case_variable_dx_axis(name: str) -> AxisContract:
     """``Allrun -dx``: the case variables ``_nx _ny _nz`` the blockMeshDict's one block counts its cells by."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
@@ -212,7 +214,7 @@ BIDOMAIN_RECORD = TutorialRecord(
     native_case_relpath="benchmarks/NiedererEtAl2011verification/bidomain",
     signature=BIDOMAIN_SIGNATURE,
     axes=(
-        _bidomain_dx_axis(DX_AXIS_NAME),
+        _case_variable_dx_axis(DX_AXIS_NAME),
         control_dict_axis("dt", ("deltaT",), "Time step (Allrun -dt): system/controlDict's deltaT."),
         control_dict_axis(
             "endTime", ("endTime", "writeInterval"),
@@ -224,6 +226,164 @@ BIDOMAIN_RECORD = TutorialRecord(
         block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT,)),
         _SOLVE,
         redistribute_restart_state_step(),
+        _SAMPLE_POINTS,
+        _SAMPLE_LINES,
+    ),
+)
+
+
+_EIKONAL = "eikonalSolverCoeffs"
+_FV_SCHEMES_DOCUMENT = "system/fvSchemes"
+_FV_SOLUTION_DOCUMENT = "system/fvSolution"
+#: ``Allrun -fibres`` fills the case's tissue tensor field with ``setExprFields -dict system/setExprFieldsDict.<fibres>``.
+_TISSUE_TENSOR_DICT = "system/setExprFieldsDict"
+_TISSUE_TENSOR_FIELD = "0/Conductivity"
+_TISSUE_TENSOR_STEP = "setConductivity"
+_FIBRES = ("aligned", "rotated")
+#: ``Allrun -wall``. sealedWall, the case's own, keeps the sealed wall flux and ``sealedWallLeastSquares``.
+_WALLS = ("default", "sealedFlux", "sealedWall")
+_ACTIVATION_TIME_GRADIENTS = ("grad(activationTime)", "grad(activationTime.component(0))")
+
+
+def _fibres_axis(name: str) -> AxisContract:
+    """``Allrun -fibres``: the dictionary ``setExprFields`` fills the tissue tensor from."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        if value not in _FIBRES:
+            raise TutorialRecordError(f"fibres axis {name!r}: {value!r} is not one of {list(_FIBRES)}", code="axis_rule")
+        return AxisResult(command_arguments={_TISSUE_TENSOR_STEP: ("-dict", f"{_TISSUE_TENSOR_DICT}.{value}")})
+
+    return AxisContract(
+        name=name, value_kind="enum", unit=None, resolve=resolve,
+        description=(
+            f"The fibre field of the tissue tensor, one of {list(_FIBRES)} (Allrun -fibres): the {_TISSUE_TENSOR_STEP} "
+            f"step runs setExprFields -dict {_TISSUE_TENSOR_DICT}.<fibres>. aligned, the case's own: fibres along x, "
+            "the monodomain tutorial's tensor. rotated: fibres in the x-z plane turning from -60 to +60 degrees "
+            "across the slab's y extent."
+        ),
+    )
+
+
+def _wall_axis(name: str) -> AxisContract:
+    """``Allrun -wall``: the wall flux of the activation time, and the gradient scheme that reads it."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        if value not in _WALLS:
+            raise TutorialRecordError(f"wall axis {name!r}: {value!r} is not one of {list(_WALLS)}", code="axis_rule")
+        patches: tuple[AxisPatch, ...] = ()
+        if value == "default":
+            patches += (AxisPatch(
+                document=ELECTRO_PROPERTIES, key_path=(_EIKONAL, "sealedHeartBoundary"), value=False, value_kind="boolean",
+            ),)
+        if value != "sealedWall":
+            patches += tuple(
+                AxisPatch(
+                    document=_FV_SCHEMES_DOCUMENT, key_path=("gradSchemes", term), value="leastSquares", value_kind="string",
+                )
+                for term in _ACTIVATION_TIME_GRADIENTS
+            )
+        return AxisResult(patches=patches)
+
+    return AxisContract(
+        name=name, value_kind="enum", unit=None, resolve=resolve,
+        description=(
+            f"The wall treatment, one of {list(_WALLS)} (Allrun -wall). sealedWall, the case's own: sealed wall flux "
+            "(sealedHeartBoundary true) and the sealedWallLeastSquares gradient of activationTime. sealedFlux: the "
+            "sealed wall flux with the stock leastSquares gradient. default: the stock wall flux "
+            "(sealedHeartBoundary false) and gradient."
+        ),
+    )
+
+
+def _c0_axis(name: str) -> AxisContract:
+    """``Allrun -c0``: the speed coefficient, in the dimensions the case writes it in."""
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        from foamlib import FoamFile
+
+        key_path = (_EIKONAL, "c0")
+        try:
+            current = FoamFile(Path(staged_case_root) / ELECTRO_PROPERTIES).get(key_path)
+        except (OSError, ValueError):
+            current = None
+        if not hasattr(current, "dimensions"):
+            raise TutorialRecordError(
+                f"c0 axis {name!r}: {ELECTRO_PROPERTIES} holds no dimensioned {'.'.join(key_path)} to take the dimensions from",
+                code="axis_rule",
+            )
+        return AxisResult(patches=(AxisPatch(
+            document=ELECTRO_PROPERTIES, key_path=key_path,
+            value={"value": value, "dimensions": list(current.dimensions)}, value_kind="dimensioned_scalar",
+        ),))
+
+    return AxisContract(
+        name=name, value_kind="scalar", unit="s^(-1/2)", exclusive_minimum=0, resolve=resolve,
+        description=f"The speed coefficient (Allrun -c0): constant/electroProperties' {_EIKONAL}.c0, in the dimensions it is written in.",
+    )
+
+
+def _fv_solution_axis(
+    name: str, key_path: tuple[str, ...], *, value_kind: str, description: str,
+) -> AxisContract:
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        return AxisResult(patches=(AxisPatch(
+            document=_FV_SOLUTION_DOCUMENT, key_path=key_path, value=value, value_kind=value_kind,
+        ),))
+
+    return AxisContract(
+        name=name, value_kind=value_kind, unit=None, exclusive_minimum=0, resolve=resolve, description=description,
+    )
+
+
+EIKONAL_SIGNATURE = CaseSignature(
+    selections={
+        electro_slot("myocardiumSolver"): "eikonalSolver",
+        electro_slot(f"{_EIKONAL}.conductivitySource"): "field",
+        electro_slot(f"{_EIKONAL}.eikonalAdvectionDiffusionApproach"): True,
+        electro_slot(f"{_EIKONAL}.verificationModel.type"): (ABSENT, "none"),
+    },
+    regression=True,
+)
+
+#: setExprFields fills a field that exists. The Allrun writes that template, `0/Conductivity` with zeroGradient
+#: walls, before this step; no record step writes a file, so a case without it stops here.
+_SET_CONDUCTIVITY = WorkflowStep(
+    step_id=_TISSUE_TENSOR_STEP, command=("setExprFields",),
+    default_arguments=(DefaultArgument(key=("-dict",), values=(f"{_TISSUE_TENSOR_DICT}.{_FIBRES[0]}",)),),
+    consumes=tuple(f"{_TISSUE_TENSOR_DICT}.{fibres}" for fibres in _FIBRES), produces=(_TISSUE_TENSOR_FIELD,),
+)
+
+EIKONAL_RECORD = TutorialRecord(
+    name="niederer2011Eikonal",
+    native_case_relpath="benchmarks/NiedererEtAl2011verification/eikonal",
+    signature=EIKONAL_SIGNATURE,
+    axes=(
+        _case_variable_dx_axis(DX_AXIS_NAME),
+        _fibres_axis("fibres"),
+        _wall_axis("wall"),
+        _c0_axis("c0"),
+        _fv_solution_axis(
+            "tolerance", ("PIMPLE", "residualControl", "activationTime", "tolerance"), value_kind="scalar",
+            description="Outer fixed-point residual tolerance of activationTime (Allrun -tolerance): system/fvSolution's PIMPLE residualControl.",
+        ),
+        _fv_solution_axis(
+            "relaxation", ("relaxationFactors", "equations", '"activationTime.*"'), value_kind="scalar",
+            description="Equation relaxation of activationTime (Allrun -relaxation): system/fvSolution's relaxationFactors.",
+        ),
+        _fv_solution_axis(
+            "iterations", ("PIMPLE", "nOuterCorrectors"), value_kind="integer",
+            description="Outer iteration cap (Allrun -iterations): system/fvSolution's PIMPLE nOuterCorrectors.",
+        ),
+    ),
+    workflow_steps=(
+        block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT,)),
+        _SET_CONDUCTIVITY,
+        solve_step(
+            (WITH_DEFAULT_VALUES,), consumes=(*_PROBE_DICTIONARIES, "0/activationTime", _TISSUE_TENSOR_FIELD),
+        ),
         _SAMPLE_POINTS,
         _SAMPLE_LINES,
     ),
