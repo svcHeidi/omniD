@@ -207,6 +207,17 @@ STUDIES: dict[str, ConformanceStudy] = {
         sweep_values=("purkinjeGraph.nodes011", "purkinjeGraph.nodes021"),
         unknown_name="constant/electroProperties:monodomainSolverCoeffs.domainCouplings.couplingA.rPv",
     ),
+    "manufacturedMonodomain1D3DShell": ConformanceStudy(
+        # The regression's mesh (numberCells 10) for three steps.
+        requires=("gmsh", "gmshToFoam", "checkMesh", "setManufacturedFields", "cardiacFoam"),
+        base_study={"numberCells": 10, "endTime": 0.02},
+        # A catalogued scalar the coupling reads (native 1.0).
+        patch=("constant/electroProperties:monodomainSolverCoeffs.domainCouplings.couplingA.rPvj", 2.0),
+        untouched=("constant/electroProperties", ("monodomainSolverCoeffs", "ionicModel")),
+        sweep_name="numberCells",
+        sweep_values=(10, 12),
+        unknown_name="constant/electroProperties:monodomainSolverCoeffs.domainCouplings.couplingA.rPv",
+    ),
     "cable1DEikonalCV": ConformanceStudy(
         # A quarter of the native 400 cells; the whole run takes a few seconds.
         requires=_COMMANDS,
