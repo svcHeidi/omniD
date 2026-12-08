@@ -530,15 +530,15 @@ class OrderedSolverLogsPlugin(SolverLogExplainingPlugin):
         return (diagnostic("error", "read_logs", " ".join(log_text.split())),)
 
 
-def _catalogue_matches(env):
+def _catalogue_matches(env, native_case, work):
     return True, "3 models match"
 
 
-def _catalogue_drifted(env):
+def _catalogue_drifted(env, native_case, work):
     return False, "model A has a constant the solver lacks"
 
 
-def _catalogue_unreadable(env):
+def _catalogue_unreadable(env, native_case, work):
     raise OSError("the utility is not built")
 
 

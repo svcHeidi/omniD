@@ -21,6 +21,9 @@ from omnidriver.cardiacfoam.ionic_catalog_verification import (
 )
 from omnidriver.cardiacfoam.ionic_model_catalog import IonicModelEntry
 
+#: The native case the probe stages, verbatim.
+_SINGLE_CELL = Path(__file__).parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "singleCell"
+
 
 def _entry(*, states=(), algebraic=(), constants=()) -> IonicModelEntry:
     """Synthetic entry, independent of the drift-prone IONIC_MODEL_CATALOG."""
@@ -167,12 +170,12 @@ def test_find_binary_returns_none_or_a_path():
     assert result is None or isinstance(result, Path)
 
 
-def test_verify_ionic_catalog_reports_skipped_not_verified_when_utility_absent(monkeypatch):
+def test_verify_ionic_catalog_reports_skipped_not_verified_when_utility_absent(monkeypatch, tmp_path):
     import omnidriver.cardiacfoam.ionic_catalog_verification as mod
 
     monkeypatch.setattr(mod, "find_listCellModelsVariables_binary", lambda *a, **k: None)
 
-    result = verify_ionic_catalog("TNNP")
+    result = verify_ionic_catalog(_SINGLE_CELL, tmp_path, "TNNP")
 
     assert isinstance(result, VerificationResult)
     assert result.utility_available is False
@@ -180,13 +183,13 @@ def test_verify_ionic_catalog_reports_skipped_not_verified_when_utility_absent(m
     assert result.all_match is False
 
 
-def test_verify_ionic_catalog_all_models_skipped_when_utility_absent(monkeypatch):
+def test_verify_ionic_catalog_all_models_skipped_when_utility_absent(monkeypatch, tmp_path):
     import omnidriver.cardiacfoam.ionic_catalog_verification as mod
     from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
 
     monkeypatch.setattr(mod, "find_listCellModelsVariables_binary", lambda *a, **k: None)
 
-    result = verify_ionic_catalog()
+    result = verify_ionic_catalog(_SINGLE_CELL, tmp_path)
 
     assert set(result.results) == set(IONIC_MODEL_CATALOG)
     assert all(r.status == "skipped" for r in result.results.values())
@@ -203,32 +206,32 @@ def test_the_utility_is_looked_up_and_run_in_the_environment_it_is_given(tmp_pat
     assert find_listCellModelsVariables_binary({"PATH": str(tmp_path)}) is None
 
 
-def test_the_probe_fails_naming_the_shell_when_the_utility_is_absent_and_names_the_drift_otherwise(monkeypatch):
+def test_the_probe_fails_naming_the_shell_when_the_utility_is_absent_and_names_the_drift_otherwise(monkeypatch, tmp_path):
     import omnidriver.cardiacfoam.ionic_catalog_verification as mod
 
     monkeypatch.setattr(mod, "find_listCellModelsVariables_binary", lambda *a, **k: None)
-    passed, detail = catalogue_probe({})
+    passed, detail = catalogue_probe({}, _SINGLE_CELL, tmp_path)
     assert not passed and "solver's shell" in detail
 
-    def drifted(model=None, **_):
+    def drifted(*_, **__):
         return VerificationResult(utility_available=True, results={
             "TNNP": ModelVerificationResult(model="TNNP", status="match"),
             "TWorld": ModelVerificationResult(model="TWorld", status="mismatch", reason="a constant is missing"),
         })
 
     monkeypatch.setattr(mod, "verify_ionic_catalog", drifted)
-    assert catalogue_probe({}) == (
+    assert catalogue_probe({}, _SINGLE_CELL, tmp_path) == (
         False, "the catalogue disagrees with the built solver for 1 of 2 models; TWorld: a constant is missing",
     )
-    monkeypatch.setattr(mod, "verify_ionic_catalog", lambda **_: VerificationResult(
+    monkeypatch.setattr(mod, "verify_ionic_catalog", lambda *_, **__: VerificationResult(
         utility_available=True, results={"TNNP": ModelVerificationResult(model="TNNP", status="match")},
     ))
-    assert catalogue_probe({}) == (True, "1 ionic models match the built solver")
+    assert catalogue_probe({}, _SINGLE_CELL, tmp_path) == (True, "1 ionic models match the built solver")
 
 
-def test_verify_ionic_catalog_rejects_unknown_model():
+def test_verify_ionic_catalog_rejects_unknown_model(tmp_path):
     with pytest.raises(KeyError):
-        verify_ionic_catalog("NotARealIonicModel")
+        verify_ionic_catalog(_SINGLE_CELL, tmp_path, "NotARealIonicModel")
 
 
 # ---------------------------------------------------------------------------
@@ -236,43 +239,31 @@ def test_verify_ionic_catalog_rejects_unknown_model():
 # ---------------------------------------------------------------------------
 
 
-def test_case_synthesis_works_without_the_solver(tmp_path):
-    """Exercises the driver-API calls of the live check's OpenFOAM-free half."""
-    from omnidriver.cardiacfoam.ionic_catalog_verification import (
-        _synthesize_case,
-    )
-    from omnidriver.cardiacfoam.ionic_model_catalog import (
-        IONIC_MODEL_CATALOG,
-    )
+def test_the_native_case_is_staged_with_the_model_and_without_what_is_not_compared(tmp_path):
+    """Exercises the live check's OpenFOAM-free half on the native single-cell case."""
+    from foamlib import FoamFile
 
-    entry = IONIC_MODEL_CATALOG["TNNP"]
+    from omnidriver.cardiacfoam.ionic_catalog_verification import _stage_case
+    from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
+
     case = tmp_path / "case"
-    _synthesize_case(case, "TNNP", entry)
+    _stage_case(_SINGLE_CELL, case, "TNNP", IONIC_MODEL_CATALOG["TNNP"])
 
-    assert (case / "constant" / "electroProperties").is_file()
-    assert (case / "constant" / "physicsProperties").is_file()
-    # Running blockMesh on this one-cell dict is _verify_one's job, not this half's.
-    block_mesh_dict = case / "system" / "blockMeshDict"
-    assert block_mesh_dict.is_file()
-    assert "hex (0 1 2 3 4 5 6 7) (1 1 1)" in block_mesh_dict.read_text()
-
-    electro = (case / "constant" / "electroProperties").read_text()
-    assert "TNNP" in electro
-    assert "singleCellSolver" in electro
+    coefficients = FoamFile(case / "constant" / "electroProperties")["singleCellSolverCoeffs"]
+    assert coefficients["ionicModel"] == "TNNP"
+    assert "activeTensionModel" not in coefficients and "outputVariables" not in coefficients
+    assert (case / "system" / "blockMeshDict").is_file()
+    assert FoamFile(_SINGLE_CELL / "constant" / "electroProperties")["singleCellSolverCoeffs"]["ionicModel"] == "TWorld"
 
 
-def test_synthesis_is_attempted_for_every_catalogued_model(tmp_path):
-    from omnidriver.cardiacfoam.ionic_catalog_verification import (
-        _synthesize_case,
-    )
-    from omnidriver.cardiacfoam.ionic_model_catalog import (
-        IONIC_MODEL_CATALOG,
-    )
+def test_staging_succeeds_for_every_catalogued_model(tmp_path):
+    from omnidriver.cardiacfoam.ionic_catalog_verification import _stage_case
+    from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
 
     failures = {}
     for name, entry in IONIC_MODEL_CATALOG.items():
         try:
-            _synthesize_case(tmp_path / name, name, entry)
+            _stage_case(_SINGLE_CELL, tmp_path / name, name, entry)
         except Exception as exc:  # noqa: BLE001 - collected, not swallowed
             failures[name] = str(exc)
-    assert failures == {}, f"models the driver cannot configure: {failures}"
+    assert failures == {}, f"models the native case cannot be staged with: {failures}"

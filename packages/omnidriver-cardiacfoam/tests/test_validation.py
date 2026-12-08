@@ -1024,14 +1024,41 @@ def _pvj_diagnostics(case_root):
     return tuple(d for d in case_diagnostics(case_root) if d.code == "missing_rpvj")
 
 
+#: Native cases the PVJ cases start from: every key a solver requires is the tutorial's own.
+_FIXTURES = Path(__file__).parent / "fixtures"
+_PVJ_BASE = {
+    "monodomainSolver": _FIXTURES / "tutorials/electrophysiologyProtocols/purkinjeRestitution2D/constant/electroProperties.monodomain",
+    "eikonalSolver": _FIXTURES / "tutorials/benchmarks/NiedererEtAl2011verification/eikonal/constant/electroProperties",
+}
+
+
+def _electro_properties_text(selectors, overrides):
+    """A native case's electroProperties with the selectors and the overrides set under ``<solver>Coeffs``."""
+    from foamlib import FoamFile
+
+    solver = selectors["myocardiumSolver"]
+    document = FoamFile(_PVJ_BASE[solver]).as_dict()
+    coefficients = document[f"{solver}Coeffs"]
+    # The case's own junction and pacing are replaced by the ones each test states.
+    coefficients.pop("domainCouplings", None)
+    coefficients.get("conductionNetworkDomains", {}).get("purkinjeNetwork", {}).get("purkinjeGraphModelCoeffs", {}).pop("rootStimulus", None)
+    values = {key: value for key, value in selectors.items() if key != "myocardiumSolver"}
+    values.update({path.removeprefix("$ELECTRO_MODEL_COEFFS."): value for path, value in overrides.items()})
+    for path, value in values.items():
+        node = coefficients
+        *parents, leaf = path.split(".")
+        for name in parents:
+            node = node.setdefault(name, {})
+        node[leaf] = FoamFile.loads(f"v {value};")["v"]
+    return FoamFile.dumps(document).decode()
+
+
 def _build_pvj_case(tmp_path, *, coupler="reactionDiffusionPvjCoupler",
                      myocardium_solver="monodomainSolver",
                      conduction_solver="monodomain1DSolver",
                      set_rpvj=False, graph_present=None, graph_has_resistances=False,
                      graph_file_key=True, scheme=None, root_node="0", rpvj="150.0", pvj_radius=None,
                     mode="unidirectional"):
-    from omnidriver.cardiacfoam.case_builder import build_electro_properties
-
     prefix = (
         "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.purkinjeNetwork"
         ".purkinjeGraphModelCoeffs"
@@ -1050,6 +1077,8 @@ def _build_pvj_case(tmp_path, *, coupler="reactionDiffusionPvjCoupler",
         "$ELECTRO_MODEL_COEFFS.domainCouplings.pvj.conductionNetworkDomain": "purkinjeNetwork",
         "$ELECTRO_MODEL_COEFFS.domainCouplings.pvj.couplingMode": mode,
         "$ELECTRO_MODEL_COEFFS.domainCouplings.pvj.electroDomainCoupler": coupler,
+        # The kernel the stability measurements ran with.
+        "$ELECTRO_MODEL_COEFFS.domainCouplings.pvj.pvjKernel": "uniform",
     }
     if mode == "bidirectional" and conduction_solver == "monodomain1DSolver":
         overrides[f"{prefix}.purkinjeFibreRadius"] = "1.7e-05"
@@ -1074,7 +1103,7 @@ def _build_pvj_case(tmp_path, *, coupler="reactionDiffusionPvjCoupler",
     if myocardium_solver != "eikonalSolver":
         selectors["ionicModel"] = "BuenoOrovio"
         selectors["tissue"] = "epicardialCells"
-    text = build_electro_properties(selectors, overrides=overrides)
+    text = _electro_properties_text(selectors, overrides)
     (tmp_path / "constant").mkdir()
     electro_path = tmp_path / "constant" / "electroProperties"
     electro_path.write_text(text)

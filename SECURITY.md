@@ -83,11 +83,3 @@ results directory — it is not forced under `caseRoot`.
   invokes it directly with an unvalidated `case_root` / `log_dir` / `state_path`
   / command bypasses path and command validation. Untrusted document content
   never reaches the runner except through validated ingestion.
-- The case builder (`omnidriver build`) is not screened for injection. It
-  serialises catalogue values through `value_token` / `serialize_block` in
-  `omnidriver/openfoam/case_builder.py`, called by
-  `omnidriver/cardiacfoam/case_builder.py`. That path performs no injection
-  screening at all: a `#codeStream` payload passed to `--set` reaches the
-  written dict file unrejected. Only `update_foam_entry`'s direct write path
-  (both tiers, above) is guarded. The builder authors dicts rather than
-  mutating them, and was never migrated to the guarded write path.

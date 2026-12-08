@@ -164,47 +164,6 @@ def test_heterogeneity_entries_are_optional_except_what_a_declared_axis_must_set
         assert e.required is (under_axis and e.driver_path.rsplit(".", 1)[-1] in axis_keys), e.driver_path
 
 
-# case_builder round-trip
-
-_HET_OVERRIDES = {
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.field": "t",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.mode": "namedRegions",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.regions.endocardialCells.range": "(0 0.3)",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.regions.mCells.range": "(0.3 0.7)",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.regions.epicardialCells.range": "(0.7 1)",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.transitionWidth": "0.1",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.transitionMode": "blend",
-    "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.smoothing": "smoothstep",
-}
-
-
-def test_build_emits_nested_heterogeneity_block():
-    from omnidriver.cardiacfoam.case_builder import build_electro_properties
-    text = build_electro_properties(
-        selectors={
-            "myocardiumSolver": "monodomainSolver",
-            "ionicModel": "BuenoOrovio",
-            "tissue": "epicardialCells",
-        },
-        overrides=_HET_OVERRIDES,
-    )
-    assert "ionicHeterogeneity" in text
-    assert "mode namedRegions;" in text
-    assert "transitionMode blend;" in text
-
-
-def test_default_build_omits_heterogeneity_block():
-    from omnidriver.cardiacfoam.case_builder import build_electro_properties
-    text = build_electro_properties(
-        selectors={
-            "myocardiumSolver": "monodomainSolver",
-            "ionicModel": "BuenoOrovio",
-            "tissue": "epicardialCells",
-        },
-    )
-    assert "ionicHeterogeneity" not in text
-
-
 # Validation
 
 def _run(physics: dict) -> dict:

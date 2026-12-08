@@ -649,10 +649,7 @@ def _parallel_value(text: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = RefusingParser(
-        description=(
-            "Simulation experiment automation driver. `omnidriver build --help` builds a case "
-            "from a solver's catalogue when there is no native case."
-        ),
+        description="Simulation experiment automation driver.",
     )
     parser.add_argument(
         "action",
@@ -1310,10 +1307,6 @@ def _select_stack(parser: argparse.ArgumentParser, args):
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["build"]:
-        from .core.case_build import main as build_main
-
-        return build_main(argv[1:])
     parser = build_parser()
     # The supplied scratch and source roots are set in this process's environment for the layers that read them
     # there; the command leaves the environment as it found it.

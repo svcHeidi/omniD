@@ -197,23 +197,12 @@ are `omnidriver.core.refusal.CODES`. `capability_manifest` (allowed commands,
 samplable fields, utilities) appears only in plain `describe`, not with
 `--entry` or in a plan.
 
-## Build a case from the catalogue
+## A case no tutorial has
 
-A native case is the default. `omnidriver build` writes a case from the
-catalogue when there is none, then holds it to the pre-run rules:
-
-```bash
-omnidriver build --plugin cardiacfoam --out <dir> \
-  --select myocardiumSolver=monodomainSolver --select ionicModel=TNNP \
-  --select tissue=epicardialCells --option dx=0.0004 --option endTime=0.2 \
-  --set '$ELECTRO_MODEL_COEFFS.externalStimulus.stimulusLocationMin=(0 0 0)' \
-  --set '$ELECTRO_MODEL_COEFFS.externalStimulus.stimulusLocationMax=(0.002 0.002 0.002)'
-omnidriver run --strict --plugin cardiacfoam --case <dir> --scratch-dir <scratch>
-```
-
-The case holds only what the catalogue places: a key the built solver requires
-and the catalogue lacks is yours to `--set` (the plan names it). `dx` must
-divide the slab evenly.
+Start from the closest native case, through its record (`--entry`) or as a
+folder (`--case`), and set what differs as study keys (`document:dotted.path`).
+The plan checks them against the catalogue before anything runs. omniD does
+not author a case from its catalogue.
 
 ## Known gaps
 
