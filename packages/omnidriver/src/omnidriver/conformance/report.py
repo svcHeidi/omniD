@@ -66,10 +66,11 @@ def _regression(
     }
 
 
-def _probe(probe: Any, env: Mapping[str, str]) -> dict[str, Any]:
+def _probe(probe: Any, env: Mapping[str, str], native_case: Path, work: Path) -> dict[str, Any]:
     started = time.monotonic()
     try:
-        passed, detail = probe(env)
+        work.mkdir(parents=True, exist_ok=True)
+        passed, detail = probe(env, native_case, work)
     except Exception as exc:
         passed, detail = False, f"{type(exc).__name__}: {exc}"
     return {"status": "passed" if passed else "failed", "detail": detail, "seconds": round(time.monotonic() - started, 1)}
@@ -152,7 +153,10 @@ def check_report(
         passed = all(v["status"] != "failed" for v in verdicts)
         if not check_ids and record.conformance.probes:
             env = load_environment(driver_context, None)
-            entry["probes"] = {name: _probe(probe, env) for name, probe in record.conformance.probes.items()}
+            entry["probes"] = {
+                name: _probe(probe, env, cases_root / record.native_case_relpath, scratch_root / record.name / "probes" / name)
+                for name, probe in record.conformance.probes.items()
+            }
             passed = passed and all(item["status"] == "passed" for item in entry["probes"].values())
         entry["status"] = "passed" if passed else "failed"
         if regression:

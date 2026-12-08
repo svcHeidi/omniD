@@ -118,7 +118,8 @@ class ConformanceStudy:
     verdict naming the timeout. ``quantity``, when declared, is what C13 and
     C14 compare; without it they are ``not_applicable``.
     ``probes`` name what the record's solver can say about its own catalogues
-    that no static scan can: each is given the stack's execution environment
+    that no static scan can: each is given the stack's execution environment,
+    the record's native case (never written) and a scratch folder of its own,
     and returns whether the catalogue matches the built solver, and what it saw. They run beside the checks and report in
     the same way.
     """
@@ -132,4 +133,4 @@ class ConformanceStudy:
     requires: tuple[str, ...] = ()
     timeout_s: float = 600.0
     quantity: QuantityTarget | None = None
-    probes: Mapping[str, Callable[[Mapping[str, str]], tuple[bool, str]]] = field(default_factory=dict)
+    probes: Mapping[str, Callable[[Mapping[str, str], Path, Path], tuple[bool, str]]] = field(default_factory=dict)

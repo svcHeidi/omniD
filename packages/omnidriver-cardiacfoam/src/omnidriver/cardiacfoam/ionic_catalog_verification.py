@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -151,45 +150,48 @@ def find_listCellModelsVariables_binary(env: Mapping[str, str] | None = None) ->
     return Path(found) if found else None
 
 
-def _synthesize_case(case_dir: Path, model: str, entry: Any) -> None:
-    """Build a single-cell case for one ionic model with the case builder."""
-    from omnidriver.cardiacfoam.case_builder import build_case
-    from omnidriver.core.plugin_interface import load_plugin_context
+def _stage_case(native_case: Path, case_dir: Path, model: str, entry: Any) -> None:
+    """Copy the native single-cell case into ``case_dir`` and select ``model`` in it.
 
-    # The selector takes a tissue the model itself defines; the others are
-    # applied through heterogeneity.
+    The active-tension model and the output lists go: the utility would build
+    the one and check the other against the new model, and neither is what is
+    compared."""
+    from foamlib import FoamFile
+
+    if case_dir.exists():
+        shutil.rmtree(case_dir)
+    shutil.copytree(native_case, case_dir, symlinks=True)
+    document = FoamFile(case_dir / "constant" / "electroProperties")
+    scope = f"{document['myocardiumSolver']}Coeffs"
+    # The model's own tissue label; the others are applied through heterogeneity.
     tissues = tuple(entry.native_tissue_labels or entry.compatible_tissues or ("myocyte",))
-
-    # The *compactBatched models require batchedIntegrator, and the FDA
-    # manufactured models select their analytical solution by dimensionality
-    # and fatal without it (ionicSelector.C). Any valid choice exposes the same
-    # variable set.
-    overrides: dict[str, str] = {}
-    if "Batched" in model:
-        overrides["$ELECTRO_MODEL_COEFFS.batchedIntegrator"] = "rushLarsen"
-    if "Manufactured" in model:
-        overrides["$ELECTRO_MODEL_COEFFS.dimension"] = "3D"
-
-    built = build_case(
-        {"myocardiumSolver": "singleCellSolver", "ionicModel": model, "tissue": tissues[0]},
-        case_dir=case_dir, electro_overrides=overrides or None, overwrite=True,
-        # The probe takes no context; the stack it checks is this package's, under its own entry-point name.
-        driver_context=load_plugin_context("cardiacfoam"),
-    )
-    if built["status"] != "ok":
-        raise ValueError("; ".join(item["message"] for item in built["diagnostics"] if item["level"] == "error"))
+    with document:
+        coefficients = document[scope]
+        for key in ("activeTensionModel", "outputVariables"):
+            if key in coefficients:
+                del document[scope, key]
+        document[scope, "ionicModel"] = model
+        document[scope, "tissue"] = tissues[0]
+        # The *compactBatched models require batchedIntegrator, and the FDA manufactured models select their
+        # analytical solution by dimensionality and fatal without it (ionicSelector.C). Any valid choice exposes
+        # the same variable set.
+        if "Batched" in model:
+            document[scope, "batchedIntegrator"] = "rushLarsen"
+        if "Manufactured" in model:
+            # A bare 3D is not an OpenFOAM token; quoted, it reads as the word.
+            document[scope, "dimension"] = "\"3D\""
 
 
 def _verify_one(
-    model: str, entry: Any, binary: Path, case_root: Path, env: Mapping[str, str] | None,
+    model: str, entry: Any, binary: Path, native_case: Path, case_root: Path, env: Mapping[str, str] | None,
 ) -> ModelVerificationResult:
     """Run the utility for one model; a failure is that model's status, never raised, so it cannot blind the rest."""
     case_dir = case_root / model
     try:
-        _synthesize_case(case_dir, model, entry)
+        _stage_case(native_case, case_dir, model, entry)
     except Exception as exc:  # noqa: BLE001 - reported, not swallowed
         return ModelVerificationResult(
-            model=model, status="error", reason=f"could not synthesize a case: {exc}"
+            model=model, status="error", reason=f"could not stage the native case: {exc}"
         )
 
     try:
@@ -236,12 +238,14 @@ def _verify_one(
 
 
 def verify_ionic_catalog(
+    native_case: Path,
+    case_dir: Path,
     model: str | None = None,
     *,
-    case_dir: str | Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> VerificationResult:
-    """Verify one model, or every catalogued model, against the built solver.
+    """Verify one model, or every catalogued model, against the built solver, each in a copy of the native
+    single-cell case ``native_case`` under ``case_dir``.
 
     Raises ``KeyError`` for an unknown model name -- that is a caller bug and
     must not be reported as a skip.
@@ -274,29 +278,18 @@ def verify_ionic_catalog(
             },
         )
 
-    if case_dir is not None:
-        root = Path(case_dir)
-        root.mkdir(parents=True, exist_ok=True)
-        results = {
-            name: _verify_one(name, entry, binary, root, env)
-            for name, entry in targets.items()
-        }
-    else:
-        with tempfile.TemporaryDirectory(prefix="verify_ionic_catalog_") as tmp:
-            root = Path(tmp)
-            results = {
-                name: _verify_one(name, entry, binary, root, env)
-                for name, entry in targets.items()
-            }
+    root = Path(case_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    results = {name: _verify_one(name, entry, binary, Path(native_case), root, env) for name, entry in targets.items()}
 
     return VerificationResult(utility_available=True, results=results)
 
 
-def catalogue_probe(env: Mapping[str, str]) -> tuple[bool, str]:
+def catalogue_probe(env: Mapping[str, str], native_case: Path, work: Path) -> tuple[bool, str]:
     """``omnidriver check``'s probe: every catalogued ionic model against the
-    built solver, run in the stack's ``env``, as (all matched, what was
-    compared or what differs)."""
-    result = verify_ionic_catalog(env=env)
+    built solver, run in the stack's ``env`` on copies of the record's native
+    case under ``work``, as (all matched, what was compared or what differs)."""
+    result = verify_ionic_catalog(native_case, work, env=env)
     if not result.utility_available:
         return False, f"{_UTILITY} is not on PATH; run from the solver's shell"
     differ = {name: model.reason or model.status for name, model in sorted(result.results.items()) if model.status != "match"}

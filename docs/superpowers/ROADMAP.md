@@ -27,9 +27,7 @@ What is true now and what is open. Evidence about a solver is in
 4. **Units across solvers.** Each axis takes its solver's unit. Open: SI
    across solvers, and the electrode seam (cardiacFOAM reads metres,
    cond2cardiacFOAM's `electrode_positions.py` converts nothing).
-5. **`omnidriver build`** writes settings no native case states, and only
-   cardiacFOAM has a builder: build from the closest native case, or retire it.
-6. **Native findings** wait on the owner, each with its evidence:
+5. **Native findings** wait on the owner, each with its evidence:
    - the conduction graph's unchecked `pvjResistances` length and
      `rootStimulus.node` range (`cardiacfoam-conduction-graph.md`, "Needs owner
      confirmation");
@@ -43,7 +41,7 @@ What is true now and what is open. Evidence about a solver is in
    - PIMPLE running every iteration before the stimulus fires
      (`cardiacfoam.md`);
    - TorchCor's F2-F4 and F6-F8 (`torchcor.md`).
-7. **The licence.** There is no `LICENSE`.
+6. **The licence.** There is no `LICENSE`.
 
 ## omniD work, unblocked
 

@@ -89,6 +89,5 @@ that sets `conformance=` (a `ConformanceStudy`); its patch and sweep need the
 write members. Complete examples: `OpenCARPPlugin` (no OpenFOAM) and
 `OpenFOAMEnvironmentPlugin` (an environment layer).
 
-Entry points, in the package's `pyproject.toml`: a provider under
-`[project.entry-points."omnidriver.plugins"]`, and a case builder for
-`omnidriver build` under `[project.entry-points."omnidriver.builders"]`.
+Entry point, in the package's `pyproject.toml`: the provider under
+`[project.entry-points."omnidriver.plugins"]`.
