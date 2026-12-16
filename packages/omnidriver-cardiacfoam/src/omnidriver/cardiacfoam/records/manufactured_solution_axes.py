@@ -1,9 +1,9 @@
 """The axes every multi-dimension manufactured-solution record shares (bath bidomain, bidomain, eikonalECG, pseudo-ECG).
-Each record instantiates them with its own ``<solver>Coeffs`` scope and file set."""
+Each record instantiates them with its own files and keys."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from omnidriver.core.tutorial_records import AxisContract, AxisPatch, AxisResult, Derivation, TutorialRecordError
@@ -39,54 +39,40 @@ GMSH_TEMPLATE_KEY: tuple[str, ...] = ("-3",)
 
 def dimension_axis(
     name: str, *, mesh_step_id: str = "mesh",
-    solver_coefficients: tuple[str, tuple[str, ...]] | None = None,
-    ecg_verification_scope: tuple[str, ...] | None = None,
-    ecg_domains: tuple[str, tuple[str, ...]] | None = None,
+    dimension_keys: tuple[tuple[str, tuple[str, ...]], ...] = (),
+    ecg_variants: tuple[str, str, str] | None = None,
 ) -> AxisContract:
     """A named axis mapping a dimension (one of :data:`DIMENSIONS`) to the
     mesh step's ``-dict system/blockMeshDict.<dim>`` (replacing the step's
-    default argument), and, when ``solver_coefficients`` is a ``(document,
-    scope)`` pair, to ``<scope>.dimension`` in that document too.
+    default argument), and to each ``(document, key path)`` of
+    ``dimension_keys``: the dimension the models read (the cell model's, a
+    verifier's).
 
-    ``ecg_verification_scope`` (pseudo-ECG) is the key path, from the root of
-    the same document, of the ECG domain's ``verificationModel``: a second patch
-    at ``ecg_verification_scope + ("dimension",)``, since the verifier's
-    dimension echoes the tissue dimension and one study value drives both so
-    they cannot desync. Requires ``solver_coefficients``.
-
-    ``ecg_domains`` is the ``(document, key path)`` of the case's ECG domains,
-    which run in 3D only: a 1D or 2D value removes them, as the native
-    ``Allrun``'s ``#remove ecgDomains`` does.
+    ``ecg_variants`` is ``(document, 3D variant, other variant)``: the ECG
+    runs in 3D only, so the axis links ``document`` to its variant with the
+    ECG in 3D and to the one without in 1D and 2D, as the native ``Allrun``
+    does.
 
     Refuses by name a value that is not one of :data:`DIMENSIONS`: a
     nonsense dimension would otherwise surface only as blockMesh failing to
     find a file named after it.
     """
-    if ecg_verification_scope is not None and solver_coefficients is None:
-        raise ValueError("ecg_verification_scope requires solver_coefficients")
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         if value not in DIMENSIONS:
             raise TutorialRecordError(f"dimension axis {name!r}: {value!r} is not one of {DIMENSIONS}")
-        patches: tuple[AxisPatch, ...] = ()
-        if solver_coefficients is not None:
-            document, scope = solver_coefficients
-            # Pre-quoted, matching the native `dimension "3D";` (module docstring).
-            patches = (AxisPatch(
-                document=document, key_path=scope + ("dimension",),
-                value=f'"{value}"', value_kind="word",
-            ),)
-            if ecg_verification_scope is not None and value == "3D":
-                patches += (AxisPatch(
-                    document=document, key_path=ecg_verification_scope + ("dimension",),
-                    value=f'"{value}"', value_kind="word",
-                ),)
-        if ecg_domains is not None and value != "3D":
-            document, key_path = ecg_domains
-            patches += (AxisPatch(document=document, key_path=key_path, value=None, value_kind="mapping", removes=True),)
+        # Pre-quoted, matching the native `dimension "3D";`: a bare 3D is no OpenFOAM word.
+        patches = tuple(
+            AxisPatch(document=document, key_path=key_path, value=f'"{value}"', value_kind="word")
+            for document, key_path in dimension_keys
+        )
+        links: dict[str, str] = {}
+        if ecg_variants is not None:
+            document, with_ecg, without_ecg = ecg_variants
+            links[document] = f"{PurePosixPath(document).name}.{with_ecg if value == '3D' else without_ecg}"
         return AxisResult(
-            patches=patches,
+            patches=patches, links=links,
             command_arguments={mesh_step_id: MESH_DICT_KEY + (block_mesh_dict_document(value),)},
         )
 
@@ -94,8 +80,14 @@ def dimension_axis(
         name=name, value_kind="enum", unit=None, resolve=resolve,
         description=(
             f"The dimension, one of {list(DIMENSIONS)}: the mesh step reads system/blockMeshDict.<dimension> (-dict)"
-            + (", and the solver's own dimension key is set to it." if solver_coefficients is not None else ".")
-            + (" The ECG domains run in 3D only: 1D and 2D remove them." if ecg_domains is not None else "")
+            + (
+                ", and " + ", ".join(f"{document}'s {'.'.join(key_path)}" for document, key_path in dimension_keys)
+                + " is set to it." if dimension_keys else "."
+            )
+            + (
+                f" The ECG runs in 3D only: {ecg_variants[0]} links to its {ecg_variants[1]} variant in 3D and to "
+                f"{ecg_variants[2]} otherwise." if ecg_variants is not None else ""
+            )
         ),
     )
 

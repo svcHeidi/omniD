@@ -8,10 +8,13 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from omnidriver.core.tutorial_records import (
-    AxisPatch, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
+    AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES, TORSO_PROPERTIES,
+    electro_slot, with_default_values,
+)
 from .manufactured_shell_axes import (
     FV_SOLUTION, key_axis, mesh_steps, shell_number_cells_axis, time_axes, time_controls, variants, verifier_n,
     wall_gradient_axis,
@@ -34,27 +37,54 @@ _ALLRUN_SEED = 1
 #: The time step the native Allrun takes at N = 10; it scales it with the cell size squared.
 _ALLRUN_STEP_AT_TEN = 0.00892857
 
-# Each `blockMeshDict.<dim>` has three hex blocks (left bath, myocardium, right
-# bath). A study sets `groundElectrode` patch dictionaries whole: the case
-# writer replaces a sub-dictionary rather than merging into it.
+#: The files a bath run reads, and what its ``electroDictionaries::write`` leaves.
+_READS = (*REACTION_DIFFUSION_FILES, TORSO_PROPERTIES)
+
+
+def _torso_variant_axis(
+    name: str, verifier_key: str, variants: tuple[str, ...], description: str,
+) -> AxisContract:
+    """The ``Allrun`` option that links torsoProperties to ``torsoProperties.<value>`` and writes the value to the
+    verifier's ``verifier_key`` too, the boundary the verifier's reference assumes."""
+    menu = {"menu": list(variants)}
+
+    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
+        if value not in variants:
+            raise TutorialRecordError(f"{name} axis: {value!r} is not one of {list(variants)}", code="axis_rule", rule=menu)
+        return AxisResult(
+            links={TORSO_PROPERTIES: f"torsoProperties.{value}"},
+            patches=(AxisPatch(
+                document=MYOCARDIUM_PROPERTIES, key_path=("verificationModel", verifier_key), value=value,
+                value_kind="enum",
+            ),),
+        )
+
+    return AxisContract(name=name, value_kind="word", unit=None, resolve=resolve, description=description)
+
+
+# Each `blockMeshDict.<dim>` has three hex blocks (left bath, myocardium, right bath).
 AXES = (
-    dimension_axis(
-        "dimension", mesh_step_id="mesh",
-        solver_coefficients=(ELECTRO_PROPERTIES, ("bidomainSolverCoeffs",)),
+    dimension_axis("dimension", mesh_step_id="mesh", dimension_keys=((IONIC_PROPERTIES, ("dimension",)),)),
+    _torso_variant_axis(
+        "variant", "fdaBathVariant", ("groundElectrode", "electrodePair"),
+        "The bath boundary, one of ['groundElectrode', 'electrodePair'] (Allrun -variant): torsoProperties."
+        "<variant> and the verifier's fdaBathVariant. groundElectrode, the case's default: phiE = 0 on xMin, current "
+        "alpha on xMax; electrodePair: currents -alpha on xMin and alpha on xMax, phiE pinned at phiERefPoint.",
     ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
     gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
 )
 
-#: The bath variant (`fdaBathVariant`) is a study's choice, and the dimension the ``dimension`` axis's, so
-#: neither is in the signature.
+#: The bath variant and the dimension are the axes', so neither is in the signature.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "bidomainSolver",
-        electro_slot("torsoCoupling"): "bath",
-        electro_slot("bidomainSolverCoeffs.ionicModel"): "bathBidomainFDAManufactured",
-        electro_slot("bidomainSolverCoeffs.verificationModel.type"): "manufacturedFDABathBidomainVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "torsoCoupling"): "bath",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "bidomain",
+        electro_slot(IONIC_PROPERTIES, "ionicModel"): "bathBidomainFDAManufactured",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedFDABathBidomainVerifier",
     },
     regression=True,
 )
@@ -95,10 +125,9 @@ RECORD = TutorialRecord(
             consumes=("system/setTorsoOrganConductivityFieldDict",),
             produces=("0", "0/bodyAndOrgansConductivity"),
         ),
-        # `electroModel::end`'s dictionary, and the verifier's
-        # `<dim>_<N>_cells.dat`, whose N the verifier derives from the
-        # resolved mesh (`3D_17_cells.dat` at tet lc=0.1).
-        solve_step((WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat")),
+        # The verifier's `<dim>_<N>_cells.dat`, whose N the verifier derives
+        # from the resolved mesh (`3D_17_cells.dat` at tet lc=0.1).
+        solve_step((*with_default_values(*_READS), "postProcessing/*_cells.dat"), reads=_READS),
         redistribute_restart_state_step(),
         # The interface diagnostics of the solved field, then of the
         # manufactured field in its place, each with the per-face errors.
@@ -131,13 +160,13 @@ RECORD = TutorialRecord(
 )
 
 
-_SHELL_VERIFIER = ("bidomainSolverCoeffs", "verificationModel")
-_SHELL_TORSO = ("torso",)
-_CLOSURE_SLOT = f"{ELECTRO_PROPERTIES}::{'.'.join(_SHELL_VERIFIER + ('outerClosure',))}"
-_PARAMETER_SET_SLOT = f"{ELECTRO_PROPERTIES}::{'.'.join(_SHELL_VERIFIER + ('parameterSet',))}"
+_SHELL_VERIFIER = ("verificationModel",)
+_CLOSURE_SLOT = f"{MYOCARDIUM_PROPERTIES}::{'.'.join(_SHELL_VERIFIER + ('outerClosure',))}"
+_PARAMETER_SET_SLOT = f"{MYOCARDIUM_PROPERTIES}::{'.'.join(_SHELL_VERIFIER + ('parameterSet',))}"
 
-#: The ground value ``Allrun -outer grounded`` gives the outer sphere: the ``c0`` of each parameter set of the
-#: manufactured solution (``manufacturedShellBathBidomainReference.H``), which the verifier does not check.
+#: The ground value of the outer sphere in ``torsoProperties.grounded``: the ``c0`` of each parameter set of the
+#: manufactured solution (``manufacturedShellBathBidomainReference.H``), which the verifier does not check. The
+#: variant holds the default set's; ``Allrun -parameterSet alternate`` writes the other.
 _GROUND_VALUES = {"default": 0.1, "alternate": -0.05}
 
 
@@ -145,7 +174,7 @@ def _outer_ground(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[Ax
     if stated.get(_CLOSURE_SLOT) != "grounded":
         return ()
     parameter_set = stated.get(_PARAMETER_SET_SLOT) or case_value(
-        staged_case_root, ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("parameterSet",),
+        staged_case_root, MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("parameterSet",),
     ) or "default"
     if parameter_set not in _GROUND_VALUES:
         raise TutorialRecordError(
@@ -153,25 +182,26 @@ def _outer_ground(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[Ax
             code="axis_rule",
         )
     return (AxisPatch(
-        document=ELECTRO_PROPERTIES, key_path=_SHELL_TORSO + ("groundPatches",),
-        value={"outer": _GROUND_VALUES[parameter_set]}, value_kind="mapping", yields=True,
+        document=TORSO_PROPERTIES, key_path=("groundPatches", "outer"),
+        value=_GROUND_VALUES[parameter_set], value_kind="scalar", yields=True,
     ),)
 
 
 OUTER_GROUND = Derivation(
     name="outerGround", derive=_outer_ground,
     description=(
-        f"What Allrun -outer grounded writes besides the verifier's outerClosure: torso.groundPatches {{ outer <c0> }}, "
-        f"c0 the ground value of the parameter set ({_GROUND_VALUES}), the case's own parameterSet when the study "
-        "states none."
+        f"With the outer sphere grounded, torsoProperties' groundPatches.outer is the ground value of the parameter "
+        f"set ({_GROUND_VALUES}), the case's own parameterSet when the study states none, as Allrun -parameterSet "
+        "writes it."
     ),
 )
 
 SHELL_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "bidomainSolver",
-        electro_slot("torsoCoupling"): "bath",
-        electro_slot("bidomainSolverCoeffs.verificationModel.type"): "manufacturedShellBathBidomainVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "torsoCoupling"): "bath",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "bidomain",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedShellBathBidomainVerifier",
     },
     regression=True,
 )
@@ -184,33 +214,32 @@ SHELL_RECORD = TutorialRecord(
         shell_number_cells_axis("numberCells"),
         tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
-        key_axis(
-            "outer", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("outerClosure",),
-            "The outer sphere, one of ['insulated', 'grounded'] (Allrun -outer): the verifier's outerClosure. "
-            "insulated, the case's own, pins phiE at phiERefPoint; grounded also sets torso.groundPatches.outer to the "
-            f"ground value of the parameter set ({_GROUND_VALUES}).",
-            kind="enum", words=("insulated", "grounded"),
+        _torso_variant_axis(
+            "outer", "outerClosure", ("insulated", "grounded"),
+            "The outer sphere, one of ['insulated', 'grounded'] (Allrun -outer): torsoProperties.<outer> and the "
+            "verifier's outerClosure. insulated, the case's default, pins phiE at phiERefPoint; grounded grounds the "
+            f"outer sphere at the ground value of the parameter set ({_GROUND_VALUES}).",
         ),
         key_axis(
-            "parameterSet", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("parameterSet",),
+            "parameterSet", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("parameterSet",),
             "The manufactured parameters, one of ['default', 'alternate'] (Allrun -parameterSet): the verifier's "
             "parameterSet; alternate turns the common mode on.",
             kind="enum", words=("default", "alternate"),
         ),
         key_axis(
-            "interface", ELECTRO_PROPERTIES, _SHELL_TORSO + ("interfaceConductivityInterpolation",),
+            "interface", TORSO_PROPERTIES, ("interfaceConductivityInterpolation",),
             "The interface conductivity interpolation, one of ['distanceWeightedHarmonic', 'conormalHarmonic'] "
-            "(Allrun -interface): torso.interfaceConductivityInterpolation.",
+            "(Allrun -interface): torsoProperties' interfaceConductivityInterpolation.",
             kind="enum", words=("distanceWeightedHarmonic", "conormalHarmonic"),
         ),
         key_axis(
-            "trace", ELECTRO_PROPERTIES, ("bidomainSolverCoeffs", "bathHeartPhiETrace"),
+            "trace", MYOCARDIUM_PROPERTIES, ("bathHeartPhiETrace",),
             "The bath's phiE trace on the heart, one of ['zeroGradient', 'global'] (Allrun -trace): bathHeartPhiETrace.",
             kind="enum", words=("zeroGradient", "global"),
         ),
         wall_gradient_axis("wallGradient"),
         key_axis(
-            "predictorCorrector", ELECTRO_PROPERTIES, ("bidomainSolverCoeffs", "bathPredictorCorrector"),
+            "predictorCorrector", MYOCARDIUM_PROPERTIES, ("bathPredictorCorrector",),
             "The bath predictor-corrector, one of ['yes', 'no'] (Allrun -predictorCorrector): bathPredictorCorrector.",
             kind="enum", words={"yes": True, "no": False},
         ),
@@ -221,13 +250,14 @@ SHELL_RECORD = TutorialRecord(
         ),
         *time_axes(),
     ),
-    derivations=(time_controls(), verifier_n(_SHELL_VERIFIER), OUTER_GROUND),
+    derivations=(time_controls(), verifier_n(MYOCARDIUM_PROPERTIES), OUTER_GROUND),
     workflow_steps=(
         *mesh_steps("bloodPool", "myocardium", "bath"),
         set_manufactured_fields_step(
             "0", "0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity",
+            reads=_READS,
         ),
-        solve_step((WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat")),
+        solve_step((*with_default_values(*_READS), "postProcessing/*_cells.dat"), reads=_READS),
     ),
     workflow_variants=variants("solve"),
     variant_selector="mesh",
