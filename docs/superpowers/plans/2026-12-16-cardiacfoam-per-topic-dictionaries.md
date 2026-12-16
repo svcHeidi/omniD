@@ -9,20 +9,17 @@ its tutorials and its `CHANGELOG.md` `[Unreleased]` section.
 ## Branches
 
 cardiacFOAM keeps `main` for the last release (v0.1) and takes every pull
-request into `development`. omniD mirrors that:
+request into `development`. omniD works the same way (`CONTRIBUTING.md`):
 
 | omniD | follows | state |
 |---|---|---|
 | `main` | cardiacFOAM v0.1, cond2cardiacFOAM v0.9.0, openCARP v18.1, TorchCor 1.0.6 | the records plan against v0.1 |
 | `development` | cardiacFOAM `development`; the others as on `main` | this change |
 
-- Work for this change goes on branches cut from omniD `development` and merges
-  into it.
-- A change that does not depend on the layout (core, other plugins) goes to
-  `main` and is merged into `development`.
-- omniD `development` merges into `main` when cardiacFOAM releases
-  `development`, so that omniD `main` always plans the solvers' released
-  versions.
+- Every pull request, this change and any other, goes to omniD
+  `development`. omniD `main` changes only by the release pull request.
+- omniD releases when cardiacFOAM releases `development`, so that omniD
+  `main` always plans the solvers' released versions.
 - Drift shows on the day a native pull request merges, not at release: every
   record is planned `--strict`, and the scanner's `--uncatalogued` and
   `--unread` reports are run, against a `git archive` of cardiacFOAM
