@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 from omnidriver.core.case_signature import resolve_record_case
 from omnidriver.core.environment_connection import load_environment
@@ -687,6 +687,27 @@ def _planned_case_summary(case: Mapping[str, Any]) -> dict[str, Any]:
     return {**summary, "code": plan.get("code"), "error": "; ".join(errors)}
 
 
+def sweep_specs(root: Path) -> Iterator[tuple[Path, dict[str, Any] | Exception]]:
+    """Each sweep spec under ``root``, in path order: a JSON object holding ``base`` and ``sweep``, or the error
+    reading a JSON file raised. Any other JSON file is not a study and is left out."""
+    for path in sorted(Path(root).rglob("*.json")):
+        try:
+            spec = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            yield path, exc
+            continue
+        if isinstance(spec, dict) and "base" in spec and "sweep" in spec:
+            yield path, spec
+
+
+def record_studies(record_name: str, root: Path) -> list[str]:
+    """The sweep specs under ``root`` whose ``base`` names ``record_name`` as its ``entry``."""
+    return [
+        str(path) for path, spec in sweep_specs(root)
+        if isinstance(spec, dict) and isinstance(spec["base"], dict) and spec["base"].get("entry") == record_name
+    ]
+
+
 def plan_studies(
     studies_root: Path,
     *,
@@ -711,14 +732,10 @@ def plan_studies(
             "would be read as studies; supply a --scratch-dir outside it"
         )
     studies: list[dict[str, Any]] = []
-    for path in sorted(studies_root.rglob("*.json")):
+    for path, spec in sweep_specs(studies_root):
         relative = path.relative_to(studies_root)
-        try:
-            spec = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
-            studies.append({"study": relative.as_posix(), "status": "failed", **_case_failure(exc, code="spec_unreadable"), "cases": []})
-            continue
-        if not (isinstance(spec, dict) and "base" in spec and "sweep" in spec):
+        if isinstance(spec, Exception):
+            studies.append({"study": relative.as_posix(), "status": "failed", **_case_failure(spec, code="spec_unreadable"), "cases": []})
             continue
         try:
             result = sweep_plan(

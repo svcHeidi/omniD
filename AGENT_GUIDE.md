@@ -69,6 +69,19 @@ sandboxed. The trust model is [`SECURITY.md`](SECURITY.md).
 A study goes in a sweep spec; `sweep-plan` previews every case, `sweep-run`
 runs them serially. A one-case study is a one-value axis.
 
+A solver repository's own studies are sweep specs beside its tutorials, and
+its READMEs do not name omnidriver: the specs are the pointer. Plain
+`describe` gives each record's tutorial folder (`native_case_relpath`), and
+`describe --entry <record>` lists under `record_surface.studies` every sweep
+spec under the cases root whose `base.entry` names that record. Run one as it
+stands:
+
+```bash
+omnidriver describe   --repo <repo> --entry <record>
+omnidriver sweep-plan --repo <repo> --spec <a listed spec> --output-dir <out>
+omnidriver sweep-run  --repo <repo> --spec <a listed spec> --output-dir <out>
+```
+
 ```json
 {
   "base":  {"entry": "<record>", "cases_root": "tutorials", "<document>:<dotted.key>": "<value>"},

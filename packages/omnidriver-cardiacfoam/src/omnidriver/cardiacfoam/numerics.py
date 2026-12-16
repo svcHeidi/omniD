@@ -16,7 +16,7 @@ _SRC = "src/electroModels/"
 _DOMAIN = _SRC + "electroDomains/myocardiumDomain/"
 _MONODOMAIN = _SRC + "myocardiumModels/monodomainSolver/monodomainSolver.C"
 _BATCHED = "src/ionicModels/ionicModel/batchedIonicModel.H"
-_TEMPORAL_README = "tutorials/manufacturedSolutions/monodomain/cube/setup/studies/temporalConvergence/README.md"
+_DOMAINS_README = _SRC + "electroDomains/README.md"
 
 
 def _source(file: str, excerpt: str, reading: str) -> dict[str, Any]:
@@ -35,9 +35,10 @@ def _claim(stated_by: list[dict[str, Any]], **attributes: Any) -> dict[str, Any]
 TIME_COUPLING_SCHEME: Final = {
     "godunov": _claim(
         [_source(
-            _TEMPORAL_README, "Godunov splitting is first order whichever time scheme `Vm` uses",
-            "the authors state godunov splitting first order with either ddt(Vm) scheme, in the README of the "
-            "pseudo-ECG manufactured solution's temporal-convergence study",
+            _DOMAINS_README,
+            "`godunov`: the current after the ODE step, held fixed during the diffusion solve. First order in time.",
+            "the library's README describes godunov as holding the ionic current of the ODE step fixed during the "
+            "diffusion solve, and states it first order in time",
         )],
         formal_order={"time": 1},
     ),
