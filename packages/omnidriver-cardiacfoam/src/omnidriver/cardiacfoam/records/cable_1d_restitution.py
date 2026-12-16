@@ -17,12 +17,8 @@ from omnidriver.openfoam.dictionary_reader import read_foam_entry
 from omnidriver.openfoam.literals import parse_scalar_list_literal, parse_vector3_list_literal
 
 from .cable_axes import MONODOMAIN_CABLE_CASE, MONODOMAIN_CABLE_SIGNATURE, cable_dx_axis
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES
+from .case_outputs import MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES, with_default_values
 from .routes import block_mesh_step, redistribute_restart_state_step, solve_step
-
-#: The `monodomainSolverCoeffs` scope of `myocardiumSolver monodomainSolver`,
-#: which the native case already holds.
-_MONODOMAIN_SOLVER_COEFFS = ("monodomainSolverCoeffs",)
 
 DX_AXIS_NAME = "dx"
 S1_S2_PROTOCOL_AXIS_NAME = "s1s2SpatialProtocol"
@@ -66,11 +62,11 @@ def _read_uniform_entry(
 
 
 def _read_native_stimulus_defaults(
-    staged_case_root: Path, electro_document: str, scope: tuple[str, ...],
+    staged_case_root: Path, document: str,
 ) -> tuple[tuple[float, float, float], tuple[float, float, float], float, float, float]:
     """``(bounds_min, bounds_max, duration_s, intensity, s1_interval_ms)`` from the staged ``externalStimulus``; the S1 interval is ``t[1] - t[0]`` of ``stimulusStartTimeList``."""
-    file_path = Path(staged_case_root) / electro_document
-    stimulus_scope = list(scope) + ["externalStimulus"]
+    file_path = Path(staged_case_root) / document
+    stimulus_scope = ["externalStimulus"]
     bounds_min = _read_uniform_entry(
         file_path, "stimulusLocationMinList", scope=stimulus_scope, parse=parse_vector3_list_literal,
     )
@@ -96,10 +92,10 @@ def _read_native_stimulus_defaults(
     return bounds_min, bounds_max, duration_s, intensity, s1_interval_ms
 
 
-def _s1_s2_protocol_axis(name: str, *, electro_document: str, scope: tuple[str, ...]) -> AxisContract:
+def _s1_s2_protocol_axis(name: str, *, document: str) -> AxisContract:
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         bounds_min, bounds_max, duration_s, intensity, s1_interval_ms = _read_native_stimulus_defaults(
-            staged_case_root, electro_document, scope,
+            staged_case_root, document,
         )
         protocol = value
         n_s1 = int(protocol["n_s1"])
@@ -146,10 +142,9 @@ def _s1_s2_protocol_axis(name: str, *, electro_document: str, scope: tuple[str, 
                 + n_s2 * (s2_interval_ms / 1000.0) + end_time_buffer_s
             )
 
-        stimulus_scope = scope + ("externalStimulus",)
         patches = tuple(
             AxisPatch(
-                document=electro_document, key_path=stimulus_scope + (key,),
+                document=document, key_path=("externalStimulus", key),
                 value=rendered, value_kind=_STIMULUS_LIST_VALUE_KINDS[key],
             )
             for key, rendered in stimulus_lists.items()
@@ -182,9 +177,7 @@ def _s1_s2_protocol_axis(name: str, *, electro_document: str, scope: tuple[str, 
 # values for a single, non-swept run.
 AXES = (
     cable_dx_axis(DX_AXIS_NAME),
-    _s1_s2_protocol_axis(
-        S1_S2_PROTOCOL_AXIS_NAME, electro_document=ELECTRO_PROPERTIES, scope=_MONODOMAIN_SOLVER_COEFFS,
-    ),
+    _s1_s2_protocol_axis(S1_S2_PROTOCOL_AXIS_NAME, document=MYOCARDIUM_PROPERTIES),
 )
 
 RECORD = TutorialRecord(
@@ -195,7 +188,8 @@ RECORD = TutorialRecord(
     workflow_steps=(
         block_mesh_step(("system/blockMeshDict", _CONTROL_DICT_DOCUMENT)),
         solve_step(
-            (WITH_DEFAULT_VALUES, "postProcessing/cableProbes/*/Vm"), consumes=("system/cableProbes",),
+            (*with_default_values(*REACTION_DIFFUSION_FILES), "postProcessing/cableProbes/*/Vm"),
+            consumes=("system/cableProbes",),
         ),
         redistribute_restart_state_step(),
         WorkflowStep(
@@ -207,7 +201,7 @@ RECORD = TutorialRecord(
             # Not `postProcessing/cableProbes/*/Vm`: that is the `solve`
             # step's own `produces`, not an authored file this step fails
             # without.
-            consumes=(ELECTRO_PROPERTIES,),
+            consumes=(MYOCARDIUM_PROPERTIES,),
             produces=("postProcessing/*_event_summary.json", "postProcessing/*_events.csv", "postProcessing/*_restitution.csv"),
         ),
     ),

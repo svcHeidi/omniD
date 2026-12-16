@@ -6,7 +6,10 @@ from __future__ import annotations
 
 from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord, WorkflowStep
 
-from .case_outputs import WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES, electro_slot,
+    with_default_values,
+)
 from .routes import block_mesh_step, redistribute_restart_state_step, solve_step
 
 #: `controlDict` runs the `rotorpoints` function during the solve too; the
@@ -15,10 +18,11 @@ _ROTOR_POINTS_FUNCTION = "rotorpoints"
 
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "monodomainSolver",
-        electro_slot("monodomainSolverCoeffs.ionicModel"): "BuenoOrovio",
-        electro_slot("monodomainSolverCoeffs.solutionAlgorithm"): "explicit",
-        electro_slot("monodomainSolverCoeffs.conductivitySource"): "uniform",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+        electro_slot(IONIC_PROPERTIES, "ionicModel"): "BuenoOrovio",
+        electro_slot(MYOCARDIUM_PROPERTIES, "solutionAlgorithm"): "explicit",
+        electro_slot(MYOCARDIUM_PROPERTIES, "conductivitySource"): "uniform",
     },
     regression=True,
 )
@@ -29,7 +33,7 @@ RECORD = TutorialRecord(
     signature=SIGNATURE,
     workflow_steps=(
         block_mesh_step(("system/blockMeshDict", "system/controlDict")),
-        solve_step((WITH_DEFAULT_VALUES,), consumes=("system/rotorpoints",)),
+        solve_step(with_default_values(*REACTION_DIFFUSION_FILES), consumes=("system/rotorpoints",)),
         redistribute_restart_state_step(),
         WorkflowStep(
             step_id="samplePoints",

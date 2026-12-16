@@ -10,7 +10,7 @@ from omnidriver.core.tutorial_records import CaseSignature
 from omnidriver.openfoam.axes import block_mesh_resolution_axis
 from omnidriver.openfoam.case_planning import cell_counts_from_dx
 
-from .case_outputs import electro_slot
+from .case_outputs import ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, electro_slot
 
 BLOCK_MESH_DICT_DOCUMENT = "system/blockMeshDict"
 
@@ -18,9 +18,10 @@ MONODOMAIN_CABLE_CASE = "electrophysiologyProtocols/cableProtocol/monodomain1DCa
 
 #: The cable's own ionic model and tissue, which the case's studies restate rather than switch through an axis.
 MONODOMAIN_CABLE_SIGNATURE = CaseSignature(selections={
-    electro_slot("myocardiumSolver"): "monodomainSolver",
-    electro_slot("monodomainSolverCoeffs.ionicModel"): "Stewart",
-    electro_slot("monodomainSolverCoeffs.tissue"): "myocyte",
+    electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+    electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+    electro_slot(IONIC_PROPERTIES, "ionicModel"): "Stewart",
+    electro_slot(IONIC_PROPERTIES, "tissue"): "myocyte",
 })
 
 

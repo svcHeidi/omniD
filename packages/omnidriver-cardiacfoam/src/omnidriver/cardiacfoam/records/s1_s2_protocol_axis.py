@@ -29,17 +29,15 @@ def _require_protocol_keys(axis_name: str, protocol: Mapping[str, Any]) -> None:
         )
 
 
-def s1_s2_protocol_axis(
-    name: str, *, electro_document: str, scope: tuple[str, ...],
-) -> AxisContract:
+def s1_s2_protocol_axis(name: str, *, stimulus_document: str) -> AxisContract:
     """Build a named axis mapping an S1-S2 protocol (a mapping of
     ``s1_interval_ms``/``n_s1``/``s2_interval_ms``/``n_s2``) to the
     ``singleCellStimulus`` keys it sets plus the derived
-    ``system/controlDict:endTime`` and ``<scope>.writeAfterTime``.
+    ``system/controlDict:endTime`` and ``writeAfterTime``.
 
-    ``electro_document`` is the case-relative document the ``<solver>Coeffs``
-    ``scope`` lives in. ``endTime`` is always written to
-    ``system/controlDict``.
+    ``stimulus_document`` is the case-relative file that holds the cell
+    model's ``singleCellStimulus`` and ``writeAfterTime`` (a single cell's
+    root). ``endTime`` is always written to ``system/controlDict``.
 
     Refuses by name a protocol mapping missing one of its four required keys.
     """
@@ -61,31 +59,31 @@ def s1_s2_protocol_axis(
             + _END_TIME_BUFFER_S
         )
 
-        stimulus_scope = scope + ("singleCellStimulus",)
+        stimulus_scope = ("singleCellStimulus",)
         patches = (
             AxisPatch(
-                document=electro_document,
+                document=stimulus_document,
                 key_path=stimulus_scope + ("stim_period_S1",),
                 value=s1_interval_ms, value_kind="integer",
             ),
             AxisPatch(
-                document=electro_document,
+                document=stimulus_document,
                 key_path=stimulus_scope + ("nstim1",),
                 value=n_s1, value_kind="integer",
             ),
             AxisPatch(
-                document=electro_document,
+                document=stimulus_document,
                 key_path=stimulus_scope + ("stim_period_S2",),
                 value=s2_interval_ms, value_kind="integer",
             ),
             AxisPatch(
-                document=electro_document,
+                document=stimulus_document,
                 key_path=stimulus_scope + ("nstim2",),
                 value=n_s2, value_kind="integer",
             ),
             AxisPatch(
-                document=electro_document,
-                key_path=scope + ("writeAfterTime",),
+                document=stimulus_document,
+                key_path=("writeAfterTime",),
                 value=write_after_time_s, value_kind="scalar",
             ),
             AxisPatch(

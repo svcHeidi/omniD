@@ -1,5 +1,5 @@
-"""The ionic-model axis: ``ionic_model_axis(name, *, document, scope)`` maps an ionic-model name to its
-``<solver>Coeffs.ionicModel`` and ``singleCellStimulus.stim_amplitude`` patches, both from the ionic model catalog.
+"""The ionic-model axis: ``ionic_model_axis(name, *, stimulus_document)`` maps an ionic-model name to its
+``ionicProperties`` ``ionicModel`` and ``singleCellStimulus.stim_amplitude`` patches, both from the ionic model catalog.
 """
 
 from __future__ import annotations
@@ -10,16 +10,16 @@ from typing import Any
 from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
 from omnidriver.core.tutorial_records import AxisContract, AxisPatch, AxisResult, TutorialRecordError
 
+from .case_outputs import IONIC_PROPERTIES
 
-def ionic_model_axis(
-    name: str, *, document: str, scope: tuple[str, ...],
-) -> AxisContract:
+
+def ionic_model_axis(name: str, *, stimulus_document: str, ionic_document: str = IONIC_PROPERTIES) -> AxisContract:
     """Build a named axis mapping an ionic model's name to its
     ``ionicModel``/``singleCellStimulus.stim_amplitude`` patches.
 
-    ``document`` is the case-relative document the ``<solver>Coeffs`` scope
-    lives in. ``scope`` is the dictionary path to that block (e.g.
-    ``("singleCellSolverCoeffs",)``).
+    ``ionicModel`` goes to ``ionic_document``; the stimulus to
+    ``stimulus_document``, the file that holds the case's
+    ``singleCellStimulus`` (a single cell's root).
 
     The amplitude is looked up, never study-supplied: it is a property of the
     model, so a second study value would restate the same fact.
@@ -49,14 +49,14 @@ def ionic_model_axis(
                 code="axis_rule", rule=menu,
             )
         ionic_model_patch = AxisPatch(
-            document=document,
-            key_path=scope + ("ionicModel",),
+            document=ionic_document,
+            key_path=("ionicModel",),
             value=model_name,
             value_kind="word",
         )
         stim_amplitude_patch = AxisPatch(
-            document=document,
-            key_path=scope + ("singleCellStimulus", "stim_amplitude"),
+            document=stimulus_document,
+            key_path=("singleCellStimulus", "stim_amplitude"),
             value=amplitude,
             value_kind="scalar",
         )
@@ -65,7 +65,7 @@ def ionic_model_axis(
     return AxisContract(
         name=name, value_kind="word", unit=None, resolve=resolve,
         description=(
-            "The ionic model (ionicModel in the solver's coefficients); singleCellStimulus.stim_amplitude "
+            "The ionic model (ionicProperties' ionicModel); singleCellStimulus.stim_amplitude "
             "is set to the model's own amplitude from the ionic model catalog."
         ),
     )

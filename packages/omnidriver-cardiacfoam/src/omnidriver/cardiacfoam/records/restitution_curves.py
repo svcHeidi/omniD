@@ -9,14 +9,10 @@ from typing import Any, Sequence
 from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord
 from omnidriver.openfoam.axes import block_mesh_resolution_axis
 
-from .case_outputs import ELECTRO_PROPERTIES, electro_slot
+from .case_outputs import ELECTRO_PROPERTIES, IONIC_PROPERTIES, electro_slot
 from .ionic_model_axis import ionic_model_axis
 from .routes import block_mesh_step, solve_step
 from .s1_s2_protocol_axis import s1_s2_protocol_axis
-
-#: The `singleCellSolverCoeffs` scope of `myocardiumSolver singleCellSolver`,
-#: which the native case already holds.
-_SINGLE_CELL_SOLVER_COEFFS = ("singleCellSolverCoeffs",)
 
 IONIC_MODEL_AXIS_NAME = "ionicModel"
 S1_S2_PROTOCOL_AXIS_NAME = "s1s2Protocol"
@@ -39,14 +35,8 @@ def _explicit_cell_counts(
 #: This record's own axes, each named by the name its study vocabulary uses
 #: (``TutorialRecord.axes``).
 AXES = (
-    ionic_model_axis(
-        IONIC_MODEL_AXIS_NAME,
-        document=ELECTRO_PROPERTIES, scope=_SINGLE_CELL_SOLVER_COEFFS,
-    ),
-    s1_s2_protocol_axis(
-        S1_S2_PROTOCOL_AXIS_NAME,
-        electro_document=ELECTRO_PROPERTIES, scope=_SINGLE_CELL_SOLVER_COEFFS,
-    ),
+    ionic_model_axis(IONIC_MODEL_AXIS_NAME, stimulus_document=ELECTRO_PROPERTIES),
+    s1_s2_protocol_axis(S1_S2_PROTOCOL_AXIS_NAME, stimulus_document=ELECTRO_PROPERTIES),
     block_mesh_resolution_axis(
         BLOCK_MESH_RESOLUTION_AXIS_NAME,
         documents=(_BLOCK_MESH_DICT_DOCUMENT,),
@@ -70,15 +60,15 @@ AXES = (
 #: (``singleCellSolver``'s constructor), so it depends on three study values
 #: and is declared as a glob.
 #:
-#: No ``constant/electroProperties.withDefaultValues``: ``singleCellSolver``
-#: overrides ``electroModel::end`` without calling it.
+#: No ``<file>.withDefaultValues``: ``singleCellSolver`` overrides
+#: ``electroModel::end`` without calling it.
 
 #: The ``ionicModel`` axis switches the ionic model, and its studies set the tissue, so neither is in the signature;
 #: the ODE integrator tells this case from the other single-cell ones.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "singleCellSolver",
-        electro_slot("singleCellSolverCoeffs.solver"): "Euler",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "singleCell",
+        electro_slot(IONIC_PROPERTIES, "solver"): "Euler",
     },
     regression=True,
 )
@@ -90,6 +80,6 @@ RECORD = TutorialRecord(
     axes=AXES,
     workflow_steps=(
         block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT, "system/controlDict")),
-        solve_step(("postProcessing/*.txt",)),
+        solve_step(("postProcessing/*.txt",), reads=(ELECTRO_PROPERTIES, IONIC_PROPERTIES)),
     ),
 )
