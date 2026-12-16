@@ -31,10 +31,23 @@ To suggest a feature:
 
 ### 3. Submitting Code Changes
 
-#### Step 1: Fork and Clone
+#### Step 1: Branch from `development`
 
-1. Fork the repository on GitHub.
-2. Clone your fork locally.
+| branch | holds | changes by |
+|---|---|---|
+| `main` | the last release, which plans the solvers' released versions | only the release pull request from `development` |
+| `development` | the next release, which follows the solvers' `development` branches (cardiacFOAM `development`) | every other pull request |
+
+These rules apply to everyone, and to coding agents without exception:
+
+1. Start a branch from the current `development`, with one topic, named `<type>/<short-topic>` (`feat`, `fix`, `docs`, `refactor`, `test`, `ci`, `chore`). Contributors without write access branch in their fork.
+2. Open the pull request against `development`.
+3. Do not push to `main` or `development`. They change only by merged pull requests.
+4. Do not force-push or delete `main` or `development`. Do not force-push a branch that someone else has pushed to or is reviewing; add commits, or merge `development` into it.
+5. To pick up changes from `development`, merge it into your branch. Read both sides of every conflict before resolving it.
+6. A pull request that needs another one first says so in its description and stays in draft until that one is merged.
+7. Maintainers merge, with a merge commit. A coding agent does not merge, close, reopen or change the base of a pull request, delete a remote branch, create a tag or publish a release, unless a maintainer asks for that action on that pull request.
+8. Do not tag or release from anything but `main`.
 
 #### Step 2: Make Your Changes
 
@@ -63,9 +76,13 @@ If a guard test fails, fix the cause — do not weaken the guard and do not add 
 skip. `CLAUDE.md` lists each invariant and the test that protects it, and
 explains why a skip there hides exactly what the guard exists to find.
 
-#### Step 3: Commit and Push
+#### Step 3: Commit and open the pull request
 
-Write clear, descriptive commit messages and open a Pull Request against the main development branch.
+Write clear, descriptive commit messages. A change a user of omniD would notice adds an entry under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md): one or two sentences on what can now be done, or what behaves differently, naming the commands, plugins or records concerned.
+
+## Releases
+
+One draft pull request from `development` to `main` tracks the next release. Its description is assembled from the `[Unreleased]` entries of `CHANGELOG.md`. omniD releases when a solver it follows on `development` releases, so that `main` again plans released solvers. Merging the pull request is the release: `[Unreleased]` becomes the version section, `main` is tagged (`omnidriver-v<version>`, and `<package>-v<version>` for each plugin package that changed; `.github/workflows/release.yml` builds them), and `development` continues from there.
 
 ## Plugin Development
 
