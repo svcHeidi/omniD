@@ -969,6 +969,265 @@ SET_PURKINJE_MORPHOMETRY = '''int main(int argc, char *argv[])
 '''
 
 
+# cardiacFOAM development src/electroModels/core/electroDictionaries.H: the class's data, file names and ionicPtr.
+ELECTRO_DICTIONARIES_H = '''class electroDictionaries
+{
+    // Private data
+
+        const Time& runTime_;
+
+        //- Region of the electro mesh
+        const word region_;
+
+        //- Directory of the electro dictionaries, relative to the case
+        const fileName directory_;
+
+        //- electroProperties
+        IOdictionary root_;
+
+        //- electroModel of electroProperties
+        word electroModel_;
+
+        //- myocardiumModel of myocardiumProperties; empty for singleCell
+        word myocardiumModel_;
+
+        torsoCoupling::type torsoCoupling_;
+
+        autoPtr<IOdictionary> myocardiumPtr_;
+        autoPtr<IOdictionary> ionicPtr_;
+        autoPtr<IOdictionary> conductionSystemPtr_;
+        autoPtr<IOdictionary> torsoPtr_;
+        autoPtr<IOdictionary> ecgPtr_;
+        autoPtr<IOdictionary> activeTensionPtr_;
+
+        //- ionicProperties with the entries of myocardiumProperties, or of
+        //  electroProperties for singleCell
+        autoPtr<dictionary> cellModelPtr_;
+
+public:
+
+    // Static Data
+
+        //- File names of the electro dictionaries
+        static const word rootFile;
+        static const word myocardiumFile;
+        static const word ionicFile;
+        static const word conductionSystemFile;
+        static const word torsoFile;
+        static const word ecgFile;
+        static const word activeTensionFile;
+
+        //- ionicProperties, or nullptr for myocardiumModel eikonal
+        const dictionary* ionicPtr() const
+        {
+            return ionicPtr_.get();
+        }
+};
+'''
+
+# cardiacFOAM development src/electroModels/core/electroDictionaries.C: the file names, io, read, the constructor and readElectroModel.
+ELECTRO_DICTIONARIES_C = '''// * * * * * * * * * * * * * * Static Data Members  * * * * * * * * * * * * * //
+
+const Foam::word Foam::electroDictionaries::rootFile("electroProperties");
+
+const Foam::word Foam::electroDictionaries::myocardiumFile
+(
+    "myocardiumProperties"
+);
+
+const Foam::word Foam::electroDictionaries::ionicFile("ionicProperties");
+
+const Foam::word Foam::electroDictionaries::conductionSystemFile
+(
+    "conductionSystemProperties"
+);
+
+const Foam::word Foam::electroDictionaries::torsoFile("torsoProperties");
+
+const Foam::word Foam::electroDictionaries::ecgFile("ecgProperties");
+
+const Foam::word Foam::electroDictionaries::activeTensionFile
+(
+    "activeTensionProperties"
+);
+
+
+// * * * * * * * * * * * * * Private Member Functions  * * * * * * * * * * * //
+
+Foam::IOobject Foam::electroDictionaries::io
+(
+    const word& file,
+    const bool inRegion
+) const
+{
+    return IOobject
+    (
+        file,
+        runTime_.caseConstant(),
+        inRegion && region_ != polyMesh::defaultRegion
+      ? fileName(region_)
+      : fileName(),
+        runTime_,
+        IOobject::MUST_READ,
+        IOobject::NO_WRITE,
+        false
+    );
+}
+
+
+Foam::fileName Foam::electroDictionaries::path
+(
+    const word& file,
+    const bool inRegion
+) const
+{
+    return (inRegion ? directory_ : fileName("constant"))/file;
+}
+
+
+Foam::autoPtr<Foam::IOdictionary> Foam::electroDictionaries::read
+(
+    const word& file,
+    const bool declared,
+    const bool inRegion
+) const
+{
+    if (!declared)
+    {
+        return nullptr;
+    }
+
+    return autoPtr<IOdictionary>::New(io(file, inRegion));
+}
+
+
+const Foam::dictionary& Foam::electroDictionaries::required
+(
+    const autoPtr<IOdictionary>& ptr,
+    const word& file
+) const
+{
+    if (!ptr)
+    {
+        FatalIOErrorInFunction(root_)
+            << path(file).c_str() << " is not read: electroProperties "
+            << "does not declare it, or the selected model has none."
+            << exit(FatalIOError);
+    }
+
+    return ptr();
+}
+
+
+// * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
+
+Foam::electroDictionaries::electroDictionaries
+(
+    const Time& runTime,
+    const word& region
+)
+:
+    runTime_(runTime),
+    region_(region),
+    directory_
+    (
+        region == polyMesh::defaultRegion
+      ? fileName("constant")
+      : fileName("constant")/region
+    ),
+    root_(io(rootFile)),
+    electroModel_(root_.get<word>("electroModel")),
+    myocardiumModel_(),
+    torsoCoupling_(torsoCoupling::type::none),
+    myocardiumPtr_(),
+    ionicPtr_(),
+    conductionSystemPtr_(),
+    torsoPtr_(),
+    ecgPtr_(),
+    activeTensionPtr_(),
+    cellModelPtr_()
+{
+    dictionaryKeyCheck::checkValue
+    (
+        root_,
+        "electroModel",
+        electroModel_,
+        wordList({"electrophysiology", "singleCell"})
+    );
+
+    bool conductionSystem = false;
+    bool ecg = false;
+    bool activeTension = false;
+
+    if (tissue())
+    {
+        torsoCoupling_ = torsoCoupling::read(root_);
+        conductionSystem = root_.get<Switch>("conductionSystem");
+        ecg = root_.get<Switch>("ecg");
+
+        myocardiumPtr_ = read(myocardiumFile, true);
+        myocardiumModel_ = myocardiumPtr_().get<word>("myocardiumModel");
+
+        dictionaryKeyCheck::checkValue
+        (
+            myocardiumPtr_(),
+            "myocardiumModel",
+            myocardiumModel_,
+            wordList({"monodomain", "bidomain", "eikonal"})
+        );
+    }
+    else
+    {
+        activeTension = root_.get<Switch>("activeTension");
+    }
+
+    ionicPtr_ = read(ionicFile, integratesCellModel());
+    conductionSystemPtr_ = read(conductionSystemFile, conductionSystem);
+    torsoPtr_ = read(torsoFile, torsoCoupling_ != torsoCoupling::type::none);
+    ecgPtr_ = read(ecgFile, ecg);
+    activeTensionPtr_ = read(activeTensionFile, activeTension, false);
+
+    if (ionicPtr_)
+    {
+        // An entry of both files keeps its ionicProperties value
+        cellModelPtr_.reset(new dictionary(ionicPtr_()));
+
+        const dictionary& owner = tissue() ? myocardiumPtr_() : root_;
+
+        for (const entry& e : owner)
+        {
+            cellModelPtr_->add(e);
+        }
+    }
+}
+
+
+
+Foam::word Foam::electroDictionaries::readElectroModel
+(
+    const Time& runTime,
+    const word& region
+)
+{
+    const IOdictionary root
+    (
+        IOobject
+        (
+            rootFile,
+            runTime.caseConstant(),
+            region != polyMesh::defaultRegion ? fileName(region) : fileName(),
+            runTime,
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            false
+        )
+    );
+
+    return root.get<word>("electroModel");
+}
+'''
+
+
 def _tree(tmp_path: Path, **files: str) -> Path:
     root = tmp_path / "src"
     for name, text in files.items():
@@ -1690,4 +1949,27 @@ def test_a_key_a_reader_s_parameter_names_is_read_at_each_caller_with_its_defaul
         "word", '"explicit"', ("explicit", "implicit"), True, False,
     )
     assert [read.key for read in scan.reads if read.file == "dictionaryKeyCheck.C"] == [None]
+
+
+def _electro_dictionaries(tmp_path):
+    return scan_source(_tree(tmp_path, **{
+        "electroDictionaries.H": ELECTRO_DICTIONARIES_H, "electroDictionaries.C": ELECTRO_DICTIONARIES_C,
+    }))
+
+
+def test_a_member_opened_by_a_file_name_held_in_a_constant_is_that_document(tmp_path):
+    scan = _electro_dictionaries(tmp_path)
+    for key in ("conductionSystem", "ecg", "activeTension"):
+        assert _read(scan, key).root == "document:electroProperties"
+    [member, local] = sorted((r for r in scan.reads if r.key == "electroModel"), key=lambda r: r.line)
+    assert member.root == local.root == "document:electroProperties"
+
+
+def test_a_dereferenced_autoptr_member_is_the_document_it_was_assigned(tmp_path):
+    model = _read(_electro_dictionaries(tmp_path), "myocardiumModel")
+    assert (model.root, model.scope) == ("document:myocardiumProperties", ())
+
+
+def test_an_autoptr_s_own_get_is_no_dictionary_read(tmp_path):
+    assert [r for r in _electro_dictionaries(tmp_path).reads if r.file == "electroDictionaries.H"] == []
 
