@@ -6,23 +6,21 @@ from omnidriver.core.runtime.models import DataArtifact, TutorialSpec
 from omnidriver.cardiacfoam.command_authorization import CARDIAC_SOLVER_COMMANDS
 from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
 from omnidriver.cardiacfoam.detection import (
-    coeffs_has_block,
-    detect_ionic_model_name,
-    detect_myocardium_solver_name,
-    detect_ionic_export_list,
-    electro_properties_has_block,
-    detect_verification_model_type,
-    detect_active_tension_model_name,
-    detect_active_tension_export_list,
+    active_tension_export_list,
+    active_tension_model_name,
+    ionic_export_list,
+    ionic_model_names,
+    model_of,
+    verification_model_type,
 )
+from omnidriver.cardiacfoam.electro_files import CONDUCTION_SYSTEM, ECG, ElectroCase, read_electro_case
 
-SolverHandler = Callable[[Path, TutorialSpec, "str | None"], tuple[DataArtifact, ...]]
+SolverHandler = Callable[[ElectroCase, TutorialSpec, "str | None"], tuple[DataArtifact, ...]]
 
 # The solver writes an ionic or active-tension variable only when the case's
 # ``outputVariables`` lists it; with no list it exports none.
-def _exported_ionic_variables(case_root: Path, ionic_model: str | None) -> tuple[str, ...]:
-    properties = case_root / "constant" / "electroProperties"
-    declared = detect_ionic_export_list(properties) if properties.exists() else None
+def _exported_ionic_variables(case: ElectroCase, ionic_model: str | None) -> tuple[str, ...]:
+    declared = ionic_export_list(case)
     entry = IONIC_MODEL_CATALOG.get(ionic_model) if ionic_model is not None else None
     if declared is None or entry is None:
         return ()
@@ -32,11 +30,10 @@ def _exported_ionic_variables(case_root: Path, ionic_model: str | None) -> tuple
     accepted = {"Vm", *entry.states, *entry.algebraic}
     return tuple(name for name in declared if name in accepted)
 
-def _exported_active_tension_variables(case_root: Path) -> tuple[str, ...]:
-    properties = case_root / "constant" / "electroProperties"
-    if not properties.exists() or detect_active_tension_model_name(properties) is None:
+def _exported_active_tension_variables(case: ElectroCase) -> tuple[str, ...]:
+    if active_tension_model_name(case) is None:
         return ()
-    return detect_active_tension_export_list(properties) or ()
+    return active_tension_export_list(case) or ()
 
 def _instance_indexed_field_artifact(*, solver: str, field_name: str, description: str) -> DataArtifact:
     artifact_id = f"{solver}_{field_name.lower()}_series"
@@ -56,7 +53,7 @@ def _instance_indexed_field_artifact(*, solver: str, field_name: str, descriptio
         instance_indexed=True,
     )
 
-def _predict_single_cell(case_root: Path, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
+def _predict_single_cell(case: ElectroCase, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
     if ionic_model is None:
         return ()
     return (
@@ -64,14 +61,14 @@ def _predict_single_cell(case_root: Path, spec: TutorialSpec, ionic_model: str |
             artifact_id="single_cell_trace",
             path_pattern="postProcessing/*.txt",
             format="csv_sweep",
-            variables=_exported_ionic_variables(case_root, ionic_model) + _exported_active_tension_variables(case_root),
+            variables=_exported_ionic_variables(case, ionic_model) + _exported_active_tension_variables(case),
             description=f"Per-case time series produced by singleCellSolver (ionicModel={ionic_model})",
             produced_by="singleCellSolver",
             instance_indexed=False,
         ),
     )
 
-def _predict_monodomain(case_root: Path, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
+def _predict_monodomain(case: ElectroCase, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
     if ionic_model is None:
         return ()
     artifacts: list[DataArtifact] = []
@@ -80,7 +77,7 @@ def _predict_monodomain(case_root: Path, spec: TutorialSpec, ionic_model: str | 
         field_name="Vm",
         description=f"Membrane voltage Vm (monodomainSolver, ionicModel={ionic_model})",
     ))
-    for var in _exported_ionic_variables(case_root, ionic_model):
+    for var in _exported_ionic_variables(case, ionic_model):
         if var == "Vm":
             continue
         artifacts.append(_instance_indexed_field_artifact(
@@ -90,7 +87,7 @@ def _predict_monodomain(case_root: Path, spec: TutorialSpec, ionic_model: str | 
         ))
     return tuple(artifacts)
 
-def _predict_bidomain(case_root: Path, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
+def _predict_bidomain(case: ElectroCase, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
     if ionic_model is None:
         return ()
     artifacts: list[DataArtifact] = []
@@ -104,7 +101,7 @@ def _predict_bidomain(case_root: Path, spec: TutorialSpec, ionic_model: str | No
             field_name=field_name,
             description=description,
         ))
-    for var in _exported_ionic_variables(case_root, ionic_model):
+    for var in _exported_ionic_variables(case, ionic_model):
         if var == "Vm":
             continue
         artifacts.append(_instance_indexed_field_artifact(
@@ -114,7 +111,7 @@ def _predict_bidomain(case_root: Path, spec: TutorialSpec, ionic_model: str | No
         ))
     return tuple(artifacts)
 
-def _predict_eikonal(case_root: Path, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
+def _predict_eikonal(case: ElectroCase, spec: TutorialSpec, ionic_model: str | None) -> tuple[DataArtifact, ...]:
     return (
         _instance_indexed_field_artifact(
             solver="eikonal",
@@ -123,15 +120,10 @@ def _predict_eikonal(case_root: Path, spec: TutorialSpec, ionic_model: str | Non
         ),
     )
 
-def _predict_ecg(case_root: Path) -> tuple[DataArtifact, ...]:
-    properties = case_root / "constant" / "electroProperties"
-    if not properties.exists():
-        return ()
-    if not electro_properties_has_block(properties, "ecgDomains"):
-        return ()
-    text = properties.read_text()
+def _predict_ecg(case: ElectroCase) -> tuple[DataArtifact, ...]:
+    solvers = {str(value) for key, value in case.leaves.get(ECG, {}).items() if key.endswith(".ecgSolver")}
     artifacts: list[DataArtifact] = []
-    if "pseudoECG" in text:
+    if "pseudoECG" in solvers:
         artifacts.append(DataArtifact(
             artifact_id="ecg_pseudo_ecg",
             path_pattern="postProcessing/pseudoECG.dat",
@@ -140,7 +132,7 @@ def _predict_ecg(case_root: Path) -> tuple[DataArtifact, ...]:
             produced_by="pseudoECG",
             instance_indexed=False,
         ))
-    if "torsoECG" in text:
+    if "torsoECG" in solvers:
         artifacts.append(DataArtifact(
             artifact_id="ecg_torso_ecg",
             path_pattern="postProcessing/torsoECG.dat",
@@ -151,11 +143,8 @@ def _predict_ecg(case_root: Path) -> tuple[DataArtifact, ...]:
         ))
     return tuple(artifacts)
 
-def _predict_purkinje(case_root: Path) -> tuple[DataArtifact, ...]:
-    properties = case_root / "constant" / "electroProperties"
-    if not properties.exists():
-        return ()
-    if not coeffs_has_block(properties, "conductionNetworkDomains"):
+def _predict_purkinje(case: ElectroCase) -> tuple[DataArtifact, ...]:
+    if not case.leaves.get(CONDUCTION_SYSTEM):
         return ()
     return (
         DataArtifact(
@@ -176,11 +165,8 @@ def _predict_purkinje(case_root: Path) -> tuple[DataArtifact, ...]:
         ),
     )
 
-def _predict_verification(case_root: Path) -> tuple[DataArtifact, ...]:
-    properties = case_root / "constant" / "electroProperties"
-    if not properties.exists():
-        return ()
-    verifier_type = detect_verification_model_type(properties)
+def _predict_verification(case: ElectroCase) -> tuple[DataArtifact, ...]:
+    verifier_type = verification_model_type(case)
     if verifier_type is None:
         return ()
     return (
@@ -204,16 +190,13 @@ def _predict_verification(case_root: Path) -> tuple[DataArtifact, ...]:
         ),
     )
 
-def _predict_active_tension(case_root: Path, solver: str) -> tuple[DataArtifact, ...]:
-    if solver == "singleCellSolver":
+def _predict_active_tension(case: ElectroCase, model: str) -> tuple[DataArtifact, ...]:
+    if model == "singleCell":
         return ()
-    properties = case_root / "constant" / "electroProperties"
-    if not properties.exists():
-        return ()
-    at_model = detect_active_tension_model_name(properties)
+    at_model = active_tension_model_name(case)
     if at_model is None:
         return ()
-    variables = _exported_active_tension_variables(case_root)
+    variables = _exported_active_tension_variables(case)
     return tuple(
         DataArtifact(
             artifact_id=f"active_tension_{var}_series",
@@ -227,29 +210,15 @@ def _predict_active_tension(case_root: Path, solver: str) -> tuple[DataArtifact,
         for var in variables
     )
 
-_SOLVER_HANDLERS: dict[str, SolverHandler] = {
-    "singleCellSolver": _predict_single_cell,
-    "monodomainSolver": _predict_monodomain,
-    "bidomainSolver": _predict_bidomain,
-    "eikonalSolver": _predict_eikonal,
+_MODEL_HANDLERS: dict[str, SolverHandler] = {
+    "singleCell": _predict_single_cell,
+    "monodomain": _predict_monodomain,
+    "bidomain": _predict_bidomain,
+    "eikonal": _predict_eikonal,
 }
 
-def _read_solver_and_ionic(case_root: Path) -> tuple[str, str | None] | None:
-    properties = case_root / "constant" / "electroProperties"
-    if not properties.exists():
-        return None
-    try:
-        solver = detect_myocardium_solver_name(properties)
-    except KeyError:
-        return None
-    try:
-        ionic = detect_ionic_model_name(properties)
-    except KeyError:
-        ionic = None
-    return solver, ionic
-
 def _workflow_runs_a_solver(spec: TutorialSpec | None) -> bool:
-    """False for a workflow that states its steps and runs no solver command: ``electroProperties`` then only configures a utility, as for ``ionicHeterogeneityProbe``. A parallel solve is ``mpirun`` with the solver among its arguments."""
+    """False for a workflow that states its steps and runs no solver command: the electro files then only configure a utility, as for ``ionicHeterogeneityProbe``. A parallel solve is ``mpirun`` with the solver among its arguments."""
     dag = spec.metadata.get("workflow_dag") if spec is not None and spec.metadata else None
     steps = dag.get("steps") if dag else None
     if not steps:
@@ -261,16 +230,20 @@ def _workflow_runs_a_solver(spec: TutorialSpec | None) -> bool:
 def predict_cardiac_artifacts(case_root: Path, spec: TutorialSpec | None) -> tuple[DataArtifact, ...]:
     if not _workflow_runs_a_solver(spec):
         return ()
-    read = _read_solver_and_ionic(case_root)
-    if read is None:
+    try:
+        case = read_electro_case(case_root)
+    except (OSError, ValueError, KeyError):
         return ()
-    solver, ionic_model = read
-    handler = _SOLVER_HANDLERS.get(solver)
-    solver_derived = handler(case_root, spec, ionic_model) if handler is not None else ()
+    model = None if case is None else model_of(case)
+    if model is None:
+        return ()
+    ionic_model = next(iter(ionic_model_names(case)), None)
+    handler = _MODEL_HANDLERS.get(model)
+    solver_derived = handler(case, spec, ionic_model) if handler is not None else ()
     return (
         solver_derived
-        + _predict_ecg(case_root)
-        + _predict_purkinje(case_root)
-        + _predict_verification(case_root)
-        + _predict_active_tension(case_root, solver)
+        + _predict_ecg(case)
+        + _predict_purkinje(case)
+        + _predict_verification(case)
+        + _predict_active_tension(case, model)
     )

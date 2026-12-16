@@ -102,9 +102,7 @@ def region_of(case_root: Path, role: str) -> str | None:
     entry = layout["regions"][role]
     document_path = Path(case_root) / layout["names_in"]
     try:
-        document = FoamFile(document_path)
-        model = str(document[layout["model_key"]])
-        return str(document[f"{model}Coeffs"][entry])
+        return str(FoamFile(document_path)[entry])
     except (FileNotFoundError, KeyError, ValueError) as exc:
         raise PhysicsLayoutError(
             f"case {case_root} names region role {role!r} via {document_path}, "

@@ -4,34 +4,34 @@
     "prefix": "_",
     "why": "dictionaryKeyCheck::checkKeys and checkNamedBlocks skip every keyword starting with '_' at any depth: a case variable the case reads only through a $ macro"
   },
-  "caller_guarded": {
-    "singleCellSolver builds the model only when electroProperties.found(\"activeTensionModel\")": [
-      "$ELECTRO_MODEL_COEFFS.activeTensionModel"
-    ]
-  },
+  "caller_guarded": {},
   "unseen_reads": {
     "read by physicsModel::New in the repository's modules/physicsModel, outside the scanned src": [
       "type"
     ],
     "read by upstream OpenFOAM's ODESolver from the dictionary ionicModel, or the active-tension model's ODESolver sub-dictionary, hands to ODESolver::New": [
-      "$ELECTRO_MODEL_COEFFS.absTol",
-      "$ELECTRO_MODEL_COEFFS.maxSteps",
-      "$ELECTRO_MODEL_COEFFS.relTol",
-      "$ELECTRO_MODEL_COEFFS.solver",
-      "$ELECTRO_MODEL_COEFFS.ODESolver.absTol",
-      "$ELECTRO_MODEL_COEFFS.ODESolver.maxSteps",
-      "$ELECTRO_MODEL_COEFFS.ODESolver.relTol",
-      "$ELECTRO_MODEL_COEFFS.ODESolver.solver",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.absTol",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.maxSteps",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.relTol",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.solver",
-      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.absTol",
-      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.relTol",
-      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.solver",
-      "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.absTol",
-      "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.relTol",
-      "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.solver"
+      "absTol",
+      "maxSteps",
+      "relTol",
+      "solver",
+      "$ACTIVE_TENSION.ODESolver.absTol",
+      "$ACTIVE_TENSION.ODESolver.maxSteps",
+      "$ACTIVE_TENSION.ODESolver.relTol",
+      "$ACTIVE_TENSION.ODESolver.solver",
+      "<network>.ionic.absTol",
+      "<network>.ionic.maxSteps",
+      "<network>.ionic.relTol",
+      "<network>.ionic.solver",
+      "<domain>.personalizedTemplates.ionicModelConfig.absTol",
+      "<domain>.personalizedTemplates.ionicModelConfig.relTol",
+      "<domain>.personalizedTemplates.ionicModelConfig.solver",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModelConfig.absTol",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModelConfig.relTol",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModelConfig.solver",
+      "$ACTIVE_TENSION.absTol",
+      "$ACTIVE_TENSION.maxSteps",
+      "$ACTIVE_TENSION.relTol",
+      "$ACTIVE_TENSION.solver"
     ]
   },
   "runtime_selection": {
@@ -41,7 +41,7 @@
         "base": "electroMechanicalModel",
         "mode": "strict"
       },
-      "$ELECTRO_MECHANICAL_COEFFS.verificationModel.type": {
+      "$ELECTRO_MECHANICAL.verificationModel.type": {
         "base": "electromechanicalVerificationModel",
         "mode": "strict"
       },
@@ -49,7 +49,7 @@
         "base": "physicsModel",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.ionicModel": {
+      "ionicModel": {
         "base": "ionicModel",
         "mode": "strict"
       },
@@ -61,109 +61,108 @@
         "base": "ionicModel",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.electrophysicsAdvanceScheme": {
+      "electrophysicsAdvanceScheme": {
         "base": "electrophysicsAdvanceScheme",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.verificationModel.type": {
+      "verificationModel.type": {
         "base": "electroVerificationModel",
         "mode": "polymorphic"
       },
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.verificationModel.type": {
+      "<network>.verificationModel.type": {
         "base": "graphVerificationModel",
         "mode": "strict",
         "why": "The Purkinje graph and the PVJ coupling each have their own verifier table, separate from the myocardium-side electroVerificationModel."
       },
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.verificationModel.type": {
+      "<network>.coupling.verificationModel.type": {
         "base": "couplingVerificationModel",
         "mode": "strict"
       },
-      "ecgDomains.<name>.ecgSolver": {
+      "<domain>.ecgSolver": {
         "base": "ecgSolver",
         "mode": "strict"
       },
-      "ecgDomains.<name>.ecgVerificationModel": {
+      "<domain>.ecgVerificationModel": {
         "base": "ecgVerificationModel",
         "mode": "polymorphic",
         "why": "ecgVerificationModel.H declares a runtime selection table; the bath/pseudo/eikonal verifiers register against the same base."
       },
-      "ecgDomains.<name>.verificationModel.type": {
+      "<domain>.verificationModel.type": {
         "base": "ecgVerificationModel",
         "mode": "strict",
         "why": "ecgVerificationModel.C reads verificationModel.type (lookupOrDefault<word>, 'none' when absent)."
       },
-      "ecgDomains.<name>.coupling.electroDomainCoupler": {
-        "base": "electroDomainCoupler",
-        "mode": "strict"
-      },
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.conductionSystemSolver": {
+      "<network>.conductionSystemSolver": {
         "base": "conductionSystemSolver",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.ionicModel": {
+      "<network>.ionic.ionicModel": {
         "base": "ionicModel",
         "mode": "subset",
         "why": "Purkinje uses a subset of the ionicModel hierarchy."
       },
-      "$ELECTRO_MODEL_COEFFS.activeTensionModel": {
+      "$ACTIVE_TENSION.activeTensionModel": {
         "base": "activeTensionModel",
         "mode": "strict"
       },
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.electroDomainCoupler": {
+      "<network>.coupling.type": {
         "base": "electroDomainCoupler",
         "mode": "strict"
       }
     },
     "not_runtime_selected": {
-      "$ELECTRO_MODEL_COEFFS.solutionAlgorithm": "explicit/implicit, the menu myocardiumDomain.C hands dictionaryKeyCheck::getWord",
-      "$ELECTRO_MODEL_COEFFS.tissue": "tissue enum",
-      "$ELECTRO_MODEL_COEFFS.sex": "biological-sex selector",
-      "$ELECTRO_MODEL_COEFFS.dimension": "1D/2D/3D",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.dimension": "the same 1D/2D/3D selector at Purkinje scope: ionicSelector maps the word to a flag, there is no runtime table",
-      "$ELECTRO_MODEL_COEFFS.couplingSignal": "plain word",
-      "$ELECTRO_MODEL_COEFFS.bathHeartPhiETrace": "zeroGradient/global, an Enum read with no default by heartPhiETrace.C: no runtime table, no registered classes",
-      "$ELECTRO_MODEL_COEFFS.timeCouplingScheme": "a plain lookupOrDefault<word> compared against two literals in myocardiumDomain.C, with a FatalError otherwise: no runtime table, no registered classes",
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.couplingMode": "plain word",
-      "$ELECTRO_MODEL_COEFFS.verificationModel.fdaBathVariant": "groundElectrode/electrodePair selects the outer bath boundary-condition layout for the FDA bath-bidomain verifier; an Enum read with no default by manufacturedFDABathBidomainVerifier.C",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.tissue": "tissue enum at Purkinje scope",
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.pvjKernel": "selects the PVJ spatial-spreading kernel from the menu pvjCoupler.C hands dictionaryKeyCheck::getWord",
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.pvjCouplingScheme": "selects explicit vs split implicit source assembly by a plain word compared in reactionDiffusionPvjCoupler.C and read through dictionaryKeyCheck::getWord in eikonalMonodomainPvjCoupler.C",
-      "myocardiumSolver": "a UNION of the electroModel table, the myocardiumSolver table and the eikonalMyocardiumDomain factory: no single base to check against",
-      "$ELECTRO_MODEL_COEFFS.conductionNetworkDomains.<name>.conductionSystemDomain": "a single accepted value (purkinjeGraphModel), registered in no table",
-      "$ELECTRO_MODEL_COEFFS.batchedIntegrator": "selects the ODE integrator for compactBatched GPU models (euler / rushLarsen, the two values batchedIonicModel.H accepts and otherwise fails on): an internal solver-algorithm enum with no runtime table",
+      "solutionAlgorithm": "explicit/implicit, the menu myocardiumDomain.C hands dictionaryKeyCheck::getWord",
+      "tissue": "tissue enum",
+      "sex": "biological-sex selector",
+      "dimension": "1D/2D/3D",
+      "<network>.ionic.dimension": "the same 1D/2D/3D selector at Purkinje scope: ionicSelector maps the word to a flag, there is no runtime table",
+      "$ACTIVE_TENSION.couplingSignal": "plain word",
+      "bathHeartPhiETrace": "zeroGradient/global, an Enum read with no default by heartPhiETrace.C: no runtime table, no registered classes",
+      "timeCouplingScheme": "a plain lookupOrDefault<word> compared against two literals in myocardiumDomain.C, with a FatalError otherwise: no runtime table, no registered classes",
+      "<network>.coupling.couplingMode": "plain word",
+      "verificationModel.fdaBathVariant": "groundElectrode/electrodePair selects the outer bath boundary-condition layout for the FDA bath-bidomain verifier; an Enum read with no default by manufacturedFDABathBidomainVerifier.C",
+      "<network>.ionic.tissue": "tissue enum at Purkinje scope",
+      "<network>.coupling.pvjKernel": "selects the PVJ spatial-spreading kernel from the menu pvjCoupler.C hands dictionaryKeyCheck::getWord",
+      "<network>.coupling.pvjCouplingScheme": "selects explicit vs split implicit source assembly by a plain word compared in reactionDiffusionPvjCoupler.C and read through dictionaryKeyCheck::getWord in eikonalMonodomainPvjCoupler.C",
+      "<network>.conductionSystemDomain": "a single accepted value (purkinjeGraphModel), registered in no table",
+      "batchedIntegrator": "selects the ODE integrator for compactBatched GPU models (euler / rushLarsen, the two values batchedIonicModel.H accepts and otherwise fails on): an internal solver-algorithm enum with no runtime table",
       "$PRE_PACING.batchedIntegrator": "euler/rushLarsen, the single cell's batchedIntegrator: a plain word batchedIonicModel.H compares against two literals",
       "$PRE_PACING.regions.<region_name>.batchedIntegrator": "euler/rushLarsen, the single cell's batchedIntegrator: a plain word batchedIonicModel.H compares against two literals",
-      "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
-      "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
-      "$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
-      "torso.interfaceConductivityInterpolation": "an Enum read with no default by passiveConductor.C",
-      "torsoCoupling": "bath/leadField, a plain word torsoCoupling.C checks against two literals",
-      "ecgDomains.<name>.conductivitySource": "uniform/field, the conductivitySource word conductivityFieldIO.C parses, read from the ECG domain entry by leadFieldConductor.C",
-      "ecgDomains.<name>.verificationModel.reference": "slab/layered/wallCurrent, an Enum read by manufacturedLeadFieldECGVerifier.C",
-      "ecgDomains.<name>.verificationModel.solution": "transmission/bathShell, an Enum read by manufacturedShellLeadFieldECGVerifier.C",
-      "$ELECTRO_MODEL_COEFFS.verificationModel.outerClosure": "insulated/grounded, an Enum read by manufacturedShellBathBidomainVerifier.C",
-      "$ELECTRO_MODEL_COEFFS.verificationModel.parameterSet": "default/alternate, a plain word manufacturedShellBathBidomainVerifier.C compares against two literals",
-      "$ELECTRO_MODEL_COEFFS.conductivitySource": "uniform dict literal / field read from disk, parsed as a plain word by conductivityFieldIO.C",
-      "ecgDomains.<name>.verificationModel.dimension": "1D/2D/3D, a plain word (cfg.lookup) in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C",
-      "ecgDomains.<name>.verificationModel.template": "singleEvent/sine, a plain lookupOrDefault<word> manufacturedTemplate.H compares with \"sine\" only",
-      "ecgDomains.<name>.verificationModel.domain": "cube/shell, a plain lookupOrDefault<word> compared against two literals in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C, with a FatalError otherwise",
-      "ecgDomains.<name>.personalizedTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
-      "$ELECTRO_MECHANICAL_COEFFS.activeTensionTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
-      "$ELECTRO_MECHANICAL_COEFFS.activeTensionSignal": "electro/templates, the menu sequentialElectroMechanical.C hands dictionaryKeyCheck::getWord",
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.seedProfile": "flat/front/curvedFront, the menu eikonalPvjCoupler.C hands dictionaryKeyCheck::getWord",
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.verificationModel.reference": "discrete/continuum, a plain word coupled1D3DMonodomainVerifier.C compares, any other value fatal",
-      "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.verificationModel.tissueField": "box/shell, a plain word coupled1D3DMonodomainVerifier.C compares, any other value fatal",
-      "$ELECTRO_MODEL_COEFFS.verificationModel.seedProfile": "flat/exact, the menu manufacturedRadialEikonalVerifier.C checks with dictionaryKeyCheck::checkValue"
+      "ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
+      "ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
+      "ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
+      "$TORSO.interfaceConductivityInterpolation": "an Enum read with no default by passiveConductor.C",
+      "torsoCoupling": "none/bath/leadField, checked by dictionaryKeyCheck::checkValue in torsoCoupling.C",
+      "<domain>.conductivitySource": "uniform/field, the conductivitySource word conductivityFieldIO.C parses, read from the ECG domain entry by leadFieldConductor.C",
+      "<domain>.verificationModel.reference": "slab/layered/wallCurrent, an Enum read by manufacturedLeadFieldECGVerifier.C",
+      "<domain>.verificationModel.solution": "transmission/bathShell, an Enum read by manufacturedShellLeadFieldECGVerifier.C",
+      "verificationModel.outerClosure": "insulated/grounded, an Enum read by manufacturedShellBathBidomainVerifier.C",
+      "verificationModel.parameterSet": "default/alternate, a plain word manufacturedShellBathBidomainVerifier.C compares against two literals",
+      "conductivitySource": "uniform dict literal / field read from disk, parsed as a plain word by conductivityFieldIO.C",
+      "<domain>.verificationModel.dimension": "1D/2D/3D, a plain word (cfg.lookup) in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C",
+      "<domain>.verificationModel.template": "singleEvent/sine, a plain lookupOrDefault<word> manufacturedTemplate.H compares with \"sine\" only",
+      "<domain>.verificationModel.domain": "cube/shell, a plain lookupOrDefault<word> compared against two literals in manufacturedPseudoECGVerifier.C and manufacturedEikonalECGVerifier.C, with a FatalError otherwise",
+      "<domain>.personalizedTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
+      "$ELECTRO_MECHANICAL.activeTensionSignal": "electro/templates, the menu sequentialElectroMechanical.C hands dictionaryKeyCheck::getWord",
+      "<network>.coupling.seedProfile": "flat/front/curvedFront, the menu eikonalPvjCoupler.C hands dictionaryKeyCheck::getWord",
+      "<network>.coupling.verificationModel.reference": "discrete/continuum, a plain word coupled1D3DMonodomainVerifier.C compares, any other value fatal",
+      "<network>.coupling.verificationModel.tissueField": "box/shell, a plain word coupled1D3DMonodomainVerifier.C compares, any other value fatal",
+      "verificationModel.seedProfile": "flat/exact, the menu manufacturedRadialEikonalVerifier.C checks with dictionaryKeyCheck::checkValue",
+      "electroModel": "electrophysiology/singleCell, checked by dictionaryKeyCheck::checkValue in electroDictionaries.C: no runtime table",
+      "myocardiumModel": "monodomain/bidomain/eikonal, checked by dictionaryKeyCheck::checkValue in electroDictionaries.C; electrophysicsSystemBuilder builds the model from the word, no runtime table"
     },
     "internal_bases": {
-      "electroModel": "a lower-level table the myocardiumSolver key resolves through; its values appear in the union enum",
-      "myocardiumSolver": "a lower-level table the myocardiumSolver key resolves through; its values appear in the union enum",
+      "electroModel": "the physicsModel entry electroModel registers; the root electroProperties selects within it by electroModel, a checked word",
+      "myocardiumSolver": "electrophysicsSystemBuilder builds the monodomain and bidomain solvers from myocardiumModel through this table",
       "eikonalVerificationModel": "selected via the verificationModel subdict; no catalogue type selector"
     },
     "built_when": {
       "myocardiumDomain": {
-        "tables": ["myocardiumSolver"],
-        "why": "myocardiumDomainInterface::New builds it for every myocardiumSolver the myocardiumSolver table registers."
+        "tables": [
+          "myocardiumSolver"
+        ],
+        "why": "myocardiumDomainInterface::New builds it for every myocardium model the myocardiumSolver table registers."
       }
     }
   }

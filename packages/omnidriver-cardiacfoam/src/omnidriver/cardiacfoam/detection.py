@@ -1,123 +1,51 @@
-from pathlib import Path
+"""What a case's electro files select, read as the C++ reads them (``electro_files.ElectroCase``)."""
 
-from foamlib import FoamFile
+from __future__ import annotations
 
+from typing import Any
 
-def _read_top_level(electro_properties_path: Path, key: str) -> str:
-    try:
-        value = FoamFile(electro_properties_path)[key]
-    except (KeyError, ValueError) as exc:
-        raise KeyError(
-            f"Could not determine {key} from {electro_properties_path}"
-        ) from exc
-    return str(value)
+from .electro_files import ACTIVE_TENSION, MYOCARDIUM, ElectroCase
 
 
-def detect_myocardium_solver_name(electro_properties_path: Path) -> str:
-    return _read_top_level(electro_properties_path, "myocardiumSolver")
+def _names(value: Any) -> tuple[str, ...]:
+    return (value,) if isinstance(value, str) else tuple(str(item) for item in value)
 
 
-def detect_electro_coeffs_scope(electro_properties_path: Path) -> str:
-    return f"{detect_myocardium_solver_name(electro_properties_path)}Coeffs"
+def model_of(case: ElectroCase) -> str | None:
+    """``singleCell``, or the myocardium model of an electrophysiology case; ``None`` when the files name neither."""
+    if case.selectors.get("electroModel") == "singleCell":
+        return "singleCell"
+    model = case.selectors.get("myocardiumModel")
+    return None if model is None else str(model)
 
 
-def _coeffs_scope(electro_properties_path: Path):
-    """Return the FoamFile.SubDict for the active <solver>Coeffs block."""
-    scope = detect_electro_coeffs_scope(electro_properties_path)
-    try:
-        return FoamFile(electro_properties_path)[scope]
-    except (KeyError, ValueError) as exc:
-        raise KeyError(
-            f"Could not determine {scope} from {electro_properties_path}"
-        ) from exc
+def ionic_model_names(case: ElectroCase) -> tuple[str, ...]:
+    """The cell model's ``ionicModel``, or each ``ionicModels`` block's in order; empty when no cell model is read."""
+    cell_model = case.cell_model()
+    if "ionicModel" in cell_model:
+        return (str(cell_model["ionicModel"]),)
+    blocks = [key.split(".")[1] for key in cell_model if key.startswith("ionicModels.") and key.endswith(".ionicModel")]
+    return tuple(str(cell_model[f"ionicModels.{block}.ionicModel"]) for block in dict.fromkeys(blocks))
 
 
-def detect_ionic_model_name(electro_properties_path: Path) -> str:
-    """Return the ionicModel value from the active <solver>Coeffs block."""
-    coeffs = _coeffs_scope(electro_properties_path)
-    scope = detect_electro_coeffs_scope(electro_properties_path)
-    try:
-        return str(coeffs["ionicModel"])
-    except KeyError as exc:
-        raise KeyError(
-            f"Could not determine ionicModel from {electro_properties_path} "
-            f"(scope {scope!r})"
-        ) from exc
+def ionic_export_list(case: ElectroCase) -> tuple[str, ...] | None:
+    """The names the cell model's ``outputVariables.export`` lists, or ``None`` when it lists none."""
+    export = case.cell_model().get("outputVariables.export")
+    return None if export is None else _names(export)
 
 
-def detect_ionic_export_list(
-    electro_properties_path: Path,
-) -> tuple[str, ...] | None:
-    """Return the names declared in <solver>Coeffs.outputVariables.ionic.export ( ... ).
-
-    Scoped to the active solver's Coeffs block, so an export list belonging to
-    an inactive solver's Coeffs block cannot leak in.
-    """
-    try:
-        coeffs = _coeffs_scope(electro_properties_path)
-        export = coeffs["outputVariables"]["ionic"]["export"]
-    except (KeyError, ValueError):
-        return None
-    if isinstance(export, str):
-        return (export,)
-    return tuple(str(t) for t in export)
+def active_tension_model_name(case: ElectroCase) -> str | None:
+    """activeTensionProperties' ``activeTensionModel`` when the C++ reads the file."""
+    model = case.leaves.get(ACTIVE_TENSION, {}).get("activeTensionModel")
+    return None if model is None else str(model)
 
 
-def electro_properties_has_block(
-    electro_properties_path: Path,
-    block_name: str,
-) -> bool:
-    """Return True if ``electro_properties_path`` declares a top-level OpenFOAM block."""
-    try:
-        value = FoamFile(electro_properties_path)[block_name]
-    except (KeyError, ValueError):
-        return False
-    return hasattr(value, "keys")
+def active_tension_export_list(case: ElectroCase) -> tuple[str, ...] | None:
+    export = case.leaves.get(ACTIVE_TENSION, {}).get("outputVariables.export")
+    return None if export is None else _names(export)
 
 
-def coeffs_has_block(
-    electro_properties_path: Path,
-    block_name: str,
-) -> bool:
-    """Return True if the active ``<solver>Coeffs`` block declares the OpenFOAM block ``block_name``."""
-    try:
-        value = _coeffs_scope(electro_properties_path)[block_name]
-    except (KeyError, ValueError):
-        return False
-    return hasattr(value, "keys")
-
-
-def detect_verification_model_type(
-    electro_properties_path: Path,
-) -> str | None:
-    """Return the value of ``verificationModel.type`` inside the active ``<solver>Coeffs`` block."""
-    try:
-        coeffs = _coeffs_scope(electro_properties_path)
-        return str(coeffs["verificationModel"]["type"])
-    except (KeyError, ValueError):
-        return None
-
-
-def detect_active_tension_model_name(
-    electro_properties_path: Path,
-) -> str | None:
-    """Return the ``activeTensionModel`` value from inside ``<solver>Coeffs``."""
-    try:
-        coeffs = _coeffs_scope(electro_properties_path)
-        return str(coeffs["activeTensionModel"])
-    except (KeyError, ValueError):
-        return None
-
-
-def detect_active_tension_export_list(
-    electro_properties_path: Path,
-) -> tuple[str, ...] | None:
-    """Return the names declared in <solver>Coeffs.outputVariables.activeTension.export ( ... )."""
-    try:
-        coeffs = _coeffs_scope(electro_properties_path)
-        export = coeffs["outputVariables"]["activeTension"]["export"]
-    except (KeyError, ValueError):
-        return None
-    if isinstance(export, str):
-        return (export,)
-    return tuple(str(t) for t in export)
+def verification_model_type(case: ElectroCase) -> str | None:
+    """myocardiumProperties' ``verificationModel.type``."""
+    verifier = case.leaves.get(MYOCARDIUM, {}).get("verificationModel.type")
+    return None if verifier is None else str(verifier)

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from omnidriver.cardiacfoam.dict_entries_catalog import HETEROGENEITY_MODELS
+from omnidriver.cardiacfoam.electro_files import (
+    ACTIVE_TENSION, CONDUCTION_SYSTEM, ECG, ELECTRO_FILES, IONIC, MYOCARDIUM, TORSO,
+)
+from omnidriver.cardiacfoam.solver_coupling import DEFAULT_CONDUCTION_SOLVER as _DEFAULT_CONDUCTION_SOLVER
 from omnidriver.cardiacfoam.solver_coupling import SOLVER_COMPATIBILITY_RULES
 from omnidriver.core.planning_types import diagnostic
 from omnidriver.openfoam.literals import switch_value
@@ -22,168 +25,134 @@ def _diagnostic_from_phase(phase: str, field: str, message: str, level: str) -> 
 
 def _catalogued(driver_path: str, value: Any) -> bool:
     """Whether the catalogue lists ``value``; a name it lacks may be one the scan registered, so a rule never refuses it."""
-    from .record_key_validation import _ELECTRO_ENTRIES_BY_PATH
+    from .record_key_validation import ELECTRO_ENTRIES_BY_PATH
 
-    entry = _ELECTRO_ENTRIES_BY_PATH.get(driver_path)
+    entry = ELECTRO_ENTRIES_BY_PATH.get(driver_path)
     return entry is not None and value in entry.enum_values
 
 
 # Block-presence virtual keys: a catalogue entry gated on `$..._present`
-# applies only to a context that holds a leaf under the block. Without one the
-# block stays off, so plain bidomain gets no torso leaves.
+# applies only to a context that holds a leaf under the block.
 _VIRTUAL_PRESENCE_TRIGGERS: tuple[tuple[str, str], ...] = (
-    ("torso.", "$torso_present"),
-    ("ecgDomains.", "$ecgDomains_present"),
-    ("conductionNetworkDomains.", "$conductionNetworkDomains_present"),
     # A single-cell run with no stimulus is legal: stimulusIO returns a
     # no-op protocol when the sub-dict is absent. Gating the stimulus family
-    # on presence rather than on myocardiumSolver keeps the builder from
-    # inventing stim_amplitude/nstim1 defaults and quietly pacing a case
-    # that asked for none.
+    # on presence keeps a case that asked for none from being refused for
+    # its stim_amplitude/nstim1.
     ("singleCellStimulus.", "$singleCellStimulus_present"),
     ("externalStimulus.", "$externalStimulus_present"),
 )
 
+#: Set true or false, never left out: the cell model reads ionicModel and its siblings, or ionicModels' blocks.
+_IONIC_MODELS_PRESENT = "$ionicModels_present"
+
 _HETEROGENEITY_SUPPORTED = "$ionicHeterogeneity_supported"
 
 #: What a study writes to set each virtual key a catalogue predicate names: the block whose presence sets it, or the
-#: real key whose values do (a solver set by the record is not one a study can change).
+#: real key whose values do (a model set by the record is not one a study can change).
 VIRTUAL_KEY_SOURCES: dict[str, dict[str, Any]] = {
     **{virtual_key: {"block": prefix.removesuffix(".")} for prefix, virtual_key in _VIRTUAL_PRESENCE_TRIGGERS},
+    _IONIC_MODELS_PRESENT: {"block": "ionicModels"},
     _HETEROGENEITY_SUPPORTED: {"ionicModel": sorted(HETEROGENEITY_MODELS)},
 }
+
+_PERSONALIZED_TEMPLATES_SUFFIX = ".personalizedTemplates."
 
 
 def infer_virtual_presence(ctx: dict[str, Any], *, empty_blocks: "frozenset[str]" = frozenset()) -> None:
     """Set, in place, the virtual keys that a leaf of `ctx` under a block
-    implies, and for each ECG domain holding ``personalizedTemplates`` the
+    implies, ``$ionicModels_present``, and for each ECG domain holding ``personalizedTemplates`` the
     domain's own ``$personalizedTemplates_present`` and the block's
     ``$regionStates_present``, false without regionStates. A block named in
-    ``empty_blocks`` (the case holds it with no leaf) counts as present. Idempotent."""
+    ``empty_blocks`` (the file holds it with no leaf) counts as present. Idempotent."""
     for prefix, virtual_key in _VIRTUAL_PRESENCE_TRIGGERS:
         if virtual_key in ctx:
             continue
-        if prefix.removesuffix(".") in empty_blocks:
+        if prefix.removesuffix(".") in empty_blocks or any(key.startswith(prefix) for key in ctx):
             ctx[virtual_key] = True
-            continue
-        for existing_key in ctx:
-            if existing_key.startswith(prefix):
-                ctx[virtual_key] = True
-                break
+    ctx.setdefault(_IONIC_MODELS_PRESENT, any(key.startswith("ionicModels.") for key in ctx))
     for existing_key in [key for key in ctx if key.startswith("regions.") and ".singleCellStimulus." in key]:
         ctx[existing_key.split(".singleCellStimulus.")[0] + ".$singleCellStimulus_present"] = True
-    for existing_key in [key for key in ctx if key.startswith(_ECG_DOMAIN_PREFIX) and _PERSONALIZED_TEMPLATES_SUFFIX in key]:
+    for existing_key in [key for key in ctx if _PERSONALIZED_TEMPLATES_SUFFIX in key and not key.startswith("$")]:
         domain = existing_key.split(_PERSONALIZED_TEMPLATES_SUFFIX)[0]
         ctx[domain + ".$personalizedTemplates_present"] = True
         templates = domain + _PERSONALIZED_TEMPLATES_SUFFIX
         ctx[templates + "$regionStates_present"] = templates + "regionStates" in ctx
 
-    if ctx.get("myocardiumSolver") == "eikonalSolver" or ctx.get("ionicModel") in HETEROGENEITY_MODELS:
+    if ctx.get("myocardiumModel") == "eikonal" or ctx.get("ionicModel") in HETEROGENEITY_MODELS:
         ctx[_HETEROGENEITY_SUPPORTED] = True
 
 
+_NETWORKS = CONDUCTION_SYSTEM + "."
+_ECG = ECG + "."
+_CONDUCTION_SOLVER = ".conductionSystemSolver"
+_COUPLING = ".coupling."
 
-_CONDUCTION_SOLVER_SUFFIX = ".purkinjeGraphModelCoeffs.conductionSystemSolver"
-_COUPLER_SUFFIX = ".electroDomainCoupler"
-_NETWORK_REF_SUFFIX = ".conductionNetworkDomain"
-_CONDUCTION_NET_PREFIX = "conductionNetworkDomains."
-_DOMAIN_COUPLINGS_PREFIX = "domainCouplings."
+
+def _networks(context: dict[str, Any]) -> list[str]:
+    """The conduction networks with a leaf in ``context``."""
+    return sorted({key[len(_NETWORKS):].split(".", 1)[0] for key in context if key.startswith(_NETWORKS)})
+
+
+def _couplings(context: dict[str, Any]) -> list[tuple[str, str]]:
+    """``(network, prefix of its coupling's keys)`` for each network holding a ``coupling`` block."""
+    return [
+        (network, f"{_NETWORKS}{network}{_COUPLING}") for network in _networks(context)
+        if any(key.startswith(f"{_NETWORKS}{network}{_COUPLING}") for key in context)
+    ]
 
 
 def _evaluate_solver_coupling(context: dict[str, Any]) -> list["StrictDiagnostic"]:
-    """Check each explicit coupling against the network it names, as the C++ system builder resolves it."""
+    """Check each network's coupling against the network's solver and the myocardium model, as the C++ system builder
+    resolves it."""
     errors: list["StrictDiagnostic"] = []
-    myocardium = context.get("myocardiumSolver")
+    myocardium = context.get("myocardiumModel")
     if myocardium is None:
         return errors
-
-    coupling_blocks = sorted({
-        key.rsplit(".", 1)[0]
-        for key in context
-        if key.startswith(_DOMAIN_COUPLINGS_PREFIX)
-        and key.endswith((_NETWORK_REF_SUFFIX, _COUPLER_SUFFIX))
-    })
-    declared_networks = _declared_conduction_networks(context)
-    for block in coupling_blocks:
-        reference_key = block + _NETWORK_REF_SUFFIX
-        network = context.get(reference_key)
-        if network is None or str(network) not in declared_networks:
-            # Required-field and block-reference checks own these errors.
-            # Never substitute another declared network for an absent target.
-            continue
-
-        solver_key = (
-            _CONDUCTION_NET_PREFIX + str(network) + _CONDUCTION_SOLVER_SUFFIX
-        )
-        purkinje = context.get(solver_key)
-        coupler_key = block + _COUPLER_SUFFIX
-        actual = context.get(coupler_key)
+    for network, coupling in _couplings(context):
+        purkinje = context.get(f"{_NETWORKS}{network}{_CONDUCTION_SOLVER}", _DEFAULT_CONDUCTION_SOLVER)
+        field = f"{network}.coupling.type"
+        actual = context.get(coupling + "type")
         rule = next((
             candidate for candidate in SOLVER_COMPATIBILITY_RULES
-            if candidate["myocardium_solver"] == myocardium
-            and purkinje is not None
-            and candidate["purkinje_solver"] in (purkinje, "*")
+            if candidate["myocardium_model"] == myocardium and candidate["purkinje_solver"] in (purkinje, "*")
         ), None)
-
         if rule is None:
             errors.append(_diagnostic_from_phase(
-                phase="physics",
-                field=coupler_key,
+                phase="physics", field=field, level="warning",
                 message=(
-                    f"Solver coupling compatibility is unknown for {block}: "
-                    f"myocardiumSolver={myocardium}, "
-                    f"conductionNetworkDomain={network!r}, "
-                    f"conductionSystemSolver={purkinje!r}. "
-                    "No applicable compatibility rule is available."
+                    f"Solver coupling compatibility is unknown for network {network!r}: myocardiumModel={myocardium}, "
+                    f"conductionSystemSolver={purkinje!r}. No applicable compatibility rule is available."
                 ),
-                level="warning",
             ))
             continue
-
         if not rule["valid"]:
             errors.append(_diagnostic_from_phase(
-                phase="physics",
-                field=coupler_key,
+                phase="physics", field=field, level="error",
                 message=(
-                    f"Incompatible solver pair for {block} "
-                    f"(conductionNetworkDomain={network!r}): "
-                    f"myocardiumSolver={myocardium} "
-                    f"with conductionSystemSolver={purkinje}. "
-                    f"{rule.get('reason', '')}"
+                    f"Incompatible solver pair for network {network!r}: myocardiumModel={myocardium} with "
+                    f"conductionSystemSolver={purkinje}. {rule.get('reason', '')}"
                 ).strip(),
-                level="error",
             ))
             continue
-
         required = rule.get("required_coupler")
         if required is None:
             continue
         if actual is None:
             errors.append(_diagnostic_from_phase(
-                phase="physics",
-                field=coupler_key,
+                phase="physics", field=field, level="error",
                 message=(
-                    f"electroDomainCoupler is required for {block} "
-                    f"(conductionNetworkDomain={network!r}): myocardiumSolver="
-                    f"{myocardium} + conductionSystemSolver={purkinje}; "
+                    f"{field} is required: myocardiumModel={myocardium} + conductionSystemSolver={purkinje}; "
                     f"expected {required}."
                 ),
-                level="error",
             ))
         elif actual != required:
             errors.append(_diagnostic_from_phase(
-                phase="physics",
-                field=coupler_key,
+                phase="physics", field=field, level="error",
                 message=(
-                    f"electroDomainCoupler={actual!r} is incompatible for "
-                    f"{block} (conductionNetworkDomain={network!r}) "
-                    f"with myocardiumSolver={myocardium} + "
-                    f"conductionSystemSolver={purkinje}; "
-                    f"expected {required}."
+                    f"{field}={actual!r} is incompatible with myocardiumModel={myocardium} + "
+                    f"conductionSystemSolver={purkinje}; expected {required}."
                 ),
-                level="error",
             ))
-
     return errors
 
 
@@ -191,59 +160,17 @@ def _evaluate_pvj_delay(context: dict[str, Any]) -> list["StrictDiagnostic"]:
     """reactionDiffusionPvjCoupler refuses a non-zero pvjDelay; the catalogue bounds it below."""
     return [
         _diagnostic_from_phase(
-            phase="physics", field=key,
+            phase="physics", field=f"{network}.coupling.pvjDelay",
             message=(
-                f"{key}: reactionDiffusionPvjCoupler refuses a non-zero pvjDelay; its junction delay comes from "
-                "rPvj and the junction load."
+                f"{network}.coupling.pvjDelay: reactionDiffusionPvjCoupler refuses a non-zero pvjDelay; its junction "
+                "delay comes from rPvj and the junction load."
             ),
             level="error",
         )
-        for key, value in context.items()
-        if key.startswith(_DOMAIN_COUPLINGS_PREFIX) and key.endswith(".pvjDelay")
-        and context.get(key.removesuffix(".pvjDelay") + _COUPLER_SUFFIX) == _RPVJ_COUPLER
-        and (delay := _scalar(value)) is not None and delay > 0
+        for network, coupling in _couplings(context)
+        if context.get(coupling + "type") == _RPVJ_COUPLER
+        and (delay := _scalar(context.get(coupling + "pvjDelay"))) is not None and delay > 0
     ]
-
-
-def _declared_conduction_networks(context: dict[str, Any]) -> set[str]:
-    """Names of the conductionNetworkDomains.<name> blocks with a sub-key in ``context``."""
-    declared_networks: set[str] = set()
-    for key in context:
-        if not key.startswith(_CONDUCTION_NET_PREFIX):
-            continue
-        rest = key[len(_CONDUCTION_NET_PREFIX):]
-        if "." not in rest:
-            continue
-        declared_networks.add(rest.split(".", 1)[0])
-    return declared_networks
-
-
-def _evaluate_block_references(
-    context: dict[str, Any],
-) -> list["StrictDiagnostic"]:
-    errors: list["StrictDiagnostic"] = []
-    declared_networks = _declared_conduction_networks(context)
-
-    for key, val in context.items():
-        if not (
-            key.startswith(_DOMAIN_COUPLINGS_PREFIX)
-            and key.endswith(_NETWORK_REF_SUFFIX)
-        ):
-            continue
-        referenced = str(val)
-        if referenced not in declared_networks:
-            errors.append(_diagnostic_from_phase(
-                phase="physics",
-                field=key,
-                message=(
-                    f"conductionNetworkDomain references {referenced!r} but "
-                    f"no matching block is declared under "
-                    f"conductionNetworkDomains.{referenced}.*"
-                ),
-                level="error",
-            ))
-
-    return errors
 
 
 _HETEROGENEITY_PREFIX = "ionicHeterogeneity."
@@ -276,7 +203,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
         )
         errors.append(_diagnostic_from_phase(
             phase="physics",
-            field="$ELECTRO_MODEL_COEFFS.ionicHeterogeneity",
+            field="ionicHeterogeneity",
             message=(
                 f"ionicHeterogeneity is configured but ionicModel "
                 f"{model!r} does not support transmural heterogeneity. "
@@ -310,14 +237,14 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
             if min_v >= max_v:
                 errors.append(_diagnostic_from_phase(
                     phase="physics",
-                    field=f"$ELECTRO_MODEL_COEFFS.{k}",
+                    field=k,
                     message=f"Region '{name}' range [{min_v}, {max_v}] must be strictly increasing.",
                     level="error",
                 ))
             if min_v < 0.0 or max_v > 1.0:
                 errors.append(_diagnostic_from_phase(
                     phase="physics",
-                    field=f"$ELECTRO_MODEL_COEFFS.{k}",
+                    field=k,
                     message=f"Region '{name}' range [{min_v}, {max_v}] must be within [0, 1].",
                     level="error",
                 ))
@@ -326,7 +253,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
                 if min_v < prev_max:
                     errors.append(_diagnostic_from_phase(
                         phase="physics",
-                        field=f"$ELECTRO_MODEL_COEFFS.{k}",
+                        field=k,
                         message=f"Region '{name}' range [{min_v}, {max_v}] overlaps with region '{prev_name}' [{prev_min}, {prev_max}].",
                         level="error",
                     ))
@@ -340,7 +267,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
             )
             errors.append(_diagnostic_from_phase(
                 phase="physics",
-                field="$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.gradientAxes",
+                field="ionicHeterogeneity.gradientAxes",
                 message=(
                     f"ionicHeterogeneity.gradientAxes is configured but ionicModel "
                     f"{model!r} does not support gradient-axis heterogeneity. "
@@ -372,7 +299,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
                     if float(scaling_min) <= 0:
                         errors.append(_diagnostic_from_phase(
                             phase="physics",
-                            field=f"$ELECTRO_MODEL_COEFFS.{prefix}scalingMin",
+                            field=f"{prefix}scalingMin",
                             message=f"gradientAxes.{axis}.scalingMin ({scaling_min}) must be > 0.",
                             level="error",
                         ))
@@ -383,7 +310,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
                     if float(scaling_max) <= 0:
                         errors.append(_diagnostic_from_phase(
                             phase="physics",
-                            field=f"$ELECTRO_MODEL_COEFFS.{prefix}scalingMax",
+                            field=f"{prefix}scalingMax",
                             message=f"gradientAxes.{axis}.scalingMax ({scaling_max}) must be > 0.",
                             level="error",
                         ))
@@ -394,7 +321,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
                     if float(scaling_max) < float(scaling_min):
                         errors.append(_diagnostic_from_phase(
                             phase="physics",
-                            field=f"$ELECTRO_MODEL_COEFFS.{prefix}scalingMin",
+                            field=f"{prefix}scalingMin",
                             message=(
                                 f"gradientAxes.{axis}.scalingMax ({scaling_max}) must be >= "
                                 f"scalingMin ({scaling_min})."
@@ -417,7 +344,7 @@ def _evaluate_heterogeneity(context: dict[str, Any]) -> list["StrictDiagnostic"]
                 if is_empty:
                     errors.append(_diagnostic_from_phase(
                         phase="physics",
-                        field=f"$ELECTRO_MODEL_COEFFS.{prefix}variables",
+                        field=f"{prefix}variables",
                         message=f"gradientAxes.{axis}.variables must not be empty.",
                         level="error",
                     ))
@@ -444,7 +371,7 @@ def _evaluate_tissue_compatibility(context: dict[str, Any]) -> list["StrictDiagn
     if tissue not in entry.compatible_tissues:
         errors.append(_diagnostic_from_phase(
             phase="physics",
-            field="$ELECTRO_MODEL_COEFFS.tissue",
+            field="tissue",
             message=(
                 f"tissue {tissue!r} is not in the compatible tissues for "
                 f"ionicModel {model!r}: {list(entry.compatible_tissues)}."
@@ -455,27 +382,22 @@ def _evaluate_tissue_compatibility(context: dict[str, Any]) -> list["StrictDiagn
     return errors
 
 
-_ECG_DOMAIN_PREFIX = "ecgDomains."
-_TORSO_PREFIX = "torso."
-_PERSONALIZED_TEMPLATES_SUFFIX = ".personalizedTemplates."
-
-
 def _evaluate_personalized_templates(context: dict[str, Any]) -> list["StrictDiagnostic"]:
     """Value checks of the optional eikonalECG template-generation block; its required keys are the catalogue's ``required_when``."""
     errors: list["StrictDiagnostic"] = []
     domains = {
-        key[len(_ECG_DOMAIN_PREFIX):].split(".", 1)[0]
+        key[len(_ECG):].split(".", 1)[0]
         for key in context
-        if key.startswith(_ECG_DOMAIN_PREFIX)
+        if key.startswith(_ECG)
         and _PERSONALIZED_TEMPLATES_SUFFIX in key
     }
     for domain in sorted(domains):
-        prefix = f"{_ECG_DOMAIN_PREFIX}{domain}."
+        prefix = f"{_ECG}{domain}."
         template_prefix = prefix + "personalizedTemplates."
-        field = prefix + "personalizedTemplates"
+        field = f"{domain}.personalizedTemplates"
         ecg_solver = context.get(prefix + "ecgSolver")
         if ecg_solver != "eikonalECG":
-            if not _catalogued("ecgDomains.<name>.ecgSolver", ecg_solver):
+            if not _catalogued("<domain>.ecgSolver", ecg_solver):
                 continue
             errors.append(_diagnostic_from_phase(
                 phase="physics", field=field,
@@ -533,43 +455,43 @@ def _as_switch_bool(value: Any) -> bool:
 
 
 def _evaluate_ecg_anisotropic_consistency(context: dict[str, Any]) -> list["StrictDiagnostic"]:
-    """``ecgDomains.<name>.verificationModel.anisotropic`` is yes exactly when the tissue verifier is the anisotropic one."""
+    """An ECG domain's ``verificationModel.anisotropic`` is yes exactly when the tissue verifier is the anisotropic one."""
     # A mismatch silently checks the pseudo-ECG samples against the wrong reference field.
     errors: list["StrictDiagnostic"] = []
     tissue_verifier = context.get("verificationModel.type")
     if tissue_verifier is not None and not _catalogued(
-        "$ELECTRO_MODEL_COEFFS.verificationModel.type", tissue_verifier,
+        "verificationModel.type", tissue_verifier,
     ):
         return errors
     tissue_is_anisotropic = tissue_verifier == _TISSUE_ANISOTROPIC_VERIFIER
 
     domains = {
-        key[len(_ECG_DOMAIN_PREFIX):].split(".", 1)[0]
+        key[len(_ECG):].split(".", 1)[0]
         for key in context
-        if key.startswith(_ECG_DOMAIN_PREFIX)
+        if key.startswith(_ECG)
     }
     for domain in sorted(domains):
-        prefix = f"{_ECG_DOMAIN_PREFIX}{domain}."
+        prefix = f"{_ECG}{domain}."
         # Only manufacturedPseudoECGVerifier reads `anisotropic`.
         if context.get(prefix + "verificationModel.type") != _ECG_PSEUDO_VERIFIER:
             continue
 
-        field = prefix + "verificationModel.anisotropic"
-        anisotropic = _as_switch_bool(context.get(field))
+        field = f"{domain}.verificationModel.anisotropic"
+        anisotropic = _as_switch_bool(context.get(prefix + "verificationModel.anisotropic"))
         if anisotropic == tissue_is_anisotropic:
             continue
 
         tissue_type = context.get("verificationModel.type")
         if anisotropic:
             message = (
-                f"{field} is yes, but $ELECTRO_MODEL_COEFFS.verificationModel.type "
+                f"{ECG}:{field} is yes, but {MYOCARDIUM}:verificationModel.type "
                 f"is {tissue_type!r}, not {_TISSUE_ANISOTROPIC_VERIFIER!r}. "
                 "anisotropic must match the tissue verifier actually driving the solve."
             )
         else:
             message = (
-                f"{field} is no (or unset), but "
-                f"$ELECTRO_MODEL_COEFFS.verificationModel.type is "
+                f"{ECG}:{field} is no (or unset), but "
+                f"{MYOCARDIUM}:verificationModel.type is "
                 f"{_TISSUE_ANISOTROPIC_VERIFIER!r}. anisotropic must be yes "
                 f"when the tissue verifier is {_TISSUE_ANISOTROPIC_VERIFIER!r}."
             )
@@ -591,7 +513,7 @@ def _evaluate_anisotropic_verifier_dimension(context: dict[str, Any]) -> list["S
     return [_diagnostic_from_phase(
         phase="physics", field="dimension", level="error",
         message=(
-            f"dimension is {dimension}, but $ELECTRO_MODEL_COEFFS.verificationModel.type is "
+            f"dimension is {dimension}, but {MYOCARDIUM}:verificationModel.type is "
             f"{_TISSUE_ANISOTROPIC_VERIFIER!r}, whose sin^2 field is 3D only; run it in 3D, or take the FDA field "
             "(the pseudo-ECG record's field axis, fda)."
         ),
@@ -599,7 +521,7 @@ def _evaluate_anisotropic_verifier_dimension(context: dict[str, Any]) -> list["S
 
 
 _RPVJ_COUPLER = "reactionDiffusionPvjCoupler"
-_GRAPH_FILE_SUFFIX = ".purkinjeGraphModelCoeffs.graphFile"
+
 
 
 class _Graph(NamedTuple):
@@ -624,15 +546,16 @@ def _read_graph(path: str, stamp: tuple[int, int]) -> _Graph:
 def _materialized_graphs(case_root: Path, context: dict[str, Any]) -> dict[str, tuple[str, _Graph]]:
     """Each network's graph file the case holds: its case-relative path and what it says."""
     graphs: dict[str, tuple[str, _Graph]] = {}
-    for key, name in context.items():
-        if not (key.startswith(_CONDUCTION_NET_PREFIX) and key.endswith(_GRAPH_FILE_SUFFIX)):
+    for network in _networks(context):
+        name = context.get(f"{_NETWORKS}{network}.graphFile")
+        if name is None:
             continue
         relpath = f"constant/{name}"
         path = case_root / relpath
         if not path.is_file():
             continue
         status = path.stat()
-        graphs[key[len(_CONDUCTION_NET_PREFIX):-len(_GRAPH_FILE_SUFFIX)]] = (
+        graphs[network] = (
             relpath, _read_graph(str(path.resolve()), (status.st_mtime_ns, status.st_size)),
         )
     return graphs
@@ -802,11 +725,11 @@ def _evaluate_pvj_resistance_lengths(
     from omnidriver.openfoam.literals import list_elements
 
     found: list["StrictDiagnostic"] = []
-    for key, coupler in context.items():
-        if not (key.startswith(_DOMAIN_COUPLINGS_PREFIX) and key.endswith(_COUPLER_SUFFIX)) or coupler not in _RESISTANCE_READERS:
+    for network, coupling in _couplings(context):
+        coupler = context.get(coupling + "type")
+        if coupler not in _RESISTANCE_READERS:
             continue
-        block = key[: -len(_COUPLER_SUFFIX)]
-        network = context.get(block + _NETWORK_REF_SUFFIX)
+        block = f"{network}.coupling"
         if network not in graphs or "pvjResistances" not in graphs[network][1].raw:
             continue
         relpath, graph = graphs[network]
@@ -815,7 +738,7 @@ def _evaluate_pvj_resistance_lengths(
             resistances, junctions = len(list_elements(raw["pvjResistances"])), len(list_elements(raw["pvjNodes"]))
         except (KeyError, ValueError):
             continue
-        implicit = coupler == _RPVJ_COUPLER and context.get(block + ".pvjCouplingScheme") == "implicit"
+        implicit = coupler == _RPVJ_COUPLER and context.get(coupling + "pvjCouplingScheme") == "implicit"
         if resistances == 0 or resistances == junctions or (resistances > junctions and not implicit):
             continue
         reader = (
@@ -832,19 +755,17 @@ def _evaluate_pvj_resistance_lengths(
 
 
 def _evaluate_pvj_resistance_requirement(
-    context: dict[str, Any], graphs: dict[str, tuple[str, _Graph]], electro_path: Path,
+    context: dict[str, Any], graphs: dict[str, tuple[str, _Graph]], document: str,
 ) -> list["StrictDiagnostic"]:
     """``rPvj`` is required only when the materialized graph has no ``pvjResistances``, which a ``required_when`` cannot see; an absent graph defers."""
     from omnidriver.openfoam.literals import list_elements
 
     found: list["StrictDiagnostic"] = []
-    for key, coupler in context.items():
-        if not (key.startswith(_DOMAIN_COUPLINGS_PREFIX) and key.endswith(_COUPLER_SUFFIX)) or coupler != _RPVJ_COUPLER:
+    for network, coupling in _couplings(context):
+        if context.get(coupling + "type") != _RPVJ_COUPLER:
             continue
-        block = key[: -len(_COUPLER_SUFFIX)]
-        network = context.get(block + _NETWORK_REF_SUFFIX)
-        rpvj_key = f"{block}.rPvj"
-        if network is None or rpvj_key in context or network not in graphs:
+        rpvj_key = f"{network}.coupling.rPvj"
+        if coupling + "rPvj" in context or network not in graphs:
             continue
         relpath, graph = graphs[network]
         raw = graph.raw
@@ -856,18 +777,17 @@ def _evaluate_pvj_resistance_requirement(
         found.append(diagnostic(
             "error", "missing_rpvj",
             (
-                f"conductionNetworkDomains.{network} is coupled via {_RPVJ_COUPLER} ({block}) "
+                f"network {network!r} is coupled via {_RPVJ_COUPLER} "
                 f"but neither rPvj nor a graph-provided pvjResistances list is available: the "
                 f"materialized graph file {relpath!r} has no pvjResistances, and rPvj is not "
                 f"set. reactionDiffusionPvjCoupler.C will FatalError on dict.get<scalar>(\"rPvj\")."
             ),
-            source=str(electro_path), field=rpvj_key,
+            source=document, field=rpvj_key,
         ))
     return found
 
 
-_ROOT_NODE_SUFFIX = ".purkinjeGraphModelCoeffs.rootStimulus.node"
-_PVJ_RADIUS_PATH = "$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.pvjRadius"
+_PVJ_RADIUS_PATH = "<network>.coupling.pvjRadius"
 
 
 def _vector(point: tuple[float, ...]) -> str:
@@ -879,9 +799,9 @@ def _distance_outside(point: tuple[float, ...], low: tuple[float, ...], high: tu
 
 
 def _evaluate_graph_placement(
-    context: dict[str, Any], graphs: dict[str, tuple[str, _Graph]], case_root: Path, electro_path: Path,
+    context: dict[str, Any], graphs: dict[str, tuple[str, _Graph]], document: str, mesh: Path,
 ) -> list["StrictDiagnostic"]:
-    """What the case's ``electroProperties`` and mesh say about each network's graph.
+    """What the case's ``conductionSystemProperties`` and mesh say about each network's graph.
 
     ``rootStimulus.node`` past the graph's last node is an error: ``conductionSystemDomain::readRootStimulus``
     range-checks only the graph's own ``rootNode``, and the stimulus is then added past the end of the applied-current
@@ -890,13 +810,12 @@ def _evaluate_graph_placement(
     bounding box, which no surface-grown junction is, is an error (a graph in other units than its mesh)."""
     from omnidriver.openfoam.polymesh import points_bounds
 
-    from .record_key_validation import _ELECTRO_ENTRIES_BY_PATH
+    from .record_key_validation import ELECTRO_ENTRIES_BY_PATH
 
-    document = electro_path.relative_to(case_root).as_posix()
     found: list["StrictDiagnostic"] = []
     for network, (relpath, graph) in graphs.items():
-        key = f"{_CONDUCTION_NET_PREFIX}{network}{_ROOT_NODE_SUFFIX}"
-        node = context.get(key)
+        key = f"{network}.rootStimulus.node"
+        node = context.get(_NETWORKS + key)
         if graph.nodes is not None and isinstance(node, int) and node >= graph.nodes:
             found.append(diagnostic(
                 "error", "conduction_graph_invalid",
@@ -904,15 +823,15 @@ def _evaluate_graph_placement(
                 "adds the stimulus past the end of the network's buffers without a message.",
                 source=document, field=key,
             ))
-    default_radius = float(_ELECTRO_ENTRIES_BY_PATH[_PVJ_RADIUS_PATH].default)
-    points_file = electro_path.parent / "polyMesh" / "points"
+    default_radius = float(ELECTRO_ENTRIES_BY_PATH[_PVJ_RADIUS_PATH].default)
+    points_file = mesh / "points"
     extent: tuple[tuple[float, ...], tuple[float, ...]] | None = None
     unreadable = False
-    for key, network in context.items():
-        if not (key.startswith(_DOMAIN_COUPLINGS_PREFIX) and key.endswith(_NETWORK_REF_SUFFIX)) or network not in graphs:
+    for network, coupling in _couplings(context):
+        if network not in graphs:
             continue
-        block = key[: -len(_NETWORK_REF_SUFFIX)]
-        radius = context.get(block + ".pvjRadius", default_radius)
+        block = f"{network}.coupling"
+        radius = context.get(coupling + "pvjRadius", default_radius)
         if isinstance(radius, bool) or not isinstance(radius, (int, float)):
             continue
         relpath, graph = graphs[network]
@@ -1018,7 +937,7 @@ def _decay_rate(members: list[tuple[float, list[tuple[int, float, float]]]]) -> 
 
 
 def _evaluate_pvj_stability(
-    context: dict[str, Any], graphs: dict[str, tuple[str, _Graph]], case_root: Path, electro_path: Path,
+    context: dict[str, Any], graphs: dict[str, tuple[str, _Graph]], case_root: Path, document: str, mesh: Path,
 ) -> list["StrictDiagnostic"]:
     """A junction resistance below the bound under which the tissue's Vm near the junction alternates in sign and grows.
 
@@ -1040,17 +959,16 @@ def _evaluate_pvj_stability(
     from omnidriver.openfoam.literals import list_elements
     from omnidriver.openfoam.polymesh import cells_around
 
-    from .record_key_validation import _ELECTRO_ENTRIES_BY_PATH
+    from .record_key_validation import ELECTRO_ENTRIES_BY_PATH
 
     blocks = [
-        (key[: -len(_COUPLER_SUFFIX)], context.get(key[: -len(_COUPLER_SUFFIX)] + _NETWORK_REF_SUFFIX))
-        for key, coupler in context.items()
-        if key.startswith(_DOMAIN_COUPLINGS_PREFIX) and key.endswith(_COUPLER_SUFFIX) and coupler in _PVJ_COUPLERS
-        and context.get(key[: -len(_COUPLER_SUFFIX)] + ".pvjCouplingScheme", "explicit") == "explicit"
-        and (coupler != _RPVJ_COUPLER or context.get(key[: -len(_COUPLER_SUFFIX)] + ".couplingMode") == "unidirectional")
+        (network, coupling) for network, coupling in _couplings(context)
+        if (coupler := context.get(coupling + "type")) in _PVJ_COUPLERS
+        and context.get(coupling + "pvjCouplingScheme", "explicit") == "explicit"
+        and (coupler != _RPVJ_COUPLER or context.get(coupling + "couplingMode") == "unidirectional")
+        and network in graphs
     ]
-    blocks = [(block, network) for block, network in blocks if network in graphs]
-    if not blocks or context.get("myocardiumSolver") not in ("monodomainSolver", "bidomainSolver") or (
+    if not blocks or context.get("myocardiumModel") not in ("monodomain", "bidomain") or (
         context.get("torsoCoupling") == "bath"
     ):
         return []
@@ -1064,7 +982,6 @@ def _evaluate_pvj_stability(
     chi, cm = _scalar(context.get("chi")), _scalar(context.get("cm"))
     if dt is None or chi is None or cm is None or not (dt > 0 and chi * cm > 0):
         return []
-    document = electro_path.relative_to(case_root).as_posix()
     stability_limits = ddt_stability_limits()
     if scheme not in stability_limits:
         return [diagnostic(
@@ -1075,7 +992,7 @@ def _evaluate_pvj_stability(
         )]
     limit = stability_limits[scheme]
     scale = dt / (chi * cm)
-    default_radius = float(_ELECTRO_ENTRIES_BY_PATH[_PVJ_RADIUS_PATH].default)
+    default_radius = float(ELECTRO_ENTRIES_BY_PATH[_PVJ_RADIUS_PATH].default)
     form = (
         f"dt*sum(w^2 V)/(chi*cm*sum(w V)^2*A) for a junction sharing no cells, and for junctions that share cells "
         f"the largest eigenvalue of N_lk = sum_j(w_lj w_kj V_j)/(V_l V_k R_k) times dt/(chi*cm) must stay below "
@@ -1086,21 +1003,22 @@ def _evaluate_pvj_stability(
         "lowers the bound." if context.get("solutionAlgorithm") == "explicit" else ""
     )
     found: list["StrictDiagnostic"] = []
-    for block, network in blocks:
+    for network, coupling in blocks:
+        block = f"{network}.coupling"
         graph = graphs[network][1]
         locations = graph.locations or ()
         try:
             listed = [float(item) for item in list_elements(graph.raw["pvjResistances"])] if "pvjResistances" in graph.raw else []
         except ValueError:
             continue
-        rpvj = _scalar(context.get(block + ".rPvj"))
+        rpvj = _scalar(context.get(coupling + "rPvj"))
         resistances = listed if len(listed) >= len(locations) > 0 else [rpvj] * len(locations)
-        radius = _scalar(context.get(block + ".pvjRadius", default_radius))
+        radius = _scalar(context.get(coupling + "pvjRadius", default_radius))
         if not locations or None in resistances or radius is None or not radius > 0:
             continue
         surroundings, why = None, "before the mesh exists"
         try:
-            surroundings = cells_around(electro_path.parent / "polyMesh", locations, radius)
+            surroundings = cells_around(mesh, locations, radius)
         except FileNotFoundError:
             pass
         except ValueError as exc:
@@ -1114,7 +1032,7 @@ def _evaluate_pvj_stability(
                 source=document, field=block + ".rPvj",
             ))
             continue
-        kernel = str(context.get(block + ".pvjKernel", "uniform"))
+        kernel = str(context.get(coupling + "pvjKernel", "uniform"))
         spheres = [_sphere(around, radius, kernel) for around in surroundings]
         keep = [i for i, cells in enumerate(spheres) if cells]
         spheres, resistances = [spheres[i] for i in keep], [resistances[i] for i in keep]
@@ -1156,13 +1074,10 @@ _CONDUCTIVITY_TENSORS = ("conductivity", "conductivityIntracellular", "conductiv
 _DIAGONAL = {6: (0, 3, 5), 9: (0, 4, 8)}
 
 
-def _evaluate_conductivity_diagonal(context: dict[str, Any]) -> list["StrictDiagnostic"]:
+def _evaluate_conductivity_diagonal(context: dict[str, Any], document: str) -> list["StrictDiagnostic"]:
     """A conductivity is never negative along an axis: every diagonal component of a uniform tensor is at least 0
     (0 along an axis is an insulating direction, as openCARP's g_* minimum 0 allows)."""
-    from .record_key_validation import ELECTRO_DOCUMENT
-
     errors: list["StrictDiagnostic"] = []
-    coeffs = f"{context['myocardiumSolver']}Coeffs." if context.get("myocardiumSolver") else ""
     for key in _CONDUCTIVITY_TENSORS:
         value = context.get(key)
         components = getattr(value, "value", value)
@@ -1176,92 +1091,121 @@ def _evaluate_conductivity_diagonal(context: dict[str, Any]) -> list["StrictDiag
         diagonal = [components[i] for i in indices]
         if any(item < 0 for item in diagonal):
             errors.append(diagnostic(
-                "error", "run_validation", f"{coeffs}{key} has diagonal {diagonal}; each diagonal component must be at least 0.",
-                source=ELECTRO_DOCUMENT, field=f"{coeffs}{key}", detail={"rule": {"diagonal_minimum": 0}},
+                "error", "run_validation", f"{key} has diagonal {diagonal}; each diagonal component must be at least 0.",
+                source=document, field=key, detail={"rule": {"diagonal_minimum": 0}},
             ))
     return errors
 
 
-def cross_field_diagnostics(context: dict[str, Any]) -> list["StrictDiagnostic"]:
-    """The rules between values that no single catalogue entry states.
-    ``context`` is the active ``<solver>Coeffs`` block's leaves, keyed by
-    dotted path, plus ``myocardiumSolver``."""
+def cross_field_diagnostics(context: dict[str, Any], *, myocardium: str = MYOCARDIUM) -> list["StrictDiagnostic"]:
+    """The rules between values that no single catalogue entry states, over ``context``, an
+    ``electro_files.composed_context``; ``myocardium`` names the myocardiumProperties a finding is reported in."""
     return (
         _evaluate_solver_coupling(context)
         + _evaluate_pvj_delay(context)
-        + _evaluate_block_references(context)
         + _evaluate_heterogeneity(context)
         + _evaluate_personalized_templates(context)
         + _evaluate_tissue_compatibility(context)
         + _evaluate_ecg_anisotropic_consistency(context)
         + _evaluate_anisotropic_verifier_dimension(context)
-        + _evaluate_conductivity_diagonal(context)
+        + _evaluate_conductivity_diagonal(context, myocardium)
     )
 
 
-def electro_rule_context(electro_path: Path) -> dict[str, Any]:
-    """The rule context of the ``electroProperties`` at ``electro_path``: ``myocardiumSolver``, the leaves of its
-    ``<solver>Coeffs`` block, ``torsoCoupling`` and the leaves of the top-level ``torso`` and ``ecgDomains`` blocks
-    (under ``torso.`` and ``ecgDomains.``), with the virtual presence keys they imply (:func:`infer_virtual_presence`).
-    Raises ``OSError``, ``ValueError`` or ``KeyError`` when the document cannot be read or names no solver whose block
-    it holds."""
-    from foamlib import FoamFile
+#: Why the C++ leaves each topic file unread when the root or myocardiumProperties does not declare it.
+_UNREAD_BECAUSE: dict[str, str] = {
+    MYOCARDIUM: "electroModel is not electrophysiology",
+    IONIC: "myocardiumModel eikonal integrates no cell model",
+    CONDUCTION_SYSTEM: "conductionSystem is off",
+    TORSO: "torsoCoupling is none",
+    ECG: "ecg is off",
+    ACTIVE_TENSION: "activeTension is off, or the case is not a single cell",
+}
 
-    from omnidriver.openfoam.case_rules import flatten
 
-    parsed = FoamFile(electro_path)
-    solver = parsed.get("myocardiumSolver")
-    coeffs = parsed[f"{solver}Coeffs"]
-    context = {"myocardiumSolver": str(solver), **flatten(coeffs)}
-    coupling = parsed.get("torsoCoupling")
-    if coupling is not None:
-        context["torsoCoupling"] = str(coupling)
-    for block, prefix in (("torso", _TORSO_PREFIX), ("ecgDomains", _ECG_DOMAIN_PREFIX)):
-        value = parsed.get(block)
-        if hasattr(value, "keys"):
-            context.update(flatten(value, prefix))
-    # The C++ takes the stimulus boxes from externalStimulus whenever it is found, empty or not.
-    held = frozenset(name for name in ("externalStimulus",) if hasattr(coeffs.get(name), "keys"))
-    infer_virtual_presence(context, empty_blocks=held)
-    return context
+def _entry_of(entries: tuple[Any, ...], key: str) -> Any:
+    from omnidriver.core.contracts.catalogue_paths import slot_key
+    from omnidriver.openfoam.case_rules import match_dynamic_entry
+
+    exact = next((entry for entry in entries if slot_key(entry.driver_path) == key), None)
+    if exact is not None:
+        return exact
+    match = match_dynamic_entry(key, entries)
+    return None if match is None else match[0]
+
+
+def file_diagnostics(case: Any, catalogue: Any) -> list["StrictDiagnostic"]:
+    """What the C++'s reading of the files says of ``case`` (an ``electro_files.ElectroCase``) that no single file's
+    rules can: a topic file it holds and the root does not declare, a key in a file the C++ does not read it from
+    (naming the one it does), and a key of the cell model in both its files, where ionicProperties' entry wins."""
+    from .electro_files import cell_model_owner
+
+    found: list["StrictDiagnostic"] = []
+    for name in ELECTRO_FILES:
+        if name not in case.read and case.path(name).is_file() and name in _UNREAD_BECAUSE:
+            found.append(diagnostic(
+                "warning", "electro_file_not_read",
+                f"{case.relpath(name)} is not read: {_UNREAD_BECAUSE[name]}.", source=case.relpath(name),
+            ))
+    owner = cell_model_owner(case.selectors) if IONIC in case.read else None
+    documents = {name: catalogue.entries_for(name) for name in ELECTRO_FILES}
+    for name in case.read:
+        accepted = documents[name] + (documents[IONIC] if name == owner else ())
+        for key in case.leaves[name]:
+            if _entry_of(accepted, key) is not None or _entry_of(documents[name], key.rsplit(".", 1)[0]) is not None:
+                continue
+            elsewhere = [other for other in ELECTRO_FILES if other != name and _entry_of(documents[other], key)]
+            if elsewhere:
+                found.append(diagnostic(
+                    "warning", "electro_key_misplaced",
+                    f"{case.relpath(name)}: {key} is not read from this file; the catalogue places it in "
+                    f"{' or '.join(elsewhere)}" + (
+                        f", whose cell-model keys the C++ also reads from {owner}" if IONIC in elsewhere and owner else ""
+                    ) + ".",
+                    source=case.relpath(name), field=key,
+                ))
+    if owner is not None:
+        held = {key.split(".", 1)[0] for key in case.leaves[owner]}
+        for entry in sorted(held & {key.split(".", 1)[0] for key in case.leaves[IONIC]}):
+            found.append(diagnostic(
+                "warning", "cell_model_key_in_both",
+                f"{entry} is in both {case.relpath(owner)} and {case.relpath(IONIC)}; the cell model reads "
+                f"ionicProperties' entry and ignores the other.",
+                source=case.relpath(owner), field=entry,
+            ))
+    return found
 
 
 def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDiagnostic", ...]:
-    """Every rule the resolved case at ``case_root`` violates: the catalogue's
-    relations over its ``electroProperties``, ``prePacingProperties``
-    and the Purkinje graph each conduction network names, the
-    keys the supplied C++ (``mapping``) requires, and cardiacFOAM's
-    cross-field rules. A case with no ``electroProperties``
-    violates none. ``physicsProperties``' one key is judged by ``physics_layout``."""
+    """Every rule the resolved case at ``case_root`` violates: the catalogue's relations over each electro file the
+    C++ reads (ionicProperties judged as the cell model reads it, with its owner file's entries) and over
+    ``prePacingProperties`` and the Purkinje graph each network names, the keys the supplied C++ (``mapping``)
+    requires, the files' own placement (:func:`file_diagnostics`), and cardiacFOAM's cross-field rules. A case with
+    no ``electroProperties`` violates none. ``physicsProperties``' one key is judged by ``physics_layout``."""
     from omnidriver.openfoam.case_rules import read_leaves, rule_diagnostics
 
     from .cardiacfoam_plugin import CardiacFoamPlugin
-    from .record_key_validation import _ELECTRO_ENTRIES_BY_PATH
+    from .electro_files import composed_context, read_electro_case
     from .physics_layout import region_document
 
     case_root = Path(case_root)
-    electro_path = region_document(case_root, "electro", "electroProperties")
-    if electro_path is None:
-        return ()
     try:
-        rule_context = electro_rule_context(electro_path)
+        case = read_electro_case(case_root)
     except (OSError, ValueError, KeyError) as exc:
         return (diagnostic(
-            "error", "missing_solver",
-            f"{electro_path} names no myocardiumSolver whose <solver>Coeffs block it holds: {exc!r}",
-            source=str(electro_path), field="myocardiumSolver",
+            "error", "electro_file_unreadable",
+            f"a file the case's electroProperties declares cannot be read: {exc!r}", source="constant/electroProperties",
         ),)
-    solver = rule_context["myocardiumSolver"]
-    # The cross-field rules and graph checks read the case as written; only a virtual key is spelled with "$".
-    context = {key: value for key, value in rule_context.items() if "$" not in key}
+    if case is None:
+        return ()
     catalogue = CardiacFoamPlugin.get_dictionary_catalog()
-    document = electro_path.relative_to(case_root).as_posix()
-    entries = tuple(_ELECTRO_ENTRIES_BY_PATH.values())
-    found = [
-        item if item.field in ("", "myocardiumSolver", "torsoCoupling") or item.field.startswith((_ECG_DOMAIN_PREFIX, _TORSO_PREFIX))
-        else replace(item, field=f"{solver}Coeffs.{item.field}")
-        for item in rule_diagnostics(entries, rule_context, document=document, mapping=mapping, catalogue=catalogue)
-    ]
+    found: list["StrictDiagnostic"] = []
+    for name in case.read:
+        found += rule_diagnostics(
+            catalogue.entries_for(name), case.context(name), document=case.relpath(name), mapping=mapping,
+            catalogue=catalogue,
+        )
+    found += file_diagnostics(case, catalogue)
     pre_pacing = region_document(case_root, "electro", "prePacingProperties")
     if pre_pacing is not None:
         relative = pre_pacing.relative_to(case_root).as_posix()
@@ -1270,19 +1214,22 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
         except (OSError, ValueError, KeyError) as exc:
             found.append(diagnostic("error", "case_unreadable", f"{pre_pacing} cannot be read: {exc}", source=relative))
         else:
-            pacing = {"myocardiumSolver": str(solver), **leaves}
+            pacing = {**case.selectors, **leaves}
             infer_virtual_presence(pacing)
             found += rule_diagnostics(
                 catalogue.entries_for("prePacingProperties"), pacing,
                 document=relative, mapping=mapping, catalogue=catalogue,
             )
+    context = composed_context(case)
+    networks = case.relpath(CONDUCTION_SYSTEM)
+    mesh = case.directory / "polyMesh"
     graphs = _materialized_graphs(case_root, context)
     return tuple(
         found
-        + cross_field_diagnostics(context)
+        + cross_field_diagnostics(context, myocardium=case.relpath(MYOCARDIUM))
         + _evaluate_conduction_graphs(graphs)
         + _evaluate_pvj_resistance_lengths(context, graphs)
-        + _evaluate_pvj_resistance_requirement(context, graphs, electro_path)
-        + _evaluate_graph_placement(context, graphs, case_root, electro_path)
-        + _evaluate_pvj_stability(context, graphs, case_root, electro_path)
+        + _evaluate_pvj_resistance_requirement(context, graphs, networks)
+        + _evaluate_graph_placement(context, graphs, networks, mesh)
+        + _evaluate_pvj_stability(context, graphs, case_root, networks, mesh)
     )

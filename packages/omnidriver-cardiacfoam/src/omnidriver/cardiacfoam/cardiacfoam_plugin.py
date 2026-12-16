@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from functools import lru_cache
 from pathlib import Path
 
-from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_PROPERTY_ENTRY_GROUPS
+from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
 from omnidriver.cardiacfoam.common_dict_entries import (
     ELECTRO_MECHANICAL_PROPERTY_ENTRIES,
     PHYSICS_PROPERTY_ENTRIES,
@@ -17,7 +17,6 @@ from omnidriver.cardiacfoam.common_dict_entries import (
 from omnidriver.core.contracts.dictionary_catalog import DictionaryCatalog
 
 if TYPE_CHECKING:
-    from omnidriver.core.contracts.dictionary import DictEntry
     from omnidriver.core.runtime.models import TutorialSpec, DataArtifact
 
 
@@ -54,11 +53,8 @@ class CardiacFoamPlugin:
     @staticmethod
     @lru_cache(maxsize=1)
     def get_dictionary_catalog() -> DictionaryCatalog:
-        electro_entries: list[DictEntry] = []
-        for group in ELECTRO_PROPERTY_ENTRY_GROUPS.values():
-            electro_entries.extend(group)
         return DictionaryCatalog({
-            "electroProperties": tuple(electro_entries),
+            **ELECTRO_ENTRY_GROUPS,
             "physicsProperties": PHYSICS_PROPERTY_ENTRIES,
             "prePacingProperties": PRE_PACING_PROPERTY_ENTRIES,
             PURKINJE_GRAPH_DOCUMENT: PURKINJE_GRAPH_ENTRIES,
@@ -67,7 +63,7 @@ class CardiacFoamPlugin:
 
     def resolve_case_models(self, case_root: Path) -> dict:
         """Best-effort ``{"solver", "ionic_model", "active_tension"}`` from a
-        case's ``constant/electroProperties``. Never raises."""
+        case's electro files. Never raises."""
         from omnidriver.cardiacfoam.case_introspection import (
             resolve_case_models,
         )
@@ -128,7 +124,9 @@ class CardiacFoamPlugin:
 
     @staticmethod
     def get_owned_documents() -> frozenset[str]:
-        return frozenset({"electroProperties", "physicsProperties", "prePacingProperties"})
+        from omnidriver.cardiacfoam.electro_files import ELECTRO_FILES
+
+        return frozenset({*ELECTRO_FILES, "physicsProperties", "prePacingProperties"})
 
     def get_named_catalogs(self) -> dict:
         """This plugin's own catalogs -- ionic models and active-tension
@@ -155,7 +153,7 @@ class CardiacFoamPlugin:
         return record_key_catalog(case_root)
 
     def partition_record_keys(self, partition, case_root):
-        """``partition`` with the electroProperties keys sorted by the case
+        """``partition`` with the electro files' keys sorted by the case
         (``record_key_validation.partition_record_keys``)."""
         from omnidriver.cardiacfoam.record_key_validation import partition_record_keys
 
@@ -175,7 +173,7 @@ class CardiacFoamPlugin:
 
     def validate_run_semantics(self, case_root, *, driver_context):
         """The catalogue's relations and cardiacFOAM's cross-field rules,
-        over the resolved case's ``electroProperties``."""
+        over the electro files the resolved case's C++ reads."""
         from omnidriver.cardiacfoam.validation import case_diagnostics
 
         return case_diagnostics(case_root, mapping=self.get_profile().cxx_mapping)

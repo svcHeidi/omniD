@@ -8,7 +8,7 @@ from typing import Final
 from omnidriver.core.contracts.catalogue_paths import slot_key
 from omnidriver.core.contracts.dictionary import DictEntry
 
-from .dict_entries_catalog import ELECTRO_PROPERTY_ENTRY_GROUPS, IONIC_MODEL_MENU
+from .dict_entries_catalog import ELECTRO_ENTRY_GROUPS, IONIC_MODEL_MENU
 from .numerics import BATCHED_INTEGRATOR
 
 
@@ -33,7 +33,7 @@ PHYSICS_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
 
 
 _PRE_PACING_SOURCE = ("src/genericWriter/prePacingIO.H",)
-_PRE_PACING_SOLVERS = {"myocardiumSolver": ("monodomainSolver", "bidomainSolver")}
+_PRE_PACING_SOLVERS = {"myocardiumModel": ("monodomain", "bidomain")}
 _PRE_PACING_TOKEN = "$PRE_PACING."
 _PRE_PACING_REGION = _PRE_PACING_TOKEN + "regions.<region_name>."
 
@@ -93,7 +93,7 @@ def _pre_pacing_entries(scope: str) -> tuple[DictEntry, ...]:
             source_refs=(*_PRE_PACING_SOURCE, *ionic, *prepacing),
             notes=(
                 "Pre-pacing is refused when no pacing protocol exists: either a singleCellStimulus "
-                "(in this file, else the electroProperties one) or this key must be present."
+                "(in this file, else the cell model's) or this key must be present."
             ),
         ),
         entry(
@@ -135,11 +135,11 @@ def _as(entry: DictEntry, original: str, qualifier: str = "") -> DictEntry:
 
 def _pre_pacing_stimulus_entries(scope: str) -> tuple[DictEntry, ...]:
     """The pacing protocol, which ``myocardiumPrePacing`` hands to the same ``stimulusIO::loadStimulusProtocol`` as
-    electroProperties' ``singleCellStimulus``: that block's entries, re-rooted under ``scope`` and applying to the solvers
+    the cell model's ``singleCellStimulus``: that block's entries, re-rooted under ``scope`` and applying to the models
     that read the file, with the four protocol keys required together once any key of the block is set."""
     presence = slot_key(f"{scope}$singleCellStimulus_present")
     bindings = {"<region_name>": None} if scope != _PRE_PACING_TOKEN else {}
-    prefix = "$ELECTRO_MODEL_COEFFS.singleCellStimulus."
+    prefix = "singleCellStimulus."
     return tuple(
         replace(
             _as(entry, entry.driver_path),
@@ -149,7 +149,7 @@ def _pre_pacing_stimulus_entries(scope: str) -> tuple[DictEntry, ...]:
             source_refs=(*_PRE_PACING_SOURCE, *entry.source_refs),
             notes="Set to maxBeats whatever it says, so every beat is paced." if entry.driver_path.endswith(".nstim1") else "",
         )
-        for entry in ELECTRO_PROPERTY_ENTRY_GROUPS["single_cell_stimulus"]
+        for entry in ELECTRO_ENTRY_GROUPS["ionicProperties"] if entry.driver_path.startswith(prefix)
     )
 
 
@@ -167,7 +167,7 @@ def _pre_pacing_region_entries() -> tuple[DictEntry, ...]:
 #: token ``$PRE_PACING`` because ``deltaT`` is also a ``controlDict`` key: its absence disables pre-pacing,
 #: and ``regions.<region_name>`` overrides each key above for one tissue region.
 #: Monodomain and bidomain build the myocardium domain that reads it;
-#: singleCellSolver and the eikonal solver do not.
+#: a single cell and the eikonal model do not.
 PRE_PACING_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
     *_pre_pacing_entries(_PRE_PACING_TOKEN), *_pre_pacing_stimulus_entries(_PRE_PACING_TOKEN),
     *_pre_pacing_region_entries(),
@@ -176,16 +176,16 @@ PRE_PACING_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
 
 _EM = "src/electroMechanicalModels/"
 _EM_VERIFIER = "src/verificationModels/electromechanicsVerification/"
-_EM_COEFFS = "$ELECTRO_MECHANICAL_COEFFS."
+_EM_COEFFS = "$ELECTRO_MECHANICAL."
 _EM_VERIFIER_APPLIES = {_EM_COEFFS + "verificationModel.type": "manufacturedElectromechanicsVerifier"}
 _EM_TEMPLATES = {_EM_COEFFS + "activeTensionSignal": "templates"}
 
 
 def _active_tension_template_entries() -> tuple[DictEntry, ...]:
     """``activeTensionTemplates``, which ``templateSignalProvider`` hands to the same ``ionicTemplates::generate`` as
-    eikonalECG's ``personalizedTemplates``: that block's entries, re-rooted under the electromechanical Coeffs and
+    eikonalECG's ``personalizedTemplates``: that block's entries, re-rooted in electroMechanicalProperties and
     applying when ``activeTensionSignal`` is ``templates``."""
-    ecg = "ecgDomains.<name>."
+    ecg = "<domain>."
     block = ecg + "personalizedTemplates."
     here = _EM_COEFFS + "activeTensionTemplates."
 
@@ -203,18 +203,18 @@ def _active_tension_template_entries() -> tuple[DictEntry, ...]:
             },
             source_refs=(_EM + "sequentialElectroMechanical/sequentialElectroMechanical.C", *entry.source_refs),
         )
-        for entry in ELECTRO_PROPERTY_ENTRY_GROUPS["ecg"] if entry.driver_path.startswith(block)
+        for entry in ELECTRO_ENTRY_GROUPS["ecgProperties"] if entry.driver_path.startswith(block)
     )
 
 
-#: ``constant/electroMechanicalProperties``: ``electroMechanicalModel`` selects the model, and its settings
-#: sit in ``<electroMechanicalModel>Coeffs`` (token ``$ELECTRO_MECHANICAL_COEFFS``). Catalogued for the keys the
-#: C++ scan establishes; the dictionary is not yet one a record or the case builder addresses.
+#: ``constant/electroMechanicalProperties``: ``electroMechanicalModel`` selects the model, whose settings sit beside
+#: it. The token ``$ELECTRO_MECHANICAL`` keeps its ``verificationModel`` apart from myocardiumProperties' one.
+#: Catalogued for the keys the C++ scan establishes; no record addresses the dictionary yet.
 ELECTRO_MECHANICAL_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
     DictEntry(
         driver_path="electroMechanicalModel", phases=frozenset({"physics"}), value_kind="enum",
         enum_values=("sequentialElectroMechanical",), required=True,
-        description="Electromechanical model; its settings are read from the <electroMechanicalModel>Coeffs sub-dictionary.",
+        description="Electromechanical model.",
         source_refs=(_EM + "electroMechanicalModel/electroMechanicalModel.C",),
     ),
     DictEntry(
@@ -229,7 +229,7 @@ ELECTRO_MECHANICAL_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
         notes=(
             "With templates and an eikonal electrophysiology, the activation is solved once in the first step and the "
             "controlDict deltaT drives the run. The templates need an activationTime field and an ionicHeterogeneity "
-            "block in electroProperties or its myocardium solver Coeffs."
+            "block in the electro region's myocardiumProperties."
         ),
     ),
     *_active_tension_template_entries(),
@@ -269,10 +269,10 @@ ELECTRO_MECHANICAL_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
             value_kind="scalar", typical_value=default, description=description,
             source_refs=(_EM_VERIFIER + "manufacturedElectromechanicsVerifier.C",),
             notes=(
-                f"With a constants sub-dictionary beside verificationModel, {key} is read from it, and from this "
-                "block only when the constants one lacks it."
+                f"With a constants sub-dictionary in activeTensionProperties, {key} is read from it, and from this "
+                "block only when that one lacks it."
             ) if key != "TaScale" else (
-                "Read from the <electroMechanicalModel>Coeffs block first and from this one only when that lacks it."
+                "Read from the file's top level first and from this block only when that lacks it."
             ),
             applicable_when=_EM_VERIFIER_APPLIES,
         )
@@ -293,7 +293,7 @@ _COUPLERS = "src/electroModels/electroCouplers/pvjCoupler/"
 _GRAPH_WRITER = "applications/utilities/1DgraphToFoam/1DgraphToFoam.C"
 
 #: The graph dictionary ``conductionSystemDomain::readGraphFile`` opens as ``constant/<graphFile>``, named by
-#: ``conductionNetworkDomains.<name>.purkinjeGraphModelCoeffs.graphFile`` (1DgraphToFoam writes ``purkinjeGraph``).
+#: ``conductionSystemProperties``' ``<network>.graphFile`` (1DgraphToFoam writes ``purkinjeGraph``).
 #: A graph tool's output, not a study's dictionary: a study selects a graph through graphFile and never edits
 #: one, so the record-key validator does not address it; ``validation.case_diagnostics`` judges a case's
 #: graph against these entries and the tree the C++ requires. The other keys 1DgraphToFoam writes
