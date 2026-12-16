@@ -69,6 +69,10 @@ _DICT_DECL = re.compile(
     r"\b(?:const\s+)?(?:Foam::)?(?P<type>IOdictionary|dictionary)\s*[&*]?\s*(?P<name>[A-Za-z_]\w*)\s*(?P<op>=|\(|\{)"
 )
 _DICT_PARAM = re.compile(r"\b(?:Foam::)?(?:IO)?dictionary\s*[&*]?\s*(?P<name>[A-Za-z_]\w*)\s*(?:=|$)")
+#: A patch field's ``const fvPatch&`` parameter: its constructor's dictionary is the patch's entry of a field file's
+#: ``boundaryField``, which no solver document holds.
+_BOUNDARY_FIELD = "document:boundaryField"
+_PATCH_PARAM = re.compile(r"\bconst\s+(?:Foam::)?fvPatch\s*&")
 _ENTRY_DECL = re.compile(r"\b(?:const\s+)?(?:Foam::)?entry\s*&\s*(?P<name>[A-Za-z_]\w*)\s*(?P<op>=|:)")
 _KEYWORDS = frozenset({
     "return", "delete", "new", "else", "case", "goto", "throw", "using", "typedef", "operator", "const",
@@ -823,10 +827,13 @@ class _Environment:
         self.others = set().union(*(classes.get(name, _Class()).others for name in lineage)) - set(self.members)
         self.dimensioned = dict(pair for name in lineage for pair in classes.get(name, _Class()).dimensioned)
         self.names: dict[str, _Scope | None] = {}
+        patch_field = any(_PATCH_PARAM.search(param) for param in _split_args(function.params))
         for param in _split_args(function.params):
             match = _DICT_PARAM.search(param)
             if match:
-                self.names[match.group("name")] = _Scope(f"param:{function.name}:{match.group('name')}", ())
+                self.names[match.group("name")] = _Scope(
+                    _BOUNDARY_FIELD if patch_field else f"param:{function.name}:{match.group('name')}", (),
+                )
                 continue
             for declared in _DECLARATION.finditer(param):
                 if _declares_other(declared):
@@ -1964,7 +1971,8 @@ def catalog_report(
     seen: set[tuple] = set()
     homed = {document: frozenset(found[document].scan.reads) for document in found}
     for read in scan.reads:
-        if read.key is None or read.scope is None or read.method in _PROBES:
+        # A boundary condition's keys are its field file's, which no catalogue addresses.
+        if read.key is None or read.scope is None or read.method in _PROBES or read.root == _BOUNDARY_FIELD:
             continue
         read_path = read.scope + (read.key,)
         homes = [document for document in found if read in homed[document]]

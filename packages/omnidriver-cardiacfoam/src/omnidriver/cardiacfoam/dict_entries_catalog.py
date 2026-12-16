@@ -1,4 +1,6 @@
+from dataclasses import replace
 from typing import Final, Any
+from omnidriver.core.contracts.catalogue_paths import PLACEHOLDER
 from omnidriver.core.contracts.dictionary import DictEntry, build_group
 from omnidriver.openfoam.scheme_tables import ODE_TABLE, openfoam_table_entry
 
@@ -703,17 +705,18 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         entries=(
         # common_model_coeffs
         DictEntry(
-            driver_path='ionicModel',
+            driver_path='$IONIC.ionicModel',
             phases=frozenset({'physics'}),
             description='Ionic cell model selector.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.C',),
             value_kind='enum',
             enum_values=IONIC_MODEL_MENU,
-            notes='<name>compactBatched runs batched integration (batchedIntegrator) instead of the ODESolver, on the CPU, or on a GPU when built with CARDIAC_ENABLE_CUDA.',
-            
+            notes='<model>compactBatched runs batched integration (batchedIntegrator) instead of the ODESolver, on the CPU, or on a GPU when built with CARDIAC_ENABLE_CUDA.',
+            required_when={'$ionicModels_present': False},
+            forbidden_when={'$ionicModels_present': True},
         ),
         DictEntry(
-            driver_path='tissue',
+            driver_path='$IONIC.tissue',
             phases=frozenset({'physics'}),
             description='Tissue selector for ionic-model specialisation.',
             source_refs=('src/ionicModels/ionicModel/ionicSelector.C',),
@@ -723,7 +726,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'ionicModel': ('AlievPanfilov', 'BuenoOrovio', 'Courtemanche', 'Fabbri', 'Gaur', 'Grandi', 'PerisYague', 'Stewart', 'TNNP', 'ToRORd_dynCl', 'Trovato', 'TWorld', 'AlievPanfilovcompactBatched', 'BuenoOroviocompactBatched', 'CourtemanchecompactBatched', 'FabbricompactBatched', 'GaurcompactBatched', 'GrandicompactBatched', 'PerisYaguecompactBatched', 'StewartcompactBatched', 'TNNPcompactBatched', 'ToRORd_dynClcompactBatched', 'TrovatocompactBatched', 'TWorldcompactBatched')},
         ),
         DictEntry(
-            driver_path='sex',
+            driver_path='$IONIC.sex',
             phases=frozenset({'physics'}),
             description='Optional biological sex selector for ionic models that expose sex-specific variants.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/ionicModels/ionicModel/ionicSelector.C', 'src/ionicModels/TWorld/TWorld.C'),
@@ -733,7 +736,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'ionicModel': ('TWorld', 'TWorldBatched')},
         ),
         DictEntry(
-            driver_path='dimension',
+            driver_path='$IONIC.dimension',
             phases=frozenset({'physics'}),
             description='Dimensional selector used by manufactured/verification ionic models.',
             source_refs=('src/ionicModels/ionicModel/ionicSelector.C',),
@@ -742,35 +745,35 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'ionicModel': ('monodomainFDAManufactured', 'bidomainFDAManufactured', 'bathBidomainFDAManufactured')},
         ),
         DictEntry(
-            driver_path='writeAfterTime',
+            driver_path='$IONIC.writeAfterTime',
             phases=frozenset({'solver'}),
             description='Suppresses single-cell trace output before the given time.',
             source_refs=('src/genericWriter/ionicModelIO.C',),
             value_kind='scalar',
         ),
         DictEntry(
-            driver_path='writeFrequency',
+            driver_path='$IONIC.writeFrequency',
             phases=frozenset({'solver'}),
             description='Output period (seconds) for single-cell trace writing. When set, a row is emitted only when a writeFrequency boundary is crossed between the previous and current time. Omit (or set to 0) to write every step.',
             source_refs=('src/genericWriter/ionicModelIO.C',),
             value_kind='scalar',
         ),
         DictEntry(
-            driver_path='utilities',
+            driver_path='$IONIC.utilities',
             phases=frozenset({'physics'}),
             description='Utility mode flag for ionic-model helper applications.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.C',),
             value_kind='boolean',
         ),
         DictEntry(
-            driver_path='initSampleCell',
+            driver_path='$IONIC.initSampleCell',
             phases=frozenset({'physics'}),
             description='Integration-point index used for sampled single-cell style output.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.C',),
             value_kind='integer',
         ),
         DictEntry(
-            driver_path='outputVariables.export',
+            driver_path='$IONIC.outputVariables.export',
             phases=frozenset({'solver'}),
             description="List of ionic variables exported to volumetric fields or trace output.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/genericWriter/ionicModelIO.C', 'src/genericWriter/ionicVariableCompatibility.C'),
@@ -780,7 +783,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=(_IONIC_OUTPUT_CONSTRAINT,),
         ),
         DictEntry(
-            driver_path='outputVariables.debug',
+            driver_path='$IONIC.outputVariables.debug',
             phases=frozenset({'solver'}),
             description="List of ionic variables exported to volumetric fields or trace output.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.C', 'src/genericWriter/ionicModelIO.C'),
@@ -791,7 +794,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         # ionic_heterogeneity
         DictEntry(
-            driver_path='ionicHeterogeneity.field',
+            driver_path='$IONIC.ionicHeterogeneity.field',
             description='Name of the transmural-distance field (0=endo, 1=epi) that drives the heterogeneity blend. Read by the myocardium domain when an ionicHeterogeneity block is present.',
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/myocardiumDomainInterface.C',),
             value_kind='word',
@@ -801,7 +804,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             # 'gradientAxes' is a dynamic-name dictionary of named axes (e.g.
             # 'apicobasal'), so more than one gradient can compose on the same
             # run. The old fixed 'apexBaseBands' block is gone, not aliased.
-            driver_path='ionicHeterogeneity.gradientAxes.<axis_name>.field',
+            driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.field',
             description='Name of this named gradient axis\'s driving scalar field. Values are clamped to [0, 1] before the exponential scale is applied.',
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/myocardiumDomainInterface.C', 'src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C'),
             value_kind='word',
@@ -811,7 +814,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.gradientAxes.<axis_name>.beta',
+            driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.beta',
             description='Exponential steepness of this axis\'s scaling profile: scalingMin*(1 + (scalingMax/scalingMin - 1)*exp(-beta*d)).',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
@@ -820,7 +823,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.gradientAxes.<axis_name>.scalingMin',
+            driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.scalingMin',
             description='Scale factor applied at axis value 0.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
@@ -831,7 +834,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.gradientAxes.<axis_name>.scalingMax',
+            driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.scalingMax',
             description='Scale factor applied at axis value 1.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
@@ -842,7 +845,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.gradientAxes.<axis_name>.variables',
+            driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.variables',
             description="Ionic-model constant name(s) this axis scales multiplicatively. Each name must match one of the model's exposed constants (ioConstantNames); an unknown name is a solver FatalError.",
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C',),
             value_kind='word_list',
@@ -852,14 +855,14 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.mode',
+            driver_path='$IONIC.ionicHeterogeneity.mode',
             description='Heterogeneity application mode.',
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/myocardiumDomainInterface.C', 'src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C'),
             value_kind='enum',
             enum_values=('namedRegions', 'cellZoneRegions'),
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.regions.<region_name>.baseline',
+            driver_path='$IONIC.ionicHeterogeneity.regions.<region_name>.baseline',
             description='Baseline phenotype for the region (e.g. endocardialCells, mCells, epicardialCells).',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='word',
@@ -867,7 +870,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'ionicHeterogeneity.mode': ('namedRegions', 'cellZoneRegions')},
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.regions.<region_name>.cellZone',
+            driver_path='$IONIC.ionicHeterogeneity.regions.<region_name>.cellZone',
             description='Mesh cellZone name defining the bounds of the region.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='word',
@@ -875,7 +878,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'ionicHeterogeneity.mode': ('cellZoneRegions',)},
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.regions.<region_name>.range',
+            driver_path='$IONIC.ionicHeterogeneity.regions.<region_name>.range',
             description='Spatial interval [min, max] for the region along the transmural field.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='scalar_list',
@@ -883,7 +886,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'ionicHeterogeneity.mode': ('namedRegions',)},
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.transitionWidth',
+            driver_path='$IONIC.ionicHeterogeneity.transitionWidth',
             description='Width of the smooth transition band between named regions. Required when transitionMode=blend; not read when transitionMode=hard (no longer defaults to 0.1).',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C',),
             notes="ionicHeterogeneityOrchestrator.C fatals if transitionMode=blend and transitionWidth is absent -- there is no default.",
@@ -891,14 +894,14 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=('Must be >= 0.',),
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.transitionMode',
+            driver_path='$IONIC.ionicHeterogeneity.transitionMode',
             description='Transition style between tissue bands.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='enum',
             enum_values=('blend', 'hard'),
         ),
         DictEntry(
-            driver_path='ionicHeterogeneity.smoothing',
+            driver_path='$IONIC.ionicHeterogeneity.smoothing',
             description='Smoothing curve applied within transition bands.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='enum',
@@ -906,7 +909,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         # ionic_constant_overrides
         DictEntry(
-            driver_path='ionicConstantOverrides.<scope>.scale.<constant_name>',
+            driver_path='$IONIC.ionicConstantOverrides.<scope>.scale.<constant_name>',
             description="Scale an ionic model constant by a multiplicative factor.",
             notes="<constant_name> must be EXACTLY a name from this model's 'constants' list in ionic_model_catalog.py -- an unknown name is a solver FatalError (ionicModelIO.C). Do NOT assume a prefix: naming differs per model. AC_-prefixed for AlievPanfilov, Courtemanche, Fabbri, Gaur, Grandi, PerisYague, Stewart, ToRORd_dynCl, Trovato; unprefixed for BuenoOrovio, TNNP and the FDA manufactured models; and TWorld is mixed (273 AC_* plus a bare gnalTissueScale). The split is by provenance -- CellML-generated constants carry AC_, hand-added ones do not -- so it grows over time. `omnidriver check --record singleCell` verifies the catalog against the built solver.",
             value_kind='scalar',
@@ -914,7 +917,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=("<scope> must be one of: global, epicardialCells, mCells, endocardialCells, myocyte (ionicModelIO.C). A tissue scope applies only to cells carrying that tissue flag; global applies to all.",),
         ),
         DictEntry(
-            driver_path='ionicConstantOverrides.<scope>.set.<constant_name>',
+            driver_path='$IONIC.ionicConstantOverrides.<scope>.set.<constant_name>',
             description="Set an ionic model constant to an absolute value, overriding the model default entirely. Use when a precise literature value is known and scaling from the default would be unreliable. <scope> is 'global' (every cell) or a tissue scope. set is applied after scale; using both on the same constant is an error.",
             notes="Same <constant_name> rule as the scale entry: use exactly a name from this model's 'constants' list; the prefix convention differs per model and cannot be inferred.",
             value_kind='scalar',
@@ -923,7 +926,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         # batched_integrator
         DictEntry(
-            driver_path='batchedIntegrator',
+            driver_path='$IONIC.batchedIntegrator',
             description='Integration scheme for batched ionic models. Optional: defaults to euler when omitted.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             notes='Batched active-tension models always integrate with explicit Euler and do not read this key, so it places no constraint on activeTensionModel.',
@@ -933,27 +936,27 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             typical_value='euler',
         ),
         DictEntry(
-            driver_path='batchedSubsteps',
+            driver_path='$IONIC.batchedSubsteps',
             description='Number of substeps for batched ODE integration. Optional: defaults to 1 when omitted.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='integer',
             typical_value='50',
         ),
         DictEntry(
-            driver_path='batchedParallelCells',
+            driver_path='$IONIC.batchedParallelCells',
             description='Enable multithreaded cell loop execution for batched models.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='boolean',
         ),
         DictEntry(
-            driver_path='batchedParallelMinCells',
+            driver_path='$IONIC.batchedParallelMinCells',
             description='Minimum cell threshold to trigger parallel execution if batchedParallelCells is true.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='integer',
             typical_value='256',
         ),
         DictEntry(
-            driver_path='storeBatchedAlgebraics',
+            driver_path='$IONIC.storeBatchedAlgebraics',
             description='Force storing volatile algebraic states in memory for export/debug.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='boolean',
@@ -961,14 +964,14 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # ode_solver_passthrough
         openfoam_table_entry(
             ODE_TABLE,
-            driver_path='solver',
+            driver_path='$IONIC.solver',
             description="OpenFOAM ODESolver of the ionic model.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.H', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
             required_when={"ionicModel": ODE_SOLVER_MODELS},
             typical_value='RKF45',
         ),
         DictEntry(
-            driver_path='maxSteps',
+            driver_path='$IONIC.maxSteps',
             description='Maximum ODE substeps per time step.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
             notes='Defaults to 10000 (OpenFOAM ODESolver).',
@@ -976,20 +979,20 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             typical_value='1000',
         ),
         DictEntry(
-            driver_path='absTol',
+            driver_path='$IONIC.absTol',
             description='ODE absolute tolerance.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
             value_kind='scalar',
         ),
         DictEntry(
-            driver_path='relTol',
+            driver_path='$IONIC.relTol',
             description='ODE relative tolerance.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
             value_kind='scalar',
         ),
         # single_cell_stimulus
         DictEntry(
-            driver_path='singleCellStimulus.stim_start',
+            driver_path='$IONIC.singleCellStimulus.stim_start',
             description='Start time for the S1/S2 stimulus protocol.',
             value_kind='scalar',
             required=True,
@@ -999,7 +1002,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'electroModel': 'singleCell'},
         ),
         DictEntry(
-            driver_path='singleCellStimulus.stim_period_S1',
+            driver_path='$IONIC.singleCellStimulus.stim_period_S1',
             description='S1 pacing cycle length.',
             value_kind='scalar',
             required=True,
@@ -1009,7 +1012,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'electroModel': 'singleCell'},
         ),
         DictEntry(
-            driver_path='singleCellStimulus.stim_duration',
+            driver_path='$IONIC.singleCellStimulus.stim_duration',
             description='Pulse duration for both S1 and S2 stimuli.',
             value_kind='scalar',
             required=True,
@@ -1019,7 +1022,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'electroModel': 'singleCell'},
         ),
         DictEntry(
-            driver_path='singleCellStimulus.stim_amplitude',
+            driver_path='$IONIC.singleCellStimulus.stim_amplitude',
             description='Stimulus current amplitude for the S1/S2 protocol. Magnitude is model-dependent: full ionic models use physiological units (~60 pA), whereas phenomenological models require dimensionless values (0.4–1.0).',
             value_kind='scalar',
             required=True,
@@ -1028,21 +1031,21 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'electroModel': 'singleCell'},
         ),
         DictEntry(
-            driver_path='singleCellStimulus.nstim1',
+            driver_path='$IONIC.singleCellStimulus.nstim1',
             description='Number of S1 pulses.',
             value_kind='integer',
             typical_value='3',
             applicable_when={'electroModel': 'singleCell'},
         ),
         DictEntry(
-            driver_path='singleCellStimulus.stim_period_S2',
+            driver_path='$IONIC.singleCellStimulus.stim_period_S2',
             description='S2 pacing cycle length.',
             value_kind='scalar',
             typical_value='0',
             applicable_when={'electroModel': 'singleCell'},
         ),
         DictEntry(
-            driver_path='singleCellStimulus.nstim2',
+            driver_path='$IONIC.singleCellStimulus.nstim2',
             description='Number of S2 pulses.',
             value_kind='integer',
             typical_value='0',
@@ -1382,12 +1385,13 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # domain_couplings
         DictEntry(
             driver_path='<network>.coupling.type',
-            description='Coupling model selector for domain-to-domain interactions (e.g., Purkinje-to-myocardium). Used only when multiple domains are present.',
+            description="The coupler that links the network to the myocardium: the network's coupling sub-dictionary, which every network needs, names it by type.",
             source_refs=('src/electroModels/electroCouplers/electroDomainCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonal/eikonalPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonalMonodomain/eikonalMonodomainPvjCoupler.C'),
             value_kind='enum',
             enum_values=('reactionDiffusionPvjCoupler', 'eikonalPvjCoupler', 'eikonalMonodomainPvjCoupler'),
             allowed_bindings={"<network>": None},
-            constraints=('Compatibility is determined by the myocardiumSolver/conductionSystemSolver pair: reactionDiffusionPvjCoupler is used with monodomainSolver or bidomainSolver plus monodomain1DSolver; eikonalPvjCoupler is used with eikonalSolver plus eikonalSolver1D or restitutionEikonalSolver1D; eikonalMonodomainPvjCoupler is used with monodomainSolver plus eikonalSolver1D or restitutionEikonalSolver1D.',),
+            constraints=('Compatibility is determined by the myocardiumModel/conductionSystemSolver pair: reactionDiffusionPvjCoupler is used with monodomain or bidomain plus monodomain1DSolver; eikonalPvjCoupler is used with eikonal plus eikonalSolver1D or restitutionEikonalSolver1D; eikonalMonodomainPvjCoupler is used with monodomain plus eikonalSolver1D or restitutionEikonalSolver1D.',),
+            required=True,
         ),
         DictEntry(
             driver_path='<network>.coupling.rPvj',
@@ -1698,6 +1702,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             enum_values=('pseudoECG', 'torsoECG', 'eikonalECG'),
             allowed_bindings={"<domain>": None},
             constraints=("torsoECG requires the torso block and torsoCoupling (bath with bidomainSolver only; leadField with monodomainSolver or bidomainSolver). eikonalECG requires eikonalSolver and a mandatory 'sampling' sub-dict.",),
+            required=True,
         ),
         DictEntry(
             driver_path='<domain>.sigmaExtracellular',
@@ -2223,3 +2228,169 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
     ),
 }
+
+_MYOCARDIUM_DOMAIN = "src/electroModels/electroDomains/myocardiumDomain/"
+_ELECTROPORATION = (_MYOCARDIUM_DOMAIN + "electroporation/electroporation.C", _MYOCARDIUM_DOMAIN + "myocardiumDomain.C")
+_REACTION_DIFFUSION = {"myocardiumModel": ("monodomain", "bidomain")}
+
+
+def _electroporation(key: str, default: str, description: str) -> DictEntry:
+    return DictEntry(
+        driver_path=f"electroporation.{key}", phases=frozenset({"physics"}), value_kind="scalar",
+        typical_value=default, description=description, source_refs=_ELECTROPORATION,
+        applicable_when=_REACTION_DIFFUSION,
+    )
+
+
+#: The keys of the reaction-diffusion myocardium beside the catalogue literal: electroporation (the optional
+#: DeBruin-Krassowska pore model, built when the block exists), the eikonal Newton solver, and the shell bath
+#: verifier's electrodes.
+_MYOCARDIUM_EXTRA: tuple[DictEntry, ...] = (
+    _electroporation("alpha", "2e9", "Pore creation rate coefficient of the DeBruin-Krassowska model."),
+    _electroporation("Vep", "0.126491", "Characteristic electroporation voltage [V]: the pore density's equilibrium grows as exp(q (Vm/Vep)^2)."),
+    _electroporation("N0", "1.5e9", "Equilibrium pore density at Vm = 0."),
+    _electroporation("q", "2.46", "Exponent factor of the equilibrium pore density, exp(q (Vm/Vep)^2)."),
+    _electroporation("w0", "5.25", "Energy barrier of a pore, in units of kT, in the pore current's shape factor."),
+    _electroporation("n", "0.15", "Relative entrance length of a pore, in the pore current's shape factor."),
+    _electroporation("temperature", "310.0", "Temperature [K] of F/(RT) in the pore current."),
+    _electroporation("poreRadius", "2.5e-9", "Pore radius [m]: a pore's conductance is pi poreRadius^2 poreConductivity / membraneThickness."),
+    _electroporation("poreConductivity", "1.3", "Conductivity [S/m] of the solution inside a pore."),
+    _electroporation("membraneThickness", "5e-9", "Membrane thickness [m]."),
+    _electroporation(
+        "currentFreeVm", "0",
+        "A Vm [V] above 0 sets the pore density below which pores carry no current: the equilibrium density at that Vm.",
+    ),
+    DictEntry(
+        driver_path="eikonalNonlinearSolver", phases=frozenset({"solver"}), value_kind="enum",
+        enum_values=("picard", "newton"), default="picard",
+        description=(
+            "Nonlinear solver of the eikonal equation: picard iterates the PIMPLE outer loop with the activation time "
+            "lagged; newton solves the residual of the same discrete equation with PETSc's SNES, after "
+            "eikonalNewtonPicardIterations Picard sweeps."
+        ),
+        source_refs=(_MYOCARDIUM_DOMAIN + "eikonalMyocardiumDomain.C",),
+        constraints=(
+            "newton needs eikonalAdvectionDiffusionApproach true and cardiacFoam built with PETSc; it keeps the seeds "
+            "held throughout.",
+        ),
+        applicable_when={"myocardiumModel": "eikonal"},
+    ),
+    DictEntry(
+        driver_path="eikonalNewtonPicardIterations", phases=frozenset({"solver"}), value_kind="integer", default="1",
+        description="Picard sweeps before the Newton solve.",
+        source_refs=(_MYOCARDIUM_DOMAIN + "eikonalMyocardiumDomain.C",),
+        applicable_when={"myocardiumModel": "eikonal", "eikonalNonlinearSolver": "newton"},
+    ),
+    DictEntry(
+        driver_path="eikonalNewtonJacobian", phases=frozenset({"solver"}), value_kind="enum",
+        enum_values=("mf", "fdcolor"), default="mf",
+        description=(
+            "Jacobian of the Newton solve: mf, matrix-free; fdcolor, finite differences by colouring, which a parallel "
+            "run replaces with mf."
+        ),
+        source_refs=(_MYOCARDIUM_DOMAIN + "eikonalSnes.H",),
+        applicable_when={"myocardiumModel": "eikonal", "eikonalNonlinearSolver": "newton"},
+    ),
+    DictEntry(
+        driver_path="verificationModel.electrodePositions.<electrode>", phases=frozenset({"solver"}),
+        value_kind="vector3", unit="m", allowed_bindings={"<electrode>": None},
+        description="Where the shell bath verifier samples phiE, one named point each; it refuses an empty list.",
+        source_refs=("src/verificationModels/bathBidomainVerification/manufacturedShellBathBidomainVerifier.C",),
+        applicable_when={"verificationModel.type": "manufacturedShellBathBidomainVerifier"},
+        required_when={"verificationModel.type": "manufacturedShellBathBidomainVerifier"},
+    ),
+)
+
+#: The cell-model keys ``newCompositeIonicModel`` refuses at the top level once ``ionicModels`` is set: each block
+#: holds its own.
+_BLOCK_KEYS = ("ionicModel", "tissue", "sex", "dimension", "ionicHeterogeneity", "ionicConstantOverrides")
+_COMPOSITE = "src/ionicModels/ionicModel/compositeIonicModel.C"
+
+
+def _cell_selection(prefix: str, source: str) -> tuple[DictEntry, ...]:
+    """``cellZone``, or ``field`` with ``range``, of one ``ionicModels`` block under ``prefix``."""
+    bindings = {placeholder: None for placeholder in PLACEHOLDER.findall(prefix)}
+    return (
+        DictEntry(
+            driver_path=f"{prefix}cellZone", phases=frozenset({"anatomy"}), value_kind="word", allowed_bindings=bindings,
+            description="The cell zone whose cells this block's model integrates.",
+            source_refs=(_COMPOSITE, source), mutually_exclusive_with=(f"{prefix}field",),
+            required_one_of=(f"{prefix}field",),
+            constraints=("A zone of the mesh; a cell claimed by two blocks, or by none, stops the run.",),
+        ),
+        DictEntry(
+            driver_path=f"{prefix}field", phases=frozenset({"anatomy"}), value_kind="word", allowed_bindings=bindings,
+            description="The cell field whose value, inside range, selects this block's cells.",
+            source_refs=(_COMPOSITE, source), mutually_exclusive_with=(f"{prefix}cellZone",),
+            co_required_with=(f"{prefix}range",),
+        ),
+        DictEntry(
+            driver_path=f"{prefix}range", phases=frozenset({"anatomy"}), value_kind="scalar_list",
+            allowed_bindings=bindings, description="The (min max) of field that selects this block's cells.",
+            source_refs=(_COMPOSITE, source), co_required_with=(f"{prefix}field",),
+            constraints=("Two values, min not above max.",),
+        ),
+    )
+
+
+def _rerooted(entry: DictEntry, path: str, moved: dict[str, str], **fields: Any) -> DictEntry:
+    def where(key: str) -> str:
+        return next((new + key[len(old):] for old, new in moved.items() if key == old or key.startswith(old + ".")), key)
+
+    bindings = fields.pop("bindings", {})
+    moved_fields = {
+        "applicable_when": {where(key): value for key, value in entry.applicable_when.items()},
+        "required_when": {where(key): value for key, value in entry.required_when.items()},
+        "forbidden_when": {where(key): value for key, value in entry.forbidden_when.items()},
+        "menu_when": {where(key): value for key, value in entry.menu_when.items()},
+        "mutually_exclusive_with": tuple(where(key) for key in entry.mutually_exclusive_with),
+        "co_required_with": tuple(where(key) for key in entry.co_required_with),
+        "required_one_of": tuple(where(key) for key in entry.required_one_of),
+        "allowed_bindings": {**entry.allowed_bindings, **bindings},
+    }
+    return replace(entry, driver_path=path, **{**moved_fields, **fields})
+
+
+def _ionic_model_blocks(ionic: tuple[DictEntry, ...]) -> tuple[DictEntry, ...]:
+    """``ionicModels.<block>``: one cell model per block of cells, each block the shared keys merged with its own."""
+    block = "ionicModels.<block>."
+    moved = {key: block + key for key in _BLOCK_KEYS}
+    copies = []
+    for entry in ionic:
+        key = entry.driver_path.removeprefix("$IONIC.")
+        if key.split(".", 1)[0] not in _BLOCK_KEYS:
+            continue
+        fields: dict[str, Any] = {"bindings": {"<block>": None}, "source_refs": (_COMPOSITE, *entry.source_refs)}
+        if key == "ionicModel":
+            fields.update(required=True, required_when={}, forbidden_when={})
+        copies.append(_rerooted(entry, "$IONIC." + block + key, moved, **fields))
+    return (*_cell_selection("$IONIC." + block, _MYOCARDIUM_DOMAIN + "myocardiumDomainInterface.C"), *copies)
+
+
+def _template_blocks(ecg: tuple[DictEntry, ...], ionic: tuple[DictEntry, ...]) -> tuple[DictEntry, ...]:
+    """``<domain>.personalizedTemplates.ionicModels.<block>``: one template per block of cells, each block the
+    templates' shared keys merged with its own, and its own ionicHeterogeneity."""
+    templates = "<domain>.personalizedTemplates."
+    block = templates + "ionicModels.<block>."
+    source = "src/ionicModels/ionicTemplates/ionicTemplates.C"
+    shared = [entry for entry in ecg if entry.driver_path.startswith(templates)]
+    moved = {entry.driver_path: block + entry.driver_path[len(templates):] for entry in shared}
+    copies = [
+        _rerooted(entry, moved[entry.driver_path], moved, bindings={"<block>": None},
+                  source_refs=(source, *entry.source_refs))
+        for entry in shared
+    ]
+    heterogeneity = [
+        _rerooted(
+            entry, block + entry.driver_path.removeprefix("$IONIC."), {}, bindings={"<domain>": None, "<block>": None},
+            applicable_when={}, source_refs=(source, *entry.source_refs),
+        )
+        for entry in ionic
+        if entry.driver_path.startswith("$IONIC.ionicHeterogeneity.") and ".gradientAxes." not in entry.driver_path
+    ]
+    return (*_cell_selection(block, source), *copies, *heterogeneity)
+
+
+ELECTRO_ENTRY_GROUPS["myocardiumProperties"] += _MYOCARDIUM_EXTRA
+ELECTRO_ENTRY_GROUPS["ecgProperties"] += _template_blocks(ELECTRO_ENTRY_GROUPS["ecgProperties"], ELECTRO_ENTRY_GROUPS["ionicProperties"])
+ELECTRO_ENTRY_GROUPS["ionicProperties"] += _ionic_model_blocks(ELECTRO_ENTRY_GROUPS["ionicProperties"])

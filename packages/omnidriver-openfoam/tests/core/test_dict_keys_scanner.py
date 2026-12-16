@@ -1973,3 +1973,28 @@ def test_a_dereferenced_autoptr_member_is_the_document_it_was_assigned(tmp_path)
 def test_an_autoptr_s_own_get_is_no_dictionary_read(tmp_path):
     assert [r for r in _electro_dictionaries(tmp_path).reads if r.file == "electroDictionaries.H"] == []
 
+
+
+# cardiacFOAM development src/numericsModels/boundaryCorrection/nonOrthogonalFixedValueFvPatchScalarField.C: the
+# dictionary constructor.
+NON_ORTHOGONAL_FIXED_VALUE = '''Foam::nonOrthogonalFixedValueFvPatchScalarField::
+nonOrthogonalFixedValueFvPatchScalarField
+(
+    const fvPatch& p,
+    const DimensionedField<scalar, volMesh>& iF,
+    const dictionary& dict
+)
+:
+    fixedValueFvPatchScalarField(p, iF, dict),
+    gradName_
+    (
+        dict.getOrDefault<word>("gradName", "grad(" + iF.name() + ")")
+    ),
+    warned_(false)
+{}
+'''
+
+
+def test_a_patch_field_s_dictionary_is_its_boundary_field_entry(tmp_path):
+    scan = scan_source(_tree(tmp_path, **{"nonOrthogonalFixedValueFvPatchScalarField.C": NON_ORTHOGONAL_FIXED_VALUE}))
+    assert (_read(scan, "gradName").root, _read(scan, "gradName").scope) == ("document:boundaryField", ())

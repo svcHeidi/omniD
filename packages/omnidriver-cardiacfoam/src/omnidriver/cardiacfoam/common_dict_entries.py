@@ -139,7 +139,7 @@ def _pre_pacing_stimulus_entries(scope: str) -> tuple[DictEntry, ...]:
     that read the file, with the four protocol keys required together once any key of the block is set."""
     presence = slot_key(f"{scope}$singleCellStimulus_present")
     bindings = {"<region_name>": None} if scope != _PRE_PACING_TOKEN else {}
-    prefix = "singleCellStimulus."
+    prefix = "$IONIC.singleCellStimulus."
     return tuple(
         replace(
             _as(entry, entry.driver_path),

@@ -10,10 +10,10 @@
       "type"
     ],
     "read by upstream OpenFOAM's ODESolver from the dictionary ionicModel, or the active-tension model's ODESolver sub-dictionary, hands to ODESolver::New": [
-      "absTol",
-      "maxSteps",
-      "relTol",
-      "solver",
+      "$IONIC.absTol",
+      "$IONIC.maxSteps",
+      "$IONIC.relTol",
+      "$IONIC.solver",
       "$ACTIVE_TENSION.ODESolver.absTol",
       "$ACTIVE_TENSION.ODESolver.maxSteps",
       "$ACTIVE_TENSION.ODESolver.relTol",
@@ -31,7 +31,13 @@
       "$ACTIVE_TENSION.absTol",
       "$ACTIVE_TENSION.maxSteps",
       "$ACTIVE_TENSION.relTol",
-      "$ACTIVE_TENSION.solver"
+      "$ACTIVE_TENSION.solver",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicModelConfig.absTol",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicModelConfig.relTol",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicModelConfig.solver",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicModelConfig.absTol",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicModelConfig.relTol",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicModelConfig.solver"
     ]
   },
   "runtime_selection": {
@@ -49,7 +55,7 @@
         "base": "physicsModel",
         "mode": "strict"
       },
-      "ionicModel": {
+      "$IONIC.ionicModel": {
         "base": "ionicModel",
         "mode": "strict"
       },
@@ -108,13 +114,17 @@
       "<network>.coupling.type": {
         "base": "electroDomainCoupler",
         "mode": "strict"
+      },
+      "$IONIC.ionicModels.<block>.ionicModel": {
+        "base": "ionicModel",
+        "mode": "strict"
       }
     },
     "not_runtime_selected": {
       "solutionAlgorithm": "explicit/implicit, the menu myocardiumDomain.C hands dictionaryKeyCheck::getWord",
-      "tissue": "tissue enum",
-      "sex": "biological-sex selector",
-      "dimension": "1D/2D/3D",
+      "$IONIC.tissue": "tissue enum",
+      "$IONIC.sex": "biological-sex selector",
+      "$IONIC.dimension": "1D/2D/3D",
       "<network>.ionic.dimension": "the same 1D/2D/3D selector at Purkinje scope: ionicSelector maps the word to a flag, there is no runtime table",
       "$ACTIVE_TENSION.couplingSignal": "plain word",
       "bathHeartPhiETrace": "zeroGradient/global, an Enum read with no default by heartPhiETrace.C: no runtime table, no registered classes",
@@ -125,12 +135,12 @@
       "<network>.coupling.pvjKernel": "selects the PVJ spatial-spreading kernel from the menu pvjCoupler.C hands dictionaryKeyCheck::getWord",
       "<network>.coupling.pvjCouplingScheme": "selects explicit vs split implicit source assembly by a plain word compared in reactionDiffusionPvjCoupler.C and read through dictionaryKeyCheck::getWord in eikonalMonodomainPvjCoupler.C",
       "<network>.conductionSystemDomain": "a single accepted value (purkinjeGraphModel), registered in no table",
-      "batchedIntegrator": "selects the ODE integrator for compactBatched GPU models (euler / rushLarsen, the two values batchedIonicModel.H accepts and otherwise fails on): an internal solver-algorithm enum with no runtime table",
+      "$IONIC.batchedIntegrator": "selects the ODE integrator for compactBatched GPU models (euler / rushLarsen, the two values batchedIonicModel.H accepts and otherwise fails on): an internal solver-algorithm enum with no runtime table",
       "$PRE_PACING.batchedIntegrator": "euler/rushLarsen, the single cell's batchedIntegrator: a plain word batchedIonicModel.H compares against two literals",
       "$PRE_PACING.regions.<region_name>.batchedIntegrator": "euler/rushLarsen, the single cell's batchedIntegrator: a plain word batchedIonicModel.H compares against two literals",
-      "ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
-      "ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
-      "ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
+      "$IONIC.ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
+      "$IONIC.ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
+      "$IONIC.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
       "$TORSO.interfaceConductivityInterpolation": "an Enum read with no default by passiveConductor.C",
       "torsoCoupling": "none/bath/leadField, checked by dictionaryKeyCheck::checkValue in torsoCoupling.C",
       "<domain>.conductivitySource": "uniform/field, the conductivitySource word conductivityFieldIO.C parses, read from the ECG domain entry by leadFieldConductor.C",
@@ -150,10 +160,25 @@
       "<network>.coupling.verificationModel.tissueField": "box/shell, a plain word coupled1D3DMonodomainVerifier.C compares, any other value fatal",
       "verificationModel.seedProfile": "flat/exact, the menu manufacturedRadialEikonalVerifier.C checks with dictionaryKeyCheck::checkValue",
       "electroModel": "electrophysiology/singleCell, checked by dictionaryKeyCheck::checkValue in electroDictionaries.C: no runtime table",
-      "myocardiumModel": "monodomain/bidomain/eikonal, checked by dictionaryKeyCheck::checkValue in electroDictionaries.C; electrophysicsSystemBuilder builds the model from the word, no runtime table"
+      "myocardiumModel": "monodomain/bidomain/eikonal, checked by dictionaryKeyCheck::checkValue in electroDictionaries.C; electrophysicsSystemBuilder builds the model from the word, no runtime table",
+      "$IONIC.ionicModels.<block>.dimension": "1D/2D/3D",
+      "$IONIC.ionicModels.<block>.ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
+      "$IONIC.ionicModels.<block>.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
+      "$IONIC.ionicModels.<block>.ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
+      "$IONIC.ionicModels.<block>.sex": "biological-sex selector",
+      "$IONIC.ionicModels.<block>.tissue": "tissue enum",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
+      "<domain>.personalizedTemplates.ionicModels.<block>.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicHeterogeneity.mode": "namedRegions/cellZoneRegions, a plain word parsed by ionicHeterogeneity.C",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicHeterogeneity.transitionMode": "blend/hard, a plain word parsed by ionicHeterogeneity.C",
+      "$ELECTRO_MECHANICAL.activeTensionTemplates.ionicModels.<block>.ionicModelConfig.tissue": "ionicTemplates.C hands ionicModelConfig to ionicModel::New, which reads tissue as the top-level tissue enum",
+      "eikonalNonlinearSolver": "picard/newton, a plain lookupOrDefault<word> eikonalMyocardiumDomain.C compares against two literals, any other value fatal",
+      "eikonalNewtonJacobian": "mf/fdcolor, a plain lookupOrDefault<word> eikonalSnes.H compares against two literals, any other value fatal"
     },
     "internal_bases": {
-      "electroModel": "the physicsModel entry electroModel registers; the root electroProperties selects within it by electroModel, a checked word",
       "myocardiumSolver": "electrophysicsSystemBuilder builds the monodomain and bidomain solvers from myocardiumModel through this table",
       "eikonalVerificationModel": "selected via the verificationModel subdict; no catalogue type selector"
     },
