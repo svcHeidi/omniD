@@ -7,27 +7,27 @@ What is true now and what is open. Evidence about a solver is in
 
 | repository | follows | open |
 |---|---|---|
-| omniD (`svcHeidi/omniD`) | `main`, the only long-lived branch | — |
-| cardiacFOAM (`solids4foam/cardiacFoam`) | `main`; 27 of 32 records plan `ok`, the 5 heart records wait on its generated mesh | v0.1 not tagged |
-| cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main`; 9 utilities, all 3 records plan `ok` | — |
+| omniD (`svcHeidi/omniD`) | `main` plans the solvers' releases; `development` follows cardiacFOAM `development` and merges into `main` when cardiacFOAM releases | — |
+| cardiacFOAM (`solids4foam/cardiacFoam`) | `main` (v0.1): 27 of 32 records plan `ok`, the 5 heart records wait on its generated mesh. `development`: per-topic dictionaries (#117), on which every record is refused by its signature | `plans/2026-12-16-cardiacfoam-per-topic-dictionaries.md` |
+| cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main` (v0.9.0); 9 utilities, all 3 records plan `ok` | — |
+| fiberFOAM (`svcHeidi/fiberFoam`) | v1.0 | no `omnidriver.toml` and no plugin |
 | openCARP | v18.1 | — |
 | TorchCor | 1.0.6, run through its repository's `scripts/run_case.py` | — |
 | cardiac-mms (`svcHeidi/cardiac-mms`) | `v1`, the verifier's mathematics | — |
 
 ## For the owner to decide
 
-1. **Tag cardiacFOAM v0.1**, so omniD can name a release.
-2. **Native changes some records need.** Five tutorials have no record and
+1. **Native changes some records need.** Five tutorials have no record and
    eight records cannot run from a clean checkout (the heart mesh is
    generated, two Purkinje graphs and a field template are written by the
    `Allrun`): each is a small cardiacFOAM change, listed in
    `plans/2026-12-02-cardiacfoam-tutorial-alignment.md`.
-3. **Electromechanics** is parked: it needs per-region documents
+2. **Electromechanics** is parked: it needs per-region documents
    (`constant/<region>/`), which validation does not address.
-4. **Units across solvers.** Each axis takes its solver's unit. Open: SI
+3. **Units across solvers.** Each axis takes its solver's unit. Open: SI
    across solvers, and the electrode seam (cardiacFOAM reads metres,
    cond2cardiacFOAM's `electrode_positions.py` converts nothing).
-5. **Native findings** wait on the owner, each with its evidence:
+4. **Native findings** wait on the owner, each with its evidence:
    - the conduction graph's unchecked `pvjResistances` length and
      `rootStimulus.node` range (`cardiacfoam-conduction-graph.md`, "Needs owner
      confirmation");
@@ -41,10 +41,15 @@ What is true now and what is open. Evidence about a solver is in
    - PIMPLE running every iteration before the stimulus fires
      (`cardiacfoam.md`);
    - TorchCor's F2-F4 and F6-F8 (`torchcor.md`).
-6. **The licence.** There is no `LICENSE`.
+5. **The licence.** There is no `LICENSE`.
+6. **Fixtures or a supplied checkout.** cardiacFOAM's test fixtures are
+   copies of its dictionaries and go stale with each layout change; tests could
+   instead read a supplied checkout, as the verifier reads cardiac-mms.
 
 ## omniD work, unblocked
 
+- **cardiacFOAM's per-topic dictionaries**, on omniD `development`:
+  `plans/2026-12-16-cardiacfoam-per-topic-dictionaries.md`.
 - **Records against the native `Allrun`.** A record restates its native
   script's commands, and nothing compares them. The known differences are in
   `cardiacfoam.md` AF.
