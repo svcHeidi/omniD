@@ -217,15 +217,27 @@ def _resolve_and_split(
     if parallel_request is None:
         parallel_only = {step.step_id for step in record.workflow_steps if step.parallel_only}
         workflow_step_ids = tuple(step_id for step_id in workflow_step_ids if step_id not in parallel_only)
-    combined, command_arguments, replacements = resolve_case_patches(
-        record,
-        study_by_source=study_by_source,
-        staged_case_root=staged_case_root,
-        direct_key_validator=validator,
-        workflow_step_ids=workflow_step_ids,
-        notes=notes,
-        derive=derive,
-    )
+    links: dict[str, str] = {}
+
+    def resolve(notes: "list | None") -> tuple:
+        return resolve_case_patches(
+            record,
+            study_by_source=study_by_source,
+            staged_case_root=staged_case_root,
+            direct_key_validator=validator,
+            workflow_step_ids=workflow_step_ids,
+            notes=notes,
+            derive=derive,
+            links=links,
+        )
+
+    noted = len(notes) if notes is not None else 0
+    combined, command_arguments, replacements = resolve(notes)
+    if _commit_links(record, staged_case_root, links, driver_context):
+        # The axes read the case: resolved again, they read the variants the links now name.
+        if notes is not None:
+            del notes[noted:]
+        combined, command_arguments, replacements = resolve(notes)
     if notes is not None:
         notes.extend(_entrypoint_option_notes(record, command_arguments, driver_context))
     to_write, unchanged = split_unchanged(
@@ -237,6 +249,47 @@ def _resolve_and_split(
         values_agree=comparator,
     )
     return to_write, unchanged, command_arguments, replacements, workflow_step_ids, workflow_variant, parallel_request
+
+
+def _commit_links(
+    record: TutorialRecord, staged_case_root: Path, links: Mapping[str, str], driver_context: "DriverContext",
+) -> bool:
+    """Make each document of ``links`` a link to its variant, through one ``commit_case_write``; whether any changed.
+    A document already linked to its variant is left alone."""
+    from ..case_write import RenderedFile, digest_bytes
+
+    changed = []
+    for document, name in sorted(links.items()):
+        path = Path(staged_case_root) / document
+        if path.is_symlink() and os.readlink(path) == name:
+            continue
+        if not (path.parent / name).is_file():
+            raise TutorialRecordError(
+                f"tutorial record {record.name!r}: {document} has no variant {name!r} beside it to link to",
+                code="axis_rule",
+            )
+        exists = path.is_file()
+        changed.append(RenderedFile(
+            path=document, content=b"", mode=None, exists_before=exists,
+            before_digest=digest_bytes(path.read_bytes()) if exists else None,
+            renderer_id="variant_link", format="link", link_to=name,
+        ))
+    if not changed:
+        return False
+    identity = driver_context.identity
+    request = CaseMutationRequest(
+        mode="clone_and_patch", case_root=Path(staged_case_root).resolve(),
+        adapter_id=identity.resolutions["resolve_case_mutation"], workflow=record.name, source_artifacts=(),
+        parameters=(), requested_by="variant_link",
+    )
+    commit_case_write(
+        CaseWritePlan(
+            request=request, files=tuple(changed), semantic_owner_id="variant_link",
+            stack_identity=identity.capability_digest,
+        ),
+        driver_context=driver_context,
+    )
+    return True
 
 
 def _entrypoint_option_notes(

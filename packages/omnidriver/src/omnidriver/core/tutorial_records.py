@@ -869,14 +869,24 @@ class AxisResult:
     each replaces one default the step declares, by its identity, in the
     default's declared position. Unlike free ``command_arguments``,
     replacements of different keys from different axes compose on one step.
+
+    ``links`` maps a case-relative document to the file beside it that the
+    staged document becomes a link to: the variant a case keeps as
+    ``<document>.<variant>``. Staging commits the links before any patch,
+    so every axis and patch then reads and writes the variant.
     """
 
     patches: tuple[AxisPatch, ...] = ()
     command_arguments: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     replacements: Mapping[str, Mapping[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
+    links: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "patches", tuple(self.patches))
+        object.__setattr__(self, "links", dict(self.links))
+        for document, name in self.links.items():
+            if not name or "/" in name or name in (".", ".."):
+                raise TutorialRecordError(f"a link of {document!r} names {name!r}, which is no file beside it")
         object.__setattr__(
             self,
             "command_arguments",
@@ -1199,6 +1209,7 @@ def resolve_case_patches(
     workflow_step_ids: Sequence[str] | None = None,
     notes: "list[StrictDiagnostic] | None" = None,
     derive: bool = True,
+    links: "dict[str, str] | None" = None,
 ) -> tuple[
     tuple[SourcedPatch, ...], dict[str, tuple[str, ...]], dict[str, dict[tuple[str, ...], tuple[str, ...]]],
 ]:
@@ -1223,8 +1234,11 @@ def resolve_case_patches(
     different keys compose; one key replaced with different values by two
     axes, a key the step declares no default for, a value holding a default's
     key, and a free contribution passing a key another axis replaces are
-    refused, naming the axis.
+    refused, naming the axis. ``links``, when given, receives the axes'
+    ``AxisResult.links``; two axes linking one document to different files
+    are refused.
     """
+    link_source: dict[str, str] = {}
     classified: list[tuple[str, str, DocumentKeyName | AxisMatch, Any]] = []
     for source, values in study_by_source.items():
         for name, value in values.items():
@@ -1291,6 +1305,13 @@ def resolve_case_patches(
                 "and return patches/command arguments; only "
                 "commit_case_write may write a case."
             )
+        for document, target in result.links.items():
+            if links is not None and links.setdefault(document, target) != target:
+                raise TutorialRecordError(
+                    f"{document!r} is linked to {links[document]!r} by axis {link_source[document]!r} and to "
+                    f"{target!r} by axis {name!r}"
+                )
+            link_source.setdefault(document, name)
         for patch in result.patches:
             if patch.removes:
                 # A removal sets no value for the validator to judge.
