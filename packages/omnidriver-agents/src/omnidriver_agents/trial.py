@@ -116,7 +116,7 @@ def _strips_library_path(python: Path, platform: str) -> bool:
 
 def _write_solver_shell(path: Path, solver_shell: str, shims: Path) -> None:
     # The solver's shell puts its own programs first on PATH; the shims go back in front so every launch is logged.
-    path.write_text(f"source {shlex.quote(solver_shell)}\nexport PATH={shlex.quote(str(shims))}:\"$PATH\"\n")
+    path.write_text(f". {shlex.quote(solver_shell)}\nexport PATH={shlex.quote(str(shims))}:\"$PATH\"\n")
 
 
 def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
