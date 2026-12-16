@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -106,6 +107,34 @@ def test_both_conditions_get_the_supplied_python_and_a_shim_that_cannot_import_o
 def test_an_agent_python_that_imports_omnidriver_is_refused(tmp_path, fake_adapter):
     with pytest.raises(ValueError, match="agent_python"):
         run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, "bare", agent_python=_python(tmp_path, 0, "py-ok")), 0)
+
+
+def _base_python():
+    # A real interpreter, as a shim's shebang needs, outside the environment that installs omnidriver.
+    return Path(sys.base_prefix) / "bin" / "python3"
+
+
+def test_a_solver_started_after_the_solver_shell_still_goes_through_its_shim(tmp_path, fake_adapter):
+    real = tmp_path / "real-bin"
+    real.mkdir()
+    (real / "solver").write_text("#!/bin/sh\necho solved\n")
+    (real / "solver").chmod(0o755)
+    (tmp_path / "env.sh").write_text(f"export PATH={real}:$PATH\n")
+    task = _task(tmp_path)
+    task = Task(**{**task.__dict__, "brief": "source {solver_shell}", "solver_shell": str(tmp_path / "env.sh")})
+    adapter = fake_adapter(commands=[". ../solver-shell.sh && solver"])
+    record = run_trial(task, adapter, _setup(tmp_path, "bare", agent_python=_base_python()), 0)
+    folder = _folder(tmp_path)
+    assert adapter.calls[0]["prompt"] == f"source {folder / 'solver-shell.sh'}"
+    assert adapter.outputs == ["solved\n"]
+    assert record["launches"] == 1 and record["failed_launches"] == 0
+
+
+def test_an_agent_python_under_system_integrity_protection_is_refused(tmp_path, fake_adapter, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    setup = _setup(tmp_path, "bare", agent_python=Path("/usr/bin/python3"))
+    with pytest.raises(ValueError, match="System Integrity Protection"):
+        run_trial(_task(tmp_path), fake_adapter(), setup, 0)
 
 
 def test_omnid_puts_only_the_omnid_entry_points_on_the_path(tmp_path, fake_adapter):

@@ -42,3 +42,9 @@ def test_an_unknown_role_is_refused(tmp_path):
 
 def test_a_task_carries_no_inputs_field(tmp_path):
     assert not hasattr(load_task(_write(tmp_path, BASE), {"cases": "/c"}), "inputs")
+
+
+def test_the_solver_shell_is_filled_and_its_brief_field_is_left_for_the_trial(tmp_path):
+    data = {**BASE, "brief": "Source {solver_shell}.", "inputs": ["cases", "env"], "solver_shell": "{env}"}
+    task = load_task(_write(tmp_path, data), {"cases": "/c", "env": "/e.sh"})
+    assert task.solver_shell == "/e.sh" and task.brief == "Source {solver_shell}."

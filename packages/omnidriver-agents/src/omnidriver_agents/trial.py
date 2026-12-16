@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -22,6 +24,9 @@ ORACLE_TIMEOUT = 600
 #: The omniD commands the ``omnid`` condition puts on the agent's PATH, found beside ``TrialSetup.omnidriver_bin``.
 SYSTEM_PATH = ("/usr/bin", "/bin")
 ENTRY_POINTS = ("omnidriver", "omnidriver-verify")
+#: Where macOS System Integrity Protection lives: a program started from these loses every ``DYLD_*`` variable, so a
+#: shim run by such an interpreter would start the solver without its library path.
+PROTECTED_ROOTS = ("/System/", "/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/libexec/")
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,15 @@ def _inside_repository(path: Path) -> bool:
                           capture_output=True).returncode == 0
 
 
+def _strips_library_path(python: Path, platform: str) -> bool:
+    return platform == "darwin" and os.path.realpath(python).startswith(PROTECTED_ROOTS)
+
+
+def _write_solver_shell(path: Path, solver_shell: str, shims: Path) -> None:
+    # The solver's shell puts its own programs first on PATH; the shims go back in front so every launch is logged.
+    path.write_text(f"source {shlex.quote(solver_shell)}\nexport PATH={shlex.quote(str(shims))}:\"$PATH\"\n")
+
+
 def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
     argv = [a.replace("{trial}", str(work)) for a in task.oracle.argv]
     try:
@@ -129,6 +143,9 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     for name in ("output", "agent_home"):
         if _inside_repository(getattr(setup, name)):
             raise ValueError(f"{name} {getattr(setup, name)} is inside a git repository")
+    if task.programs and _strips_library_path(setup.agent_python, sys.platform):
+        raise ValueError(f"agent_python {setup.agent_python} is under System Integrity Protection, which strips "
+                         "DYLD_* from what its shims start")
     if subprocess.run([str(setup.agent_python), "-c", "import omnidriver"], capture_output=True).returncode == 0:
         raise ValueError(f"agent_python {setup.agent_python} can import omnidriver")
     if setup.condition == "bare":
@@ -153,6 +170,10 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         (omnid_bin / name).symlink_to(setup.omnidriver_bin.parent / name)
     launches = folder / "launches.jsonl"
     write_shims(shims, task.programs, launches, setup.agent_python)
+    brief = task.brief
+    if task.solver_shell:
+        _write_solver_shell(folder / "solver-shell.sh", task.solver_shell, shims)
+        brief = brief.replace("{solver_shell}", str(folder / "solver-shell.sh"))
     tree_commit = tree_before = None
     if task.tree:
         tree_commit = export_tree(Path(task.tree["git_dir"]), task.tree["ref"], work / "tree")
@@ -166,7 +187,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     harness_error = None
     start = time.monotonic()
     try:
-        result = adapter.run(task.brief.replace("{trial}", str(work)), guidance.text if guidance else None,
+        result = adapter.run(brief.replace("{trial}", str(work)), guidance.text if guidance else None,
                              work, env, task.wall_seconds)
     except Exception as exc:
         harness_error = f"adapter: {exc!r}"
