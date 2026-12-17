@@ -509,12 +509,13 @@ class Derivation:
 
     ``derive(stated, staged_case_root)`` receives every value the study states, by slot (``document::key``) for a
     patch and by name for an axis, and the staged case it may read; it returns the patches it derives, each one
-    ``yields``, so a study key on the same slot replaces it.
+    ``yields``, so a study key on the same slot replaces it, or an :class:`AxisResult` of those patches and the
+    variant ``links`` the stated values choose together.
     """
 
     name: str
     description: str
-    derive: Callable[[Mapping[str, Any], Path], "tuple[AxisPatch, ...]"]
+    derive: Callable[[Mapping[str, Any], Path], "tuple[AxisPatch, ...] | AxisResult"]
 
     def __post_init__(self) -> None:
         if not self.name or not self.description.strip():
@@ -1392,7 +1393,7 @@ def resolve_case_patches(
     for derivation in record.derivations if derive else ():
         before_digest = _case_root_digest(staged_case_root)
         try:
-            derived = tuple(derivation.derive(stated, staged_case_root))
+            derived = derivation.derive(stated, staged_case_root)
         except TutorialRecordError as exc:
             if exc.diagnostics or exc.code not in (None, "axis_rule"):
                 raise
@@ -1406,7 +1407,12 @@ def resolve_case_patches(
                 f"derivation {derivation.name!r} is not pure: it modified the staged case; only "
                 "commit_case_write may write a case"
             )
-        for patch in derived:
+        if isinstance(derived, AxisResult):
+            if links is not None:
+                for document, target in derived.links.items():
+                    links.setdefault(document, []).append((target, derivation.name))
+            derived = derived.patches
+        for patch in tuple(derived):
             if not patch.yields:
                 raise TutorialRecordError(
                     f"derivation {derivation.name!r} derives {patch.slot()!r} without yielding to the study",
