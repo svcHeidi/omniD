@@ -345,7 +345,7 @@ def _scan_facts(mapping: Any, entries: tuple[Any, ...], document: str, catalogue
     found = document_scans(scan, documents)[name]
     compared = compared_menus(found, entries, reviewed)
     return (
-        required_reads(scan, entries, document=name),
+        required_reads(scan, entries, document=name, others=documents),
         registered_menus(reviewed, scan, entries),
         {path: menu.values for path, menu in compared.items()},
         built_when(reviewed, scan),

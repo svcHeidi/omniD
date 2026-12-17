@@ -239,6 +239,16 @@ def test_only_a_read_without_a_default_that_nothing_tests_first_is_required():
     assert list(required_reads(scan, catalogued, document="doc")) == [("$S", "depth")]
 
 
+def test_a_dictionary_two_documents_place_has_no_known_path_and_requires_nothing():
+    """A dictionary that reads a key each of two documents catalogues could be either's: its other reads are not
+    required of either."""
+    scan = Scan(digest="d", reads=(_read("state"), _read("depth")), registrations={})
+    catalogued = (_entry("$S.state", source_refs=("src/Solver.C",)),)
+    other = (_entry("state", source_refs=("src/Solver.C",)),)
+    assert list(required_reads(scan, catalogued, document="doc", others={"doc": catalogued, "other": other})) == []
+    assert list(required_reads(scan, catalogued, document="doc", others={"doc": catalogued})) == [("$S", "depth")]
+
+
 def _facts(monkeypatch, reads, *, built=None):
     path = ("$S", "sealedHeartBoundary")
     monkeypatch.setattr(case_rules, "_scan_facts", lambda mapping, entries, document, catalogue: ({path: reads}, {}, {}, built or {}, set()))

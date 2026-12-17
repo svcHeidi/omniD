@@ -1715,16 +1715,23 @@ _REQUIRED_METHODS = {"get", "getCheck", "lookup"}
 _GUARDS = {"found", "isDict", "readIfPresent"}
 
 
-def required_reads(scan: Scan, entries: Iterable, *, document: str) -> dict[tuple[str, ...], list[DictRead]]:
+def required_reads(
+    scan: Scan, entries: Iterable, *, document: str, others: Mapping[str, Iterable] | None = None,
+) -> dict[tuple[str, ...], list[DictRead]]:
     """The keys of ``document`` that the C++ reads without a default and that
     ``entries`` do not list, by their path from the document's root (a
     ``$TOKEN`` first segment kept), each with the reads that require it. A
     read whose dictionary ``locate`` cannot place in ``document`` is not
-    here: its path is unknown. A key the same function tests first
-    (``found``, ``isDict``) or reads only if present is optional; a read
-    under a branch is here with ``conditional`` set."""
+    here: its path is unknown, as it is for a dictionary the entries of
+    ``others`` (the other documents' entries, by name) place too. A key the
+    same function tests first (``found``, ``isDict``) or reads only if present
+    is optional; a read under a branch is here with ``conditional`` set."""
     entries = tuple(entries)
     placed = locate(scan, entries, document=document)
+    for name, other in (others or {}).items():
+        if name != document:
+            for root in locate(scan, tuple(other), document=name):
+                placed.pop(root, None)
     guarded = _guards(scan)
     listed = [tuple(entry.driver_path.split(".")) for entry in entries]
     required: dict[tuple[str, ...], list[DictRead]] = {}
