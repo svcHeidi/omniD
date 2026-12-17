@@ -873,7 +873,9 @@ class AxisResult:
     ``links`` maps a case-relative document to the file beside it that the
     staged document becomes a link to: the variant a case keeps as
     ``<document>.<variant>``. Staging commits the links before any patch,
-    so every axis and patch then reads and writes the variant.
+    so every axis and patch then reads and writes the variant. An axis that
+    names one part of a variant reads the staged link for the others, so
+    two axes can shape one link.
     """
 
     patches: tuple[AxisPatch, ...] = ()
@@ -1209,7 +1211,7 @@ def resolve_case_patches(
     workflow_step_ids: Sequence[str] | None = None,
     notes: "list[StrictDiagnostic] | None" = None,
     derive: bool = True,
-    links: "dict[str, str] | None" = None,
+    links: "dict[str, list[tuple[str, str]]] | None" = None,
 ) -> tuple[
     tuple[SourcedPatch, ...], dict[str, tuple[str, ...]], dict[str, dict[tuple[str, ...], tuple[str, ...]]],
 ]:
@@ -1234,11 +1236,10 @@ def resolve_case_patches(
     different keys compose; one key replaced with different values by two
     axes, a key the step declares no default for, a value holding a default's
     key, and a free contribution passing a key another axis replaces are
-    refused, naming the axis. ``links``, when given, receives the axes'
-    ``AxisResult.links``; two axes linking one document to different files
-    are refused.
+    refused, naming the axis. ``links``, when given, receives each axis's
+    ``AxisResult.links`` as ``document -> [(file, axis name), ...]`` in axis
+    order.
     """
-    link_source: dict[str, str] = {}
     classified: list[tuple[str, str, DocumentKeyName | AxisMatch, Any]] = []
     for source, values in study_by_source.items():
         for name, value in values.items():
@@ -1305,13 +1306,9 @@ def resolve_case_patches(
                 "and return patches/command arguments; only "
                 "commit_case_write may write a case."
             )
-        for document, target in result.links.items():
-            if links is not None and links.setdefault(document, target) != target:
-                raise TutorialRecordError(
-                    f"{document!r} is linked to {links[document]!r} by axis {link_source[document]!r} and to "
-                    f"{target!r} by axis {name!r}"
-                )
-            link_source.setdefault(document, name)
+        if links is not None:
+            for document, target in result.links.items():
+                links.setdefault(document, []).append((target, name))
         for patch in result.patches:
             if patch.removes:
                 # A removal sets no value for the validator to judge.

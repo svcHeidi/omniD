@@ -21,3 +21,16 @@ def variant_axis(name: str, *, document: str, variants: tuple[str, ...], descrip
         return AxisResult(links={document: f"{PurePosixPath(document).name}.{value}"})
 
     return AxisContract(name=name, value_kind="word", unit=None, resolve=resolve, description=description)
+
+
+def held_variant(staged_case_root, document: str, default: str) -> str:
+    """The variant the staged ``document`` links to (``<file>.<variant>``), or ``default`` when it is a plain file,
+    as a stager that copies a link's target leaves it."""
+    import os
+    from pathlib import Path
+
+    path = Path(staged_case_root) / document
+    prefix = f"{PurePosixPath(document).name}."
+    if path.is_symlink() and os.readlink(path).startswith(prefix):
+        return os.readlink(path)[len(prefix):]
+    return default

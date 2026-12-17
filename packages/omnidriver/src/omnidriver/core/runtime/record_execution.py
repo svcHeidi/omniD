@@ -217,7 +217,7 @@ def _resolve_and_split(
     if parallel_request is None:
         parallel_only = {step.step_id for step in record.workflow_steps if step.parallel_only}
         workflow_step_ids = tuple(step_id for step_id in workflow_step_ids if step_id not in parallel_only)
-    links: dict[str, str] = {}
+    links: dict[str, list[tuple[str, str]]] = {}
 
     def resolve(notes: "list | None") -> tuple:
         return resolve_case_patches(
@@ -232,12 +232,22 @@ def _resolve_and_split(
         )
 
     noted = len(notes) if notes is not None else 0
-    combined, command_arguments, replacements = resolve(notes)
-    if _commit_links(record, staged_case_root, links, driver_context):
-        # The axes read the case: resolved again, they read the variants the links now name.
+    # The axes read the case, links included: each pass commits the first link a pass proposes that the case does not
+    # hold yet, and resolves again, until every axis proposes what the case holds.
+    for _ in range(len(record.axes) + 2):
         if notes is not None:
             del notes[noted:]
+        links.clear()
         combined, command_arguments, replacements = resolve(notes)
+        if not _commit_links(record, staged_case_root, links, driver_context):
+            break
+    else:
+        raise TutorialRecordError(
+            f"tutorial record {record.name!r}: its axes link "
+            + "; ".join(f"{document} to {sorted({target for target, _ in proposed})}" for document, proposed in links.items())
+            + ", and no pass settles on one variant each",
+            code="axis_rule",
+        )
     if notes is not None:
         notes.extend(_entrypoint_option_notes(record, command_arguments, driver_context))
     to_write, unchanged = split_unchanged(
@@ -252,16 +262,19 @@ def _resolve_and_split(
 
 
 def _commit_links(
-    record: TutorialRecord, staged_case_root: Path, links: Mapping[str, str], driver_context: "DriverContext",
+    record: TutorialRecord, staged_case_root: Path, links: Mapping[str, Sequence[tuple[str, str]]],
+    driver_context: "DriverContext",
 ) -> bool:
-    """Make each document of ``links`` a link to its variant, through one ``commit_case_write``; whether any changed.
-    A document already linked to its variant is left alone."""
+    """For each document of ``links`` (its proposed variants, in axis order), link it to the first variant it is not
+    linked to yet, through one ``commit_case_write``; whether any changed."""
     from ..case_write import RenderedFile, digest_bytes
 
     changed = []
-    for document, name in sorted(links.items()):
+    for document, proposed in sorted(links.items()):
         path = Path(staged_case_root) / document
-        if path.is_symlink() and os.readlink(path) == name:
+        held = os.readlink(path) if path.is_symlink() else None
+        name = next((target for target, _axis in proposed if target != held), None)
+        if name is None:
             continue
         if not (path.parent / name).is_file():
             raise TutorialRecordError(
