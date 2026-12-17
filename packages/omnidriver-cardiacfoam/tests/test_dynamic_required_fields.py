@@ -1,96 +1,67 @@
-"""Required-field enforcement for every configured dynamic block: a configured
-``domainCouplings.<name>`` block can otherwise reach the solver missing a key."""
+"""Required-field enforcement inside every configured network: a network's ``coupling`` block can otherwise reach
+the solver missing a key."""
 
 from __future__ import annotations
 
-from omnidriver.cardiacfoam.record_key_validation import _ELECTRO_ENTRIES_BY_PATH
+from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
 from omnidriver.openfoam.case_rules import rule_diagnostics
 
-
-def _evaluate_dynamic_required_fields(context):
-    """The violations inside a block (a partial context also lacks static required keys, which these tests are not about)."""
-    found = rule_diagnostics(_ELECTRO_ENTRIES_BY_PATH.values(), context, document="constant/electroProperties")
-    return [item for item in found if "." in item.field]
+_DOCUMENT = "conductionSystemProperties"
 
 
-def _fields(errors) -> list[str]:
-    return sorted(e.field for e in errors)
+def _found(context):
+    entries = CardiacFoamPlugin.get_dictionary_catalog().entries_for(_DOCUMENT)
+    return rule_diagnostics(entries, {"myocardiumModel": "monodomain", **context}, document=f"constant/{_DOCUMENT}")
 
 
-def test_configured_domain_coupling_missing_required_leaf_is_reported():
-    context = {
-        "myocardiumSolver": "monodomainSolver",
-        "domainCouplings.couplingA.electroDomainCoupler": "eikonalMonodomainPvjCoupler",
-    }
-    fields = _fields(_evaluate_dynamic_required_fields(context))
-    assert "domainCouplings.couplingA.conductionNetworkDomain" in fields
-    assert "domainCouplings.couplingA.couplingMode" in fields
+def _fields(context) -> list[str]:
+    return sorted(item.field for item in _found(context))
 
 
-def test_a_complete_domain_coupling_is_silent():
-    context = {
-        "myocardiumSolver": "monodomainSolver",
-        "domainCouplings.couplingA.electroDomainCoupler": "reactionDiffusionPvjCoupler",
-        "domainCouplings.couplingA.conductionNetworkDomain": "purkinjeNetwork",
-        "domainCouplings.couplingA.couplingMode": "bidirectional",
-    }
-    assert _evaluate_dynamic_required_fields(context) == []
+def test_a_coupling_missing_a_required_leaf_is_reported():
+    assert "netA.coupling.couplingMode" in _fields({
+        "netA.conductionSystemDomain": "purkinjeGraphModel",
+        "netA.coupling.type": "eikonalMonodomainPvjCoupler",
+    })
 
 
-def test_an_undeclared_block_is_not_invented():
-    assert _evaluate_dynamic_required_fields({"myocardiumSolver": "monodomainSolver"}) == []
+def test_a_network_without_a_coupling_type_is_reported():
+    assert "netA.coupling.type" in _fields({"netA.conductionSystemDomain": "purkinjeGraphModel"})
 
 
-def test_sibling_instances_are_scoped_independently():
-    """One coupling's value must never satisfy another's requirement."""
-    context = {
-        "myocardiumSolver": "monodomainSolver",
-        "domainCouplings.couplingA.electroDomainCoupler": "reactionDiffusionPvjCoupler",
-        "domainCouplings.couplingA.conductionNetworkDomain": "netA",
-        "domainCouplings.couplingA.couplingMode": "bidirectional",
-        "domainCouplings.couplingB.electroDomainCoupler": "reactionDiffusionPvjCoupler",
-    }
-    fields = _fields(_evaluate_dynamic_required_fields(context))
-    assert all(f.startswith("domainCouplings.couplingB.") for f in fields), fields
-    assert "domainCouplings.couplingB.couplingMode" in fields
+def test_sibling_networks_are_scoped_independently():
+    """One network's value must never satisfy another's requirement."""
+    fields = _fields({
+        "netA.graphFile": "purkinjeGraph", "netA.chi": 140000, "netA.cm": 0.01,
+        "netA.coupling.type": "reactionDiffusionPvjCoupler",
+        "netA.coupling.couplingMode": "bidirectional",
+        "netA.purkinjeFibreRadius": 1e-5,
+        "netA.ionic.ionicModel": "Stewart",
+        "netA.ionic.solver": "RKF45",
+        "netB.coupling.type": "reactionDiffusionPvjCoupler",
+    })
+    assert not [field for field in fields if field.startswith("netA.")], fields
+    assert "netB.coupling.couplingMode" in fields
 
 
-def test_conduction_network_enforcement_is_preserved():
-    context = {
-        "myocardiumSolver": "monodomainSolver",
-        "conductionNetworkDomains.netA.conductionSystemDomain": "purkinjeGraphModel",
-    }
-    fields = _fields(_evaluate_dynamic_required_fields(context))
-    assert all(f.startswith("conductionNetworkDomains.netA.") for f in fields), fields
+_RADIUS = "net.purkinjeFibreRadius"
 
 
-_NETWORK = "conductionNetworkDomains.net.purkinjeGraphModelCoeffs."
-_RADIUS = _NETWORK + "purkinjeFibreRadius"
-
-
-def _bidirectional_context(mode, **extra):
+def _bidirectional(mode, **extra):
     return {
-        "myocardiumSolver": "monodomainSolver",
-        "conductionNetworkDomains.net.conductionSystemDomain": "purkinjeGraphModel",
-        _NETWORK + "conductionSystemSolver": "monodomain1DSolver",
-        "domainCouplings.pvj.electroDomainCoupler": "reactionDiffusionPvjCoupler",
-        "domainCouplings.pvj.conductionNetworkDomain": "net",
-        "domainCouplings.pvj.couplingMode": mode,
+        "net.conductionSystemDomain": "purkinjeGraphModel",
+        "net.conductionSystemSolver": "monodomain1DSolver",
+        "net.coupling.type": "reactionDiffusionPvjCoupler",
+        "net.coupling.couplingMode": mode,
         **extra,
     }
 
 
 def test_the_fibre_radius_is_required_once_a_coupling_is_bidirectional():
-    assert _RADIUS in _fields(_evaluate_dynamic_required_fields(_bidirectional_context("bidirectional")))
-    assert _RADIUS not in _fields(_evaluate_dynamic_required_fields(_bidirectional_context("unidirectional")))
-    assert _RADIUS not in _fields(_evaluate_dynamic_required_fields(
-        _bidirectional_context("bidirectional", **{_RADIUS: 1.7e-5})
-    ))
+    assert _RADIUS in _fields(_bidirectional("bidirectional"))
+    assert _RADIUS not in _fields(_bidirectional("unidirectional"))
+    assert _RADIUS not in _fields(_bidirectional("bidirectional", **{_RADIUS: 1.7e-5}))
 
 
 def test_the_fibre_radius_must_be_above_zero():
-    found = rule_diagnostics(
-        _ELECTRO_ENTRIES_BY_PATH.values(), _bidirectional_context("bidirectional", **{_RADIUS: 0.0}),
-        document="constant/electroProperties",
-    )
-    assert any(item.field == _RADIUS for item in found)
+    assert _RADIUS in _fields(_bidirectional("bidirectional", **{_RADIUS: 0.0}))

@@ -648,23 +648,37 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # bidomain
         DictEntry(
             driver_path='conductivityIntracellular',
-            description='Intracellular conductivity tensor for the bidomain formulation.',
+            description=(
+                "Intracellular conductivity tensor of a bidomain myocardium; for a monodomain one under torsoCoupling "
+                "leadField, the Gi its lead fields are built from, beside conductivity."
+            ),
+            source_refs=(
+                'src/electroModels/myocardiumModels/bidomainSolver/bidomainSolver.C',
+                'src/electroModels/ecgModels/leadFieldECG/leadFieldConductor.C',
+            ),
+            notes='With a monodomain heart the conductivity must equal Gi (Gi+Ge)^-1 Ge in every cell; leadFieldConductor stops otherwise.',
             value_kind='dimensioned_tensor',
-            required=True,
             unit='S/m',
             typical_value='[-1 -3 3 0 0 2 0] (0.1334 0 0 0.01761 0 0.01761)',
-            required_when={'conductivitySource': 'uniform'},
-            applicable_when={'myocardiumModel': 'bidomain', 'conductivitySource': 'uniform'},
+            required_when={'myocardiumModel': 'bidomain', 'torsoCoupling': 'leadField'},
+            applicable_when={'conductivitySource': 'uniform'},
         ),
         DictEntry(
             driver_path='conductivityExtracellular',
-            description='Extracellular conductivity tensor for the bidomain formulation.',
+            description=(
+                "Extracellular conductivity tensor of a bidomain myocardium; for a monodomain one under torsoCoupling "
+                "leadField, the Ge its lead fields are built from, beside conductivity."
+            ),
+            source_refs=(
+                'src/electroModels/myocardiumModels/bidomainSolver/bidomainSolver.C',
+                'src/electroModels/ecgModels/leadFieldECG/leadFieldConductor.C',
+            ),
+            notes='With a monodomain heart the conductivity must equal Gi (Gi+Ge)^-1 Ge in every cell; leadFieldConductor stops otherwise.',
             value_kind='dimensioned_tensor',
-            required=True,
             unit='S/m',
             typical_value='[-1 -3 3 0 0 2 0] (0.2668 0 0 0.03521 0 0.03521)',
-            required_when={'conductivitySource': 'uniform'},
-            applicable_when={'myocardiumModel': 'bidomain', 'conductivitySource': 'uniform'},
+            required_when={'myocardiumModel': 'bidomain', 'torsoCoupling': 'leadField'},
+            applicable_when={'conductivitySource': 'uniform'},
         ),
         DictEntry(
             driver_path='phiERefPoint',
@@ -1717,43 +1731,6 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required_when={'<domain>.ecgSolver': ('pseudoECG', 'eikonalECG')},
         ),
         DictEntry(
-            driver_path='<domain>.conductivitySource',
-            phases=frozenset({'physics'}),
-            description="Where a torsoECG domain under torsoCoupling leadField takes the Gi and Ge of a monodomainSolver heart, whose own block holds one conductivity: uniform reads conductivityIntracellular and conductivityExtracellular from this entry, field the ConductivityIntracellular and ConductivityExtracellular fields. A bidomainSolver heart lends its own Gi and Ge.",
-            source_refs=('src/electroModels/ecgModels/leadFieldECG/leadFieldConductor.C',),
-            notes='The monodomain conductivity must equal Gi (Gi+Ge)^-1 Ge in every heart cell; leadFieldConductor stops otherwise. With a bidomainSolver heart, setting this or either conductivity here is a native FatalIOError.',
-            value_kind='enum',
-            enum_values=('field', 'uniform'),
-            allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'torsoECG', 'torsoCoupling': 'leadField', 'myocardiumModel': 'monodomain'},
-            required_when={'<domain>.ecgSolver': 'torsoECG', 'torsoCoupling': 'leadField', 'myocardiumModel': 'monodomain'},
-            forbidden_when={'myocardiumModel': 'bidomain'},
-        ),
-        DictEntry(
-            driver_path='<domain>.conductivityIntracellular',
-            phases=frozenset({'physics'}),
-            description='Intracellular conductivity Gi of the monodomain heart, for the lead fields of a torsoECG domain under torsoCoupling leadField.',
-            source_refs=('src/electroModels/ecgModels/leadFieldECG/leadFieldConductor.C',),
-            value_kind='dimensioned_tensor',
-            unit='S/m',
-            allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'torsoECG', 'torsoCoupling': 'leadField', 'myocardiumModel': 'monodomain'},
-            required_when={'<domain>.conductivitySource': 'uniform'},
-            forbidden_when={'myocardiumModel': 'bidomain'},
-        ),
-        DictEntry(
-            driver_path='<domain>.conductivityExtracellular',
-            phases=frozenset({'physics'}),
-            description='Extracellular conductivity Ge of the monodomain heart, for the lead fields of a torsoECG domain under torsoCoupling leadField.',
-            source_refs=('src/electroModels/ecgModels/leadFieldECG/leadFieldConductor.C',),
-            value_kind='dimensioned_tensor',
-            unit='S/m',
-            allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'torsoECG', 'torsoCoupling': 'leadField', 'myocardiumModel': 'monodomain'},
-            required_when={'<domain>.conductivitySource': 'uniform'},
-            forbidden_when={'myocardiumModel': 'bidomain'},
-        ),
-        DictEntry(
             driver_path='<domain>.writeEveryTimeStep',
             phases=frozenset({'solver'}),
             description="Whether the ECG domain writes its time-series row every time step instead of only at the case's write times.",
@@ -2360,7 +2337,7 @@ def _ionic_model_blocks(ionic: tuple[DictEntry, ...]) -> tuple[DictEntry, ...]:
         key = entry.driver_path.removeprefix("$IONIC.")
         if key.split(".", 1)[0] not in _BLOCK_KEYS:
             continue
-        fields: dict[str, Any] = {"bindings": {"<block>": None}, "source_refs": (_COMPOSITE, *entry.source_refs)}
+        fields: dict[str, Any] = {"bindings": {"<block>": None}, "source_refs": tuple(dict.fromkeys((_COMPOSITE, *entry.source_refs)))}
         if key == "ionicModel":
             fields.update(required=True, required_when={}, forbidden_when={})
         copies.append(_rerooted(entry, "$IONIC." + block + key, moved, **fields))
@@ -2377,13 +2354,13 @@ def _template_blocks(ecg: tuple[DictEntry, ...], ionic: tuple[DictEntry, ...]) -
     moved = {entry.driver_path: block + entry.driver_path[len(templates):] for entry in shared}
     copies = [
         _rerooted(entry, moved[entry.driver_path], moved, bindings={"<block>": None},
-                  source_refs=(source, *entry.source_refs))
+                  source_refs=tuple(dict.fromkeys((source, *entry.source_refs))))
         for entry in shared
     ]
     heterogeneity = [
         _rerooted(
             entry, block + entry.driver_path.removeprefix("$IONIC."), {}, bindings={"<domain>": None, "<block>": None},
-            applicable_when={}, source_refs=(source, *entry.source_refs),
+            applicable_when={}, source_refs=tuple(dict.fromkeys((source, *entry.source_refs))),
         )
         for entry in ionic
         if entry.driver_path.startswith("$IONIC.ionicHeterogeneity.") and ".gradientAxes." not in entry.driver_path

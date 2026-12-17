@@ -143,7 +143,6 @@
       "$IONIC.ionicHeterogeneity.smoothing": "smoothstep, a plain word parsed by ionicHeterogeneity.C",
       "$TORSO.interfaceConductivityInterpolation": "an Enum read with no default by passiveConductor.C",
       "torsoCoupling": "none/bath/leadField, checked by dictionaryKeyCheck::checkValue in torsoCoupling.C",
-      "<domain>.conductivitySource": "uniform/field, the conductivitySource word conductivityFieldIO.C parses, read from the ECG domain entry by leadFieldConductor.C",
       "<domain>.verificationModel.reference": "slab/layered/wallCurrent, an Enum read by manufacturedLeadFieldECGVerifier.C",
       "<domain>.verificationModel.solution": "transmission/bathShell, an Enum read by manufacturedShellLeadFieldECGVerifier.C",
       "verificationModel.outerClosure": "insulated/grounded, an Enum read by manufacturedShellBathBidomainVerifier.C",

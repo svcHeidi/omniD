@@ -1143,8 +1143,9 @@ def file_diagnostics(case: Any, catalogue: Any) -> list["StrictDiagnostic"]:
     found: list["StrictDiagnostic"] = []
     for name in ELECTRO_FILES:
         if name not in case.read and case.path(name).is_file() and name in _UNREAD_BECAUSE:
+            # A case keeps the file a variant of its root reads (``Allrun -ecg``), so it is a note, not a warning.
             found.append(diagnostic(
-                "warning", "electro_file_not_read",
+                "info", "electro_file_not_read",
                 f"{case.relpath(name)} is not read: {_UNREAD_BECAUSE[name]}.", source=case.relpath(name),
             ))
     owner = cell_model_owner(case.selectors) if IONIC in case.read else None
@@ -1165,8 +1166,10 @@ def file_diagnostics(case: Any, catalogue: Any) -> list["StrictDiagnostic"]:
                     source=case.relpath(name), field=key,
                 ))
     if owner is not None:
-        held = {key.split(".", 1)[0] for key in case.leaves[owner]}
-        for entry in sorted(held & {key.split(".", 1)[0] for key in case.leaves[IONIC]}):
+        def entries(name: str) -> set[str]:
+            return {key.split(".", 1)[0] for key in case.leaves[name] if not key.startswith("#")}
+
+        for entry in sorted(entries(owner) & entries(IONIC)):
             found.append(diagnostic(
                 "warning", "cell_model_key_in_both",
                 f"{entry} is in both {case.relpath(owner)} and {case.relpath(IONIC)}; the cell model reads "
