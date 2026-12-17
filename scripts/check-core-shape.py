@@ -37,6 +37,7 @@ VOCABULARY = {
     "myocard": re.compile(r"myocard", re.IGNORECASE),
     "purkinje": re.compile(r"purkinje", re.IGNORECASE),
     "heart": re.compile(r"heart", re.IGNORECASE),
+    "torso": re.compile(r"torso", re.IGNORECASE),
     "ionic": re.compile(r"ionic", re.IGNORECASE),
     "monodomain": re.compile(r"monodomain", re.IGNORECASE),
     "bidomain": re.compile(r"bidomain", re.IGNORECASE),

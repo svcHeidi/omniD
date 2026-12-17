@@ -23,6 +23,7 @@ TOKENS = {
     "myocard": re.compile(r"myocard", re.IGNORECASE),
     "purkinje": re.compile(r"purkinje", re.IGNORECASE),
     "heart": re.compile(r"heart", re.IGNORECASE),
+    "torso": re.compile(r"torso", re.IGNORECASE),
     "ionic": re.compile(r"ionic", re.IGNORECASE),
     "singleCell": re.compile(r"single_?cell", re.IGNORECASE),
     "Vm": re.compile(r"(?<![A-Za-z])Vm(?![a-z])"),
