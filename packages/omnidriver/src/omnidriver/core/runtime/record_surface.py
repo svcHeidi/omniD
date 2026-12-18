@@ -5,7 +5,7 @@ import dataclasses
 import json
 import re
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from ..contracts.catalogue_paths import PLACEHOLDER
 from ..plugin_interface import KeyPartition, ReachableGroup
@@ -177,7 +177,7 @@ def _catalog_call(record, native_case_root: Path, stack) -> list[str]:
 
 def record_surface(
     record, *, native_case_root: Path, driver_context,
-    supplied: Mapping[str, Any] | None = None, benchmarks: Path | None = None,
+    supplied: Mapping[str, Any] | None = None, benchmarks: Path | None = None, studies: Sequence[str] = (),
 ) -> dict[str, Any]:
     axes = [axis.to_json() for axis in sorted(record.axes, key=lambda axis: axis.name)]
     stack = driver_context.stack
@@ -217,5 +217,6 @@ def record_surface(
         "readers": record_readers(record, stack),
         "guidance": [dict(item) for item in stack.call("get_agent_guidance")],
         "case_documentation": documentation,
+        "studies": list(studies),
         "inputs": inputs,
     }

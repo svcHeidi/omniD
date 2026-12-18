@@ -125,7 +125,8 @@ def describe_entry(
     active keys in light form with the case's ``value``; ``reachable``, one
     line per group a study could switch on, with the ``catalog`` call that
     lists it; ``ruled_out``, a count and why), the stack's agent guidance, and
-    the paths of the case's own ``case.documentation`` files. ``record_preview`` is each
+    the paths of the case's own ``case.documentation`` files, and ``studies``, the sweep specs
+    under the cases root whose ``base`` names this record as its ``entry``. ``record_preview`` is each
     patch's document, key, value, status and validated flag, plus the command
     arguments per workflow step.
     The stack-level content (records, scripts, catalogs, capability manifest)
@@ -133,6 +134,7 @@ def describe_entry(
     """
     from .runtime.record_execution import preview_record_case
     from .runtime.record_surface import record_surface
+    from .runtime.sweep_runner import record_studies
 
     record = lookup_record(entry, driver_context=driver_context)
     incoming_overrides = dict(overrides or {})
@@ -158,7 +160,7 @@ def describe_entry(
     )
     surface = record_surface(
         record, native_case_root=cases_root / record.native_case_relpath, driver_context=driver_context,
-        supplied=inputs, benchmarks=benchmarks,
+        supplied=inputs, benchmarks=benchmarks, studies=record_studies(record.name, cases_root),
     )
     return {
         "entry": {
