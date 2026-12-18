@@ -22,6 +22,7 @@ from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
+from .variant_axis import variant
 from .routes import (
     block_mesh_step, gmsh_route, redistribute_restart_state_step, set_manufactured_fields_step, solve_step,
 )
@@ -51,21 +52,18 @@ _FIELDS: dict[str, tuple[str, bool]] = {
 
 
 def field_axis(name: str) -> AxisContract:
-    """``Allrun -field``: links myocardiumProperties to the field's variant (its conductivity and tissue verifier) and
-    sets the pseudo-ECG reference to match, as the Allrun's ``local/ecgVerification`` does. The anisotropic field is 3D
+    """``Allrun -field``: the ``myocardiumProperties.<field>`` the record links (its conductivity and tissue verifier);
+    the axis sets the pseudo-ECG reference to match, as the Allrun's ``local/ecgVerification`` does. The anisotropic field is 3D
     only; a plan at another dimension is refused by the case rules, as the Allrun refuses."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         if value not in _FIELDS:
             raise TutorialRecordError(f"field axis {name!r}: {value!r} is not one of {sorted(_FIELDS)}", code="axis_rule")
-        return AxisResult(
-            links={MYOCARDIUM_PROPERTIES: f"myocardiumProperties.{value}"},
-            patches=(AxisPatch(
-                document=ECG_PROPERTIES, key_path=_ECG_VERIFICATION_MODEL + ("anisotropic",),
-                value=_FIELDS[value][1], value_kind="boolean",
-            ),),
-        )
+        return AxisResult(patches=(AxisPatch(
+            document=ECG_PROPERTIES, key_path=_ECG_VERIFICATION_MODEL + ("anisotropic",),
+            value=_FIELDS[value][1], value_kind="boolean",
+        ),))
 
     return AxisContract(
         name=name, value_kind="enum", unit=None, resolve=resolve,
@@ -81,7 +79,7 @@ AXES = (
     field_axis("field"),
     dimension_axis(
         "dimension", mesh_step_id="mesh", dimension_keys=((IONIC_PROPERTIES, ("dimension",)),),
-        ecg_variants=(ELECTRO_PROPERTIES, "pseudoECG", "noECG"),
+        note="The ECG runs in 3D only: electroProperties links to electroProperties.pseudoECG in 3D and to noECG otherwise.",
     ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
@@ -109,6 +107,10 @@ SIGNATURE = CaseSignature(
 
 RECORD = TutorialRecord(
     name="manufacturedMonodomainPseudoECG",
+    variant_links=lambda stated: {
+        **variant(MYOCARDIUM_PROPERTIES, stated.get("field", "anisotropic")),
+        **variant(ELECTRO_PROPERTIES, "pseudoECG" if stated.get("dimension", "3D") == "3D" else "noECG"),
+    },
     native_case_relpath="manufacturedSolutions/monodomain/cube",
     signature=SIGNATURE,
     axes=AXES,
@@ -145,6 +147,7 @@ SHELL_SIGNATURE = CaseSignature(
 
 SHELL_RECORD = TutorialRecord(
     name="manufacturedMonodomainShell",
+    variant_links=lambda stated: variant(ELECTRO_PROPERTIES, "pseudoECG" if stated.get("ecg") else "noECG"),
     native_case_relpath="manufacturedSolutions/monodomain/sphericalShell",
     signature=SHELL_SIGNATURE,
     axes=(

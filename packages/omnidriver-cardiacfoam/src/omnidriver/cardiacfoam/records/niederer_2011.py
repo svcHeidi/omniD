@@ -21,7 +21,7 @@ from .case_outputs import (
 )
 from .manufactured_solution_axes import GMSH_LC_KEY, case_value, control_dict_axis
 from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
-from .variant_axis import variant_axis
+from .variant_axis import variant, variant_axis
 
 _PHYSICS_DOCUMENT = "constant/physicsProperties"
 _BLOCK_MESH_DICT_DOCUMENT = "system/blockMeshDict"
@@ -180,6 +180,7 @@ BIDOMAIN_RECORD = TutorialRecord(
     name="niederer2011Bidomain",
     native_case_relpath="benchmarks/NiedererEtAl2011verification/bidomain",
     signature=BIDOMAIN_SIGNATURE,
+    variant_links=lambda stated: variant(MYOCARDIUM_PROPERTIES, stated.get("conductivity", "equal")),
     axes=(
         _case_variable_dx_axis(DX_AXIS_NAME),
         control_dict_axis("dt", ("deltaT",), "Time step (Allrun -dt): system/controlDict's deltaT."),
@@ -188,7 +189,7 @@ BIDOMAIN_RECORD = TutorialRecord(
             "End time (Allrun -endTime): system/controlDict's endTime, and its writeInterval, so the run writes once.",
         ),
         variant_axis(
-            "conductivity", document=MYOCARDIUM_PROPERTIES, variants=("equal", "published"),
+            "conductivity", variants=("equal", "published"),
             description=(
                 "The conductivity set (Allrun -conductivity), myocardiumProperties.<set>. equal, the case's default: "
                 "intracellular and extracellular tensors with one anisotropy ratio, whose harmonic combination is the "

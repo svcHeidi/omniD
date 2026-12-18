@@ -21,7 +21,7 @@ from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
 from .routes import block_mesh_step, gmsh_route, set_manufactured_fields_step, solve_step
-from .variant_axis import variant_axis
+from .variant_axis import variant, variant_axis
 
 _TET_TEMPLATE_RELPATH = "box.geo.template"
 _TET_MESH = "box.msh"
@@ -72,20 +72,23 @@ def template_axis(name: str, *, sine_extras: tuple[tuple[tuple[str, ...], Any, s
 #: The eikonal model reads no dimension key, so the dimension axis sets the mesh step's `-dict` argument and links the
 #: 3D-only ECG in or out.
 AXES = (
-    dimension_axis("dimension", mesh_step_id="mesh", ecg_variants=(ELECTRO_PROPERTIES, "eikonalECG", "noECG")),
+    dimension_axis(
+        "dimension", mesh_step_id="mesh",
+        note="The ECG runs in 3D only: electroProperties links to electroProperties.eikonalECG in 3D and to noECG otherwise.",
+    ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
     gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
     template_axis("template"),
     variant_axis(
-        "electrodes", document=ECG_PROPERTIES, variants=("five", "all"),
+        "electrodes", variants=("five", "all"),
         description=(
             "The ECG electrodes (Allrun -electrodes), ecgProperties.<electrodes>: five, the case's default, E1-E5; "
             "all, E1-E5 and R1-R156."
         ),
     ),
     variant_axis(
-        "conductivity", document=MYOCARDIUM_PROPERTIES, variants=("rotated", "axis"),
+        "conductivity", variants=("rotated", "axis"),
         description=(
             "The conductivity tensor (Allrun -conductivity), myocardiumProperties.<conductivity>: rotated, the case's "
             "default, the full tensor; axis, its diagonal."
@@ -124,6 +127,11 @@ SIGNATURE = CaseSignature(
 
 RECORD = TutorialRecord(
     name="manufacturedEikonalECG",
+    variant_links=lambda stated: {
+        **variant(MYOCARDIUM_PROPERTIES, stated.get("conductivity", "rotated")),
+        **variant(ELECTRO_PROPERTIES, "eikonalECG" if stated.get("dimension", "3D") == "3D" else "noECG"),
+        **variant(ECG_PROPERTIES, stated.get("electrodes", "five")),
+    },
     native_case_relpath="manufacturedSolutions/eikonal/cube",
     signature=SIGNATURE,
     axes=AXES,
@@ -256,6 +264,7 @@ SHELL_SIGNATURE = CaseSignature(
 
 SHELL_RECORD = TutorialRecord(
     name="manufacturedEikonalShell",
+    variant_links=lambda stated: variant(ELECTRO_PROPERTIES, "eikonalECG" if stated.get("ecg") else "noECG"),
     native_case_relpath="manufacturedSolutions/eikonal/sphericalShell",
     signature=SHELL_SIGNATURE,
     axes=(

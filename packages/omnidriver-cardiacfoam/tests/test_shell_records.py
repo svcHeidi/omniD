@@ -4,10 +4,12 @@ plans clean, each axis does what its ``Allrun`` option does, and a parallel run 
 are written. Nothing runs a solver."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
+from omnidriver.cardiacfoam.electro_files import read_electro_case
 from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
@@ -20,13 +22,12 @@ BIDOMAIN, MONODOMAIN, BATH, EIKONAL = (
 )
 ALL = (BIDOMAIN, MONODOMAIN, BATH, EIKONAL)
 TIMED = (BIDOMAIN, MONODOMAIN, BATH)
-ELECTRO, CONTROL, FV_SCHEMES, FV_SOLUTION, BLOCK_MESH = (
-    "constant/electroProperties", "system/controlDict", "system/fvSchemes", "system/fvSolution", "system/blockMeshDict",
+ELECTRO, MYOCARDIUM, ECG, TORSO = (
+    "constant/electroProperties", "constant/myocardiumProperties", "constant/ecgProperties", "constant/torsoProperties",
 )
-COEFFS = {
-    BIDOMAIN: "bidomainSolverCoeffs", MONODOMAIN: "monodomainSolverCoeffs", BATH: "bidomainSolverCoeffs",
-    EIKONAL: "eikonalSolverCoeffs",
-}
+CONTROL, FV_SCHEMES, FV_SOLUTION, BLOCK_MESH = (
+    "system/controlDict", "system/fvSchemes", "system/fvSolution", "system/blockMeshDict",
+)
 #: The terms each case's ``Allrun -wallGradient stock`` sets to ``leastSquares``.
 WALL_TERMS = {
     BIDOMAIN: ("grad(Vm)", "grad(Vm.component(0))", "grad(phiE)", "grad(phiE.component(0))"),
@@ -48,6 +49,19 @@ def _patches(record: str, study: dict) -> dict[tuple[str, str], object]:
         (patch["document"], ".".join(patch["key_path"])): None if patch.get("removes") else patch["value"]
         for patch in _preview(record, study)["patches"]
     }
+
+
+def _plan(record: str, study: dict, tmp_path: Path) -> Path:
+    """The case ``plan --strict`` stages and commits, links included."""
+    strict_plan(
+        record, overrides={"cases_root": str(TUTORIALS), **study},
+        scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
+    )
+    return tmp_path / "scratch" / "records" / record
+
+
+def _linked_to(case: Path, document: str) -> str:
+    return os.readlink(case / document)
 
 
 def _setnumbers(gmsh: list[str]) -> dict[str, str]:
@@ -102,7 +116,7 @@ def test_a_route_with_its_optional_blocks_plans_clean(record, study, tmp_path):
 def test_the_hex_n_is_a_multiple_of_4_and_the_verifier_follows_it(record, n):
     patches = _patches(record, {"numberCells": n})
     assert patches[(BLOCK_MESH, "N")] == n
-    assert patches[(ELECTRO, f"{COEFFS[record]}.verificationModel.N")] == n
+    assert patches[(MYOCARDIUM, "verificationModel.N")] == n
 
 
 @pytest.mark.parametrize("record", ALL)
@@ -124,7 +138,7 @@ def test_a_tet_n_and_seed_reach_gmsh_and_the_verifier(record):
     assert gmsh[gmsh.index("-3") + 1] == "shell.geo.template"
     assert _setnumbers(gmsh) == {"lc": "0.1", "seed": "3"}
     patches = {(p["document"], ".".join(p["key_path"])): p["value"] for p in preview["patches"]}
-    assert patches[(ELECTRO, f"{COEFFS[record]}.verificationModel.N")] == 10
+    assert patches[(MYOCARDIUM, "verificationModel.N")] == 10
     assert (BLOCK_MESH, "N") not in patches
 
 
@@ -207,54 +221,50 @@ def test_the_bidomain_phie_tolerance_is_the_phie_solvers():
     assert patches[(FV_SOLUTION, 'solvers."phiE|phiEFinal".tolerance')] == 1e-6
 
 
-def test_the_monodomain_ecg_writes_the_cases_ecg_domains_under_ecg_domains():
-    assert not [key for (_document, key) in _patches(MONODOMAIN, {}) if key.startswith("ecgDomains")]
-    assert not [key for (_document, key) in _patches(MONODOMAIN, {"ecg": False}) if key.startswith("ecgDomains")]
-    patches = {key: value for (document, key), value in _patches(MONODOMAIN, {"ecg": True}).items() if document == ELECTRO}
-    assert patches == {
-        "ecgDomains.ECG.ecgSolver": "pseudoECG",
-        "ecgDomains.ECG.sigmaExtracellular": 0.07957747154594767,
-        "ecgDomains.ECG.verificationModel.type": "manufacturedPseudoECGVerifier",
-        "ecgDomains.ECG.verificationModel.enabled": True,
-        "ecgDomains.ECG.verificationModel.domain": "shell",
-        "ecgDomains.ECG.verificationModel.dimension": '"3D"',
-        "ecgDomains.ECG.verificationModel.referenceQuadratureOrder": 96,
-        "ecgDomains.ECG.verificationModel.checkQuadratureOrders": [6, 12, 24, 48],
-        "ecgDomains.ECG.electrodePositions.E1": [0.4, -0.8, 0.8],
-        "ecgDomains.ECG.electrodePositions.E2": [0.6, 1.2, 0.4],
-        "ecgDomains.ECG.electrodePositions.E3": [-0.96, 0, -1.28],
-        "ecgDomains.ECG.electrodePositions.E4": [-0.6, 1.2, -1.2],
-        "ecgDomains.ECG.electrodePositions.E5": [1.2, -0.96, -1.28],
-    }
+def test_the_monodomain_ecg_links_the_root_to_the_variant_that_reads_the_cases_ecg_domains(tmp_path):
+    """The ECG domains are the case's own ``ecgProperties``: ``Allrun -ecg`` switches the root's ``ecg``, writes none."""
+    for study in ({}, {"ecg": False}, {"ecg": True}):
+        assert not [key for (document, key) in _patches(MONODOMAIN, study) if document in (ECG, ELECTRO)]
+    without = _plan(MONODOMAIN, {"ecg": False}, tmp_path / "without")
+    assert _linked_to(without, ELECTRO) == "electroProperties.noECG"
+    assert "ecgProperties" not in read_electro_case(without).read
+    unstated = _plan(MONODOMAIN, {}, tmp_path / "unstated")
+    assert _linked_to(unstated, ELECTRO) == "electroProperties.noECG"
+    with_ecg = _plan(MONODOMAIN, {"ecg": True}, tmp_path / "with")
+    assert _linked_to(with_ecg, ELECTRO) == "electroProperties.pseudoECG"
+    assert "ecgProperties" in read_electro_case(with_ecg).read
 
 
 def test_a_study_replaces_an_ecg_entry_and_adds_an_electrode():
     """``Allrun -electrodes`` adds the electrodes of a file to the five; a study names each as a key."""
     patches = _patches(MONODOMAIN, {
         "ecg": True,
-        f"{ELECTRO}:ecgDomains.ECG.electrodePositions.E6": [1.3, 0.1, 0.2],
-        f"{ELECTRO}:ecgDomains.ECG.verificationModel.referenceQuadratureOrder": 48,
+        f"{ECG}:ECG.electrodePositions.E6": [1.3, 0.1, 0.2],
+        f"{ECG}:ECG.verificationModel.referenceQuadratureOrder": 48,
     })
-    assert patches[(ELECTRO, "ecgDomains.ECG.electrodePositions.E6")] == [1.3, 0.1, 0.2]
-    assert patches[(ELECTRO, "ecgDomains.ECG.electrodePositions.E5")] == [1.2, -0.96, -1.28]
-    assert patches[(ELECTRO, "ecgDomains.ECG.verificationModel.referenceQuadratureOrder")] == 48
-
-
-def test_the_eikonal_ecg_takes_the_templates_over_the_cases_own_entries():
-    own = _patches(EIKONAL, {"ecg": True})
-    assert own[(ELECTRO, "ecgDomains.ECG.ecgSolver")] == "eikonalECG"
-    assert own[(ELECTRO, "ecgDomains.ECG.sampling.start")] == -6
-    assert own[(ELECTRO, "ecgDomains.ECG.verificationModel.template")] == "singleEvent"
-    assert _patches(EIKONAL, {"ecg": True, "template": "singleEvent"}) == own
-
-    sine = _patches(EIKONAL, {"ecg": True, "template": "sine"})
-    assert {key: value for (_document, key), value in sine.items() if key.startswith("ecgDomains.ECG.sampling")} == {
-        "ecgDomains.ECG.sampling.start": 0.0, "ecgDomains.ECG.sampling.end": 2.0, "ecgDomains.ECG.sampling.deltaT": 0.01,
+    assert patches == {
+        (ECG, "ECG.electrodePositions.E6"): [1.3, 0.1, 0.2],
+        (ECG, "ECG.verificationModel.referenceQuadratureOrder"): 48,
     }
-    assert sine[(ELECTRO, "ecgDomains.ECG.verificationModel.template")] == "sine"
-    assert sine[(ELECTRO, "ecgDomains.ECG.verificationModel.referenceQuadratureOrder")] == 192
-    assert sine[(ELECTRO, "ecgDomains.ECG.verificationModel.checkQuadratureOrders")] == [48, 96, 128]
-    assert sine[(ELECTRO, "ecgDomains.ECG.electrodePositions.E1")] == [0.4, -0.8, 0.8]
+
+
+def test_the_eikonal_ecg_takes_the_templates_over_the_cases_own_entries(tmp_path):
+    case = _plan(EIKONAL, {"ecg": True}, tmp_path)
+    assert _linked_to(case, ELECTRO) == "electroProperties.eikonalECG"
+    assert not [key for (document, key) in _patches(EIKONAL, {"ecg": True}) if document == ECG]
+
+    own = [p for p in _preview(EIKONAL, {"ecg": True, "template": "singleEvent"})["patches"] if p["document"] == ECG]
+    assert {".".join(p["key_path"]): (p["value"], p["status"]) for p in own} == {
+        "ECG.verificationModel.template": ("singleEvent", "unchanged"),
+    }
+
+    sine = {key: value for (document, key), value in _patches(EIKONAL, {"ecg": True, "template": "sine"}).items() if document == ECG}
+    assert sine == {
+        "ECG.sampling.start": 0.0, "ECG.sampling.end": 2.0, "ECG.sampling.deltaT": 0.01,
+        "ECG.verificationModel.template": "sine",
+        "ECG.verificationModel.referenceQuadratureOrder": 192,
+        "ECG.verificationModel.checkQuadratureOrders": [48, 96, 128],
+    }
 
 
 def test_the_templates_are_the_allruns_two():
@@ -274,17 +284,17 @@ def test_the_eikonal_allrun_refusals():
 
 
 @pytest.mark.parametrize("study, key, value", [
-    ({"formulation": "explicit"}, "eikonalSolverCoeffs.eikonalAdvectionDiffusionApproach", False),
-    ({"formulation": "advectionDiffusion"}, "eikonalSolverCoeffs.eikonalAdvectionDiffusionApproach", True),
-    ({"exactStart": True}, "eikonalSolverCoeffs.verificationModel.initialiseExact", True),
-    ({"conormalStabilisation": True}, "eikonalSolverCoeffs.eikonalConormalStabilisation", True),
-    ({"pinnedRadius": 0.2}, "eikonalSolverCoeffs.verificationModel.pinnedRadius", 0.2),
-    ({"eigenvalues": [1.0, 0.5, 0.25]}, "eikonalSolverCoeffs.verificationModel.conductivityEigenvalues", [1.0, 0.5, 0.25]),
-    ({"eigenvalues": [1.0, 0.5, 0.25], "fibreAngles": [30, 60]}, "eikonalSolverCoeffs.verificationModel.fibreAngles", [30, 60, 0]),
-    ({"c0": 2.0}, "eikonalSolverCoeffs.c0", {"value": 2.0, "dimensions": [0, 0, -0.5, 0, 0, 0, 0]}),
+    ({"formulation": "explicit"}, "eikonalAdvectionDiffusionApproach", False),
+    ({"formulation": "advectionDiffusion"}, "eikonalAdvectionDiffusionApproach", True),
+    ({"exactStart": True}, "verificationModel.initialiseExact", True),
+    ({"conormalStabilisation": True}, "eikonalConormalStabilisation", True),
+    ({"pinnedRadius": 0.2}, "verificationModel.pinnedRadius", 0.2),
+    ({"eigenvalues": [1.0, 0.5, 0.25]}, "verificationModel.conductivityEigenvalues", [1.0, 0.5, 0.25]),
+    ({"eigenvalues": [1.0, 0.5, 0.25], "fibreAngles": [30, 60]}, "verificationModel.fibreAngles", [30, 60, 0]),
+    ({"c0": 2.0}, "c0", {"value": 2.0, "dimensions": [0, 0, -0.5, 0, 0, 0, 0]}),
 ])
 def test_an_eikonal_option_sets_its_key(study, key, value):
-    assert _patches(EIKONAL, study)[(ELECTRO, key)] == value
+    assert _patches(EIKONAL, study)[(MYOCARDIUM, key)] == value
 
 
 def test_the_eikonal_iterations_are_the_outer_correctors():
@@ -308,40 +318,45 @@ def test_the_eikonal_fibre_angles_are_two():
 
 def test_the_bath_outer_sphere_is_insulated_or_grounded_at_the_parameter_sets_c0():
     insulated = _patches(BATH, {"outer": "insulated"})
-    assert insulated[(ELECTRO, "bidomainSolverCoeffs.verificationModel.outerClosure")] == "insulated"
-    assert (ELECTRO, "torso.groundPatches") not in insulated
-    assert _patches(BATH, {"outer": "grounded"})[(ELECTRO, "torso.groundPatches")] == {"outer": 0.1}
+    assert insulated[(MYOCARDIUM, "verificationModel.outerClosure")] == "insulated"
+    assert (TORSO, "groundPatches.outer") not in insulated
+    assert _patches(BATH, {"outer": "grounded"})[(TORSO, "groundPatches.outer")] == 0.1
     alternate = _patches(BATH, {"outer": "grounded", "parameterSet": "alternate"})
-    assert alternate[(ELECTRO, "torso.groundPatches")] == {"outer": -0.05}
-    assert alternate[(ELECTRO, "bidomainSolverCoeffs.verificationModel.parameterSet")] == "alternate"
-    assert (ELECTRO, "torso.groundPatches") not in _patches(BATH, {"parameterSet": "alternate"})
+    assert alternate[(TORSO, "groundPatches.outer")] == -0.05
+    assert alternate[(MYOCARDIUM, "verificationModel.parameterSet")] == "alternate"
+    assert (TORSO, "groundPatches.outer") not in _patches(BATH, {"parameterSet": "alternate"})
+
+
+@pytest.mark.parametrize("outer", ["insulated", "grounded"])
+def test_the_outer_sphere_links_the_torso_to_its_variant(outer, tmp_path):
+    assert _linked_to(_plan(BATH, {"outer": outer}, tmp_path), TORSO) == f"torsoProperties.{outer}"
 
 
 def test_a_study_naming_the_closure_and_parameter_set_by_key_grounds_the_bath_alike():
-    verifier = f"{ELECTRO}:bidomainSolverCoeffs.verificationModel"
+    verifier = f"{MYOCARDIUM}:verificationModel"
     patches = _patches(BATH, {f"{verifier}.outerClosure": "grounded", f"{verifier}.parameterSet": "alternate"})
-    assert patches[(ELECTRO, "torso.groundPatches")] == {"outer": -0.05}
+    assert patches[(TORSO, "groundPatches.outer")] == -0.05
 
 
 def test_a_parameter_set_with_no_ground_value_is_refused():
-    verifier = f"{ELECTRO}:bidomainSolverCoeffs.verificationModel"
+    verifier = f"{MYOCARDIUM}:verificationModel"
     with pytest.raises(TutorialRecordError, match="no ground value for parameterSet 'third'"):
         _preview(BATH, {f"{verifier}.outerClosure": "grounded", f"{verifier}.parameterSet": "third"})
 
 
 def test_a_study_grounds_the_bath_at_a_value_of_its_own():
-    patches = _patches(BATH, {"outer": "grounded", f"{ELECTRO}:torso.groundPatches": {"outer": 0.3}})
-    assert patches[(ELECTRO, "torso.groundPatches")] == {"outer": 0.3}
+    patches = _patches(BATH, {"outer": "grounded", f"{TORSO}:groundPatches.outer": 0.3})
+    assert patches[(TORSO, "groundPatches.outer")] == 0.3
 
 
-@pytest.mark.parametrize("study, key, value", [
-    ({"interface": "conormalHarmonic"}, "torso.interfaceConductivityInterpolation", "conormalHarmonic"),
-    ({"trace": "global"}, "bidomainSolverCoeffs.bathHeartPhiETrace", "global"),
-    ({"predictorCorrector": "no"}, "bidomainSolverCoeffs.bathPredictorCorrector", False),
-    ({"predictorCorrector": "yes"}, "bidomainSolverCoeffs.bathPredictorCorrector", True),
+@pytest.mark.parametrize("study, document, key, value", [
+    ({"interface": "conormalHarmonic"}, TORSO, "interfaceConductivityInterpolation", "conormalHarmonic"),
+    ({"trace": "global"}, MYOCARDIUM, "bathHeartPhiETrace", "global"),
+    ({"predictorCorrector": "no"}, MYOCARDIUM, "bathPredictorCorrector", False),
+    ({"predictorCorrector": "yes"}, MYOCARDIUM, "bathPredictorCorrector", True),
 ])
-def test_a_bath_option_sets_its_key(study, key, value):
-    assert _patches(BATH, study)[(ELECTRO, key)] == value
+def test_a_bath_option_sets_its_key(study, document, key, value):
+    assert _patches(BATH, study)[(document, key)] == value
 
 
 def test_the_bath_outer_correctors_are_the_piples():
@@ -349,11 +364,16 @@ def test_the_bath_outer_correctors_are_the_piples():
 
 
 @pytest.mark.parametrize("study", [
-    {"outer": "open"}, {"parameterSet": "third"}, {"interface": "linear"}, {"trace": "local"}, {"predictorCorrector": "maybe"},
+    {"parameterSet": "third"}, {"interface": "linear"}, {"trace": "local"}, {"predictorCorrector": "maybe"},
 ])
 def test_a_bath_word_the_allrun_refuses_is_refused(study):
     with pytest.raises(TutorialRecordError, match="not one of"):
         _preview(BATH, study)
+
+
+def test_an_outer_closure_the_case_keeps_no_torso_for_is_refused_naming_the_ones_it_keeps():
+    with pytest.raises(TutorialRecordError, match=r"no 'torsoProperties.open' beside it.*grounded.*insulated"):
+        _preview(BATH, {"outer": "open"})
 
 
 @pytest.mark.parametrize("record, fields", [

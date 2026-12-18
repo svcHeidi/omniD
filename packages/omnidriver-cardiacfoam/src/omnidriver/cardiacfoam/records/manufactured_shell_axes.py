@@ -149,12 +149,12 @@ def wall_gradient_axis(name: str) -> AxisContract:
 
 
 def ecg_axis(name: str, *, with_ecg: str) -> AxisContract:
-    """``Allrun -ecg``: links electroProperties to its ``with_ecg`` variant, whose ``ecg yes`` reads the case's
-    ecgProperties, or to ``noECG``, the case's default."""
+    """``Allrun -ecg``: whether the record links electroProperties to its ``with_ecg`` variant, whose ``ecg yes``
+    reads the case's ecgProperties, or to ``noECG``, the case's default."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        del staged_case_root  # this axis reads nothing from the staged case
-        return AxisResult(links={ELECTRO_PROPERTIES: f"electroProperties.{with_ecg if value else 'noECG'}"})
+        del value, staged_case_root  # the record's variant_links reads the value
+        return AxisResult()
 
     return AxisContract(
         name=name, value_kind="boolean", unit=None, resolve=resolve,

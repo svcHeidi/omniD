@@ -2105,33 +2105,3 @@ def test_a_validator_refusal_names_its_class_once():
 
     assert "TutorialRecordError" not in str(caught.value)
     assert str(caught.value).startswith("validating constant/mesh.json:n") and "0 is below the minimum" in str(caught.value)
-
-
-def _linking_axis(name: str, target: str) -> AxisContract:
-    return AxisContract(
-        name=name, value_kind="integer", unit=None, description=name,
-        resolve=lambda value, root: AxisResult(links={"constant/props": target}),
-    )
-
-
-def test_an_axis_result_links_a_document_to_a_file_beside_it_only():
-    with pytest.raises(TutorialRecordError, match="no file beside it"):
-        AxisResult(links={"constant/props": "../props.other"})
-
-
-def test_the_links_of_every_axis_and_derivation_are_collected_in_order(tmp_path):
-    record = TutorialRecord(
-        name="linked", native_case_relpath="case",
-        workflow_steps=(WorkflowStep(step_id="solve", command=("solver",)),),
-        axes=(_linking_axis("first", "props.one"), _linking_axis("second", "props.two")),
-        derivations=(Derivation(
-            name="both", description="links what the two axes choose together",
-            derive=lambda stated, root: AxisResult(links={"constant/props": "props.three"}),
-        ),),
-    )
-    links: dict = {}
-    resolve_case_patches(
-        record, study_by_source={"base": {"first": 1, "second": 2}}, staged_case_root=tmp_path,
-        direct_key_validator=_accept, links=links,
-    )
-    assert links == {"constant/props": [("props.one", "first"), ("props.two", "second"), ("props.three", "both")]}

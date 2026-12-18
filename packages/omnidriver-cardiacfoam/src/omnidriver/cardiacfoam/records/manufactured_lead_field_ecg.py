@@ -20,7 +20,7 @@ from .manufactured_solution_axes import (
     GMSH_TEMPLATE_KEY, MESH_DICT_KEY, case_value, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
 from .routes import block_mesh_step, build_lead_fields_step, gmsh_route, set_manufactured_fields_step, solve_step
-from .variant_axis import held_variant
+from .variant_axis import variant
 
 _BLOCK_MESH_DICT = "system/blockMeshDict"
 _LAYERED_BLOCK_MESH_DICT = "system/blockMeshDict.layered"
@@ -50,7 +50,20 @@ _LAYER_CELLS = (("nOuterLeft", -1.0, "xLeft"), ("nInnerLeft", "xLeft", 0.0), ("n
 #: and ``ionicProperties.<myocardium>``; the tracked links name the defaults.
 _CONDUCTIVITY_SETS = ("anisotropic", "isotropic", "unequal")
 _MYOCARDIA = ("monodomain", "bidomain")
-_DEFAULT_MYOCARDIUM = "monodomain.anisotropic"
+
+
+def _variant_links(stated: Mapping[str, Any]) -> dict[str, str]:
+    """The Allrun's three links: the heart of -myocardium and -conductivity, its cell model, and the torso of
+    -problem, which for layered with a zero -alpha is the one without surface currents."""
+    myocardium = stated.get("myocardium", "monodomain")
+    torso = "slab"
+    if stated.get("problem") == "layered":
+        torso = "layeredInsulated" if stated.get("alpha") == 0 else "layered"
+    return {
+        **variant(MYOCARDIUM_PROPERTIES, f"{myocardium}.{stated.get('conductivity', 'anisotropic')}"),
+        **variant(IONIC_PROPERTIES, myocardium),
+        **variant(TORSO_PROPERTIES, torso),
+    }
 
 
 def _interfaces(staged_case_root: Path) -> dict[str, float]:
@@ -66,15 +79,16 @@ def _interfaces(staged_case_root: Path) -> dict[str, float]:
 
 def problem_axis(name: str) -> AxisContract:
     """``Allrun -problem``: the verifier's reference, and the torso of the problem. layered also meshes and zones the
-    layered torso from the ``.layered`` dictionaries and template, links ``torsoProperties.layered`` (its two layer
-    cellZones and surface currents) and gives the verifier the layer interfaces of ``system/blockMeshDict.layered``."""
+    layered torso from the ``.layered`` dictionaries and template and gives the verifier the layer interfaces of
+    ``system/blockMeshDict.layered``; the record links ``torsoProperties.layered`` (its two layer cellZones and
+    surface currents)."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         if value not in _PROBLEMS:
             raise TutorialRecordError(f"problem axis {name!r}: {value!r} is not one of {list(_PROBLEMS)}", code="axis_rule")
         reference = AxisPatch(document=ECG_PROPERTIES, key_path=_VERIFIER + ("reference",), value=value, value_kind="word")
         if value != "layered":
-            return AxisResult(patches=(reference,), links={TORSO_PROPERTIES: "torsoProperties.slab"})
+            return AxisResult(patches=(reference,))
         interfaces = _interfaces(staged_case_root)
         verifier = case_value(staged_case_root, ECG_PROPERTIES, _VERIFIER)
         if not hasattr(verifier, "keys"):
@@ -87,7 +101,6 @@ def problem_axis(name: str) -> AxisContract:
         }
         return AxisResult(
             patches=(AxisPatch(document=ECG_PROPERTIES, key_path=_VERIFIER, value=layered, value_kind="mapping"),),
-            links={TORSO_PROPERTIES: "torsoProperties.layered"},
             command_arguments={
                 "mesh": MESH_DICT_KEY + (_LAYERED_BLOCK_MESH_DICT,),
                 "topoSet": ("-dict", _LAYERED_TOPO_SET_DICT),
@@ -108,15 +121,13 @@ def problem_axis(name: str) -> AxisContract:
 
 
 def alpha_axis(name: str) -> AxisContract:
-    """``Allrun -alpha``: the surface current of the layered problem, -alpha on xMin and alpha on xMax; 0 leaves the
-    outer boundary insulated, as ``torsoProperties.layeredInsulated`` does."""
+    """``Allrun -alpha``: the surface current of the layered problem, -alpha on xMin and alpha on xMax; for 0 the
+    record links ``torsoProperties.layeredInsulated``, which holds none."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         if value == 0:
-            return AxisResult(patches=(AxisPatch(
-                document=TORSO_PROPERTIES, key_path=_SURFACE_CURRENTS, value=None, value_kind="mapping", removes=True,
-            ),))
+            return AxisResult()
         return AxisResult(patches=(AxisPatch(
             document=TORSO_PROPERTIES, key_path=_SURFACE_CURRENTS, value={"xMin": -value, "xMax": value},
             value_kind="mapping",
@@ -126,30 +137,21 @@ def alpha_axis(name: str) -> AxisContract:
         name=name, value_kind="scalar", unit=None, resolve=resolve,
         description=(
             "The surface current of problem layered (Allrun -alpha): torsoProperties' surfaceCurrentPatches xMin "
-            f"-alpha and xMax alpha; 0 removes them, leaving the outer boundary insulated. Unset, {_ALLRUN_ALPHA:g}, "
+            f"-alpha and xMax alpha; 0 links torsoProperties.layeredInsulated, which has none. Unset, {_ALLRUN_ALPHA:g}, "
             "torsoProperties.layered's own."
         ),
     )
 
 
-def _myocardium_link(staged_case_root: Path, *, myocardium: str | None = None, conductivity: str | None = None) -> str:
-    held_myocardium, held_conductivity = held_variant(
-        staged_case_root, MYOCARDIUM_PROPERTIES, _DEFAULT_MYOCARDIUM,
-    ).split(".", 1)
-    return f"myocardiumProperties.{myocardium or held_myocardium}.{conductivity or held_conductivity}"
-
-
 def myocardium_axis(name: str) -> AxisContract:
-    """``Allrun -myocardium``: the myocardium model, ``myocardiumProperties.<myocardium>.<conductivity>`` with the
-    conductivity set the case holds, and its cell model ``ionicProperties.<myocardium>``."""
+    """``Allrun -myocardium``: the myocardium model, whose ``myocardiumProperties.<myocardium>.<conductivity>`` and
+    cell model ``ionicProperties.<myocardium>`` the record links."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
         if value not in _MYOCARDIA:
             raise TutorialRecordError(f"myocardium axis {name!r}: {value!r} is not one of {list(_MYOCARDIA)}", code="axis_rule")
-        return AxisResult(links={
-            MYOCARDIUM_PROPERTIES: _myocardium_link(staged_case_root, myocardium=value),
-            IONIC_PROPERTIES: f"ionicProperties.{value}",
-        })
+        return AxisResult()
 
     return AxisContract(
         name=name, value_kind="enum", unit=None, resolve=resolve,
@@ -161,15 +163,16 @@ def myocardium_axis(name: str) -> AxisContract:
 
 
 def conductivity_axis(name: str) -> AxisContract:
-    """``Allrun -conductivity``: the heart conductivity set, ``myocardiumProperties.<myocardium>.<conductivity>`` with
-    the myocardium the case holds."""
+    """``Allrun -conductivity``: the heart conductivity set, whose
+    ``myocardiumProperties.<myocardium>.<conductivity>`` the record links."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
         if value not in _CONDUCTIVITY_SETS:
             raise TutorialRecordError(
                 f"conductivity axis {name!r}: {value!r} is not one of {list(_CONDUCTIVITY_SETS)}", code="axis_rule",
             )
-        return AxisResult(links={MYOCARDIUM_PROPERTIES: _myocardium_link(staged_case_root, conductivity=value)})
+        return AxisResult()
 
     return AxisContract(
         name=name, value_kind="enum", unit=None, resolve=resolve,
@@ -235,6 +238,7 @@ SIGNATURE = CaseSignature(
 
 RECORD = TutorialRecord(
     name="manufacturedLeadFieldECG",
+    variant_links=_variant_links,
     native_case_relpath="manufacturedSolutions/leadFieldECG",
     signature=SIGNATURE,
     axes=(

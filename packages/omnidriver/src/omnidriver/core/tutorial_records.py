@@ -509,13 +509,12 @@ class Derivation:
 
     ``derive(stated, staged_case_root)`` receives every value the study states, by slot (``document::key``) for a
     patch and by name for an axis, and the staged case it may read; it returns the patches it derives, each one
-    ``yields``, so a study key on the same slot replaces it, or an :class:`AxisResult` of those patches and the
-    variant ``links`` the stated values choose together.
+    ``yields``, so a study key on the same slot replaces it.
     """
 
     name: str
     description: str
-    derive: Callable[[Mapping[str, Any], Path], "tuple[AxisPatch, ...] | AxisResult"]
+    derive: Callable[[Mapping[str, Any], Path], "tuple[AxisPatch, ...]"]
 
     def __post_init__(self) -> None:
         if not self.name or not self.description.strip():
@@ -678,6 +677,11 @@ class TutorialRecord:
     derivations: tuple[Derivation, ...] = ()
     #: What the case physically is; ``None`` takes ``native_case_relpath`` as given.
     signature: CaseSignature | None = None
+    #: For a case that keeps a document's options as files beside it and the
+    #: document as a link to one: given the study's axis values by name, every
+    #: such document (case-relative) and the file beside it that this run
+    #: reads, the default when the study names none. Staging makes the links.
+    variant_links: Callable[[Mapping[str, Any]], Mapping[str, str]] | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -870,26 +874,14 @@ class AxisResult:
     each replaces one default the step declares, by its identity, in the
     default's declared position. Unlike free ``command_arguments``,
     replacements of different keys from different axes compose on one step.
-
-    ``links`` maps a case-relative document to the file beside it that the
-    staged document becomes a link to: the variant a case keeps as
-    ``<document>.<variant>``. Staging commits the links before any patch,
-    so every axis and patch then reads and writes the variant. An axis that
-    names one part of a variant reads the staged link for the others, so
-    two axes can shape one link.
     """
 
     patches: tuple[AxisPatch, ...] = ()
     command_arguments: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     replacements: Mapping[str, Mapping[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
-    links: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "patches", tuple(self.patches))
-        object.__setattr__(self, "links", dict(self.links))
-        for document, name in self.links.items():
-            if not name or "/" in name or name in (".", ".."):
-                raise TutorialRecordError(f"a link of {document!r} names {name!r}, which is no file beside it")
         object.__setattr__(
             self,
             "command_arguments",
@@ -1212,7 +1204,6 @@ def resolve_case_patches(
     workflow_step_ids: Sequence[str] | None = None,
     notes: "list[StrictDiagnostic] | None" = None,
     derive: bool = True,
-    links: "dict[str, list[tuple[str, str]]] | None" = None,
 ) -> tuple[
     tuple[SourcedPatch, ...], dict[str, tuple[str, ...]], dict[str, dict[tuple[str, ...], tuple[str, ...]]],
 ]:
@@ -1237,9 +1228,7 @@ def resolve_case_patches(
     different keys compose; one key replaced with different values by two
     axes, a key the step declares no default for, a value holding a default's
     key, and a free contribution passing a key another axis replaces are
-    refused, naming the axis. ``links``, when given, receives each axis's
-    ``AxisResult.links`` as ``document -> [(file, axis name), ...]`` in axis
-    order.
+    refused, naming the axis.
     """
     classified: list[tuple[str, str, DocumentKeyName | AxisMatch, Any]] = []
     for source, values in study_by_source.items():
@@ -1307,9 +1296,6 @@ def resolve_case_patches(
                 "and return patches/command arguments; only "
                 "commit_case_write may write a case."
             )
-        if links is not None:
-            for document, target in result.links.items():
-                links.setdefault(document, []).append((target, name))
         for patch in result.patches:
             if patch.removes:
                 # A removal sets no value for the validator to judge.
@@ -1393,7 +1379,7 @@ def resolve_case_patches(
     for derivation in record.derivations if derive else ():
         before_digest = _case_root_digest(staged_case_root)
         try:
-            derived = derivation.derive(stated, staged_case_root)
+            derived = tuple(derivation.derive(stated, staged_case_root))
         except TutorialRecordError as exc:
             if exc.diagnostics or exc.code not in (None, "axis_rule"):
                 raise
@@ -1407,12 +1393,7 @@ def resolve_case_patches(
                 f"derivation {derivation.name!r} is not pure: it modified the staged case; only "
                 "commit_case_write may write a case"
             )
-        if isinstance(derived, AxisResult):
-            if links is not None:
-                for document, target in derived.links.items():
-                    links.setdefault(document, []).append((target, derivation.name))
-            derived = derived.patches
-        for patch in tuple(derived):
+        for patch in derived:
             if not patch.yields:
                 raise TutorialRecordError(
                     f"derivation {derivation.name!r} derives {patch.slot()!r} without yielding to the study",

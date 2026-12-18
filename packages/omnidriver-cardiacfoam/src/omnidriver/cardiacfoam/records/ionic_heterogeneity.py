@@ -7,6 +7,7 @@ from __future__ import annotations
 from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord, WorkflowStep
 
 from .case_outputs import ELECTRO_PROPERTIES, IONIC_PROPERTIES, electro_slot
+from .variant_axis import variant, variant_axis
 
 _PROBE_DICT = "constant/ionicHeterogeneityProbe"
 _OUTPUT_DIR = "postProcessing/ionicHeterogeneityProbe"
@@ -23,6 +24,16 @@ RECORD = TutorialRecord(
     name="ionicHeterogeneity",
     native_case_relpath="electrophysiologyProtocols/ionicHeterogeneity",
     signature=SIGNATURE,
+    axes=(
+        variant_axis(
+            "variant", variants=("default", "overrides"),
+            description=(
+                "The probe's cell models (Allrun [overrides]), ionicProperties.<variant>: default, the "
+                "endocardial/M/epicardial probe; overrides, the same probe with ionicConstantOverrides added."
+            ),
+        ),
+    ),
+    variant_links=lambda stated: variant(IONIC_PROPERTIES, stated.get("variant", "default")),
     workflow_steps=(
         WorkflowStep(
             step_id="probe",

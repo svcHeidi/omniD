@@ -5,7 +5,7 @@ A case is a scratch copy a plan re-stages whole, so a commit a kill cut short is
 file beside the case's inputs says an edit began and did not end, and the next run of that case is refused
 until a plan restages it. Not guaranteed: several files becoming visible together to an outside reader, or control over
 writers outside the framework. A write through a symlink is refused, except through a link to a file in its own
-directory (a case's variant beside its default), whose file is written; a plan may re-point such a link.
+directory (the option of a document a case keeps beside it), whose file is written.
 """
 
 from __future__ import annotations
@@ -51,26 +51,14 @@ def _check_render_exists_before(
             )
 
 
-def _sibling(link: Path) -> Path | None:
-    """The file in ``link``'s own directory that ``link`` names, or ``None`` for a link anywhere else."""
-    name = os.readlink(link)
-    if "/" in name or name in (".", ".."):
-        return None
-    sibling = link.parent / name
-    return sibling if sibling.is_file() and not sibling.is_symlink() else None
-
-
-def _resolve_target(case_root: Path, rendered: RenderedFile) -> Path:
+def _resolve_target(case_root: Path, rendered_path: str) -> Path:
     """The path to write; a symlink can move a legal spelling outside the case between planning and commit."""
-    rendered_path = rendered.path
     root = Path(case_root).resolve()
     candidate = Path(case_root) / rendered_path
-    if rendered.link_to is not None:
-        if not (candidate.parent / rendered.link_to).is_file():
-            raise CaseTransactionError(f"{rendered_path!r} would link to {rendered.link_to!r}, which is no file beside it")
-    elif candidate.is_symlink():
-        sibling = _sibling(candidate)
-        if sibling is None:
+    if candidate.is_symlink():
+        name = os.readlink(candidate)
+        sibling = candidate.parent / name
+        if "/" in name or not sibling.is_file() or sibling.is_symlink():
             raise CaseTransactionError(
                 f"{rendered_path!r} is a symlink to no file in its own directory; refusing to write through it"
             )
@@ -86,13 +74,11 @@ def _resolve_target(case_root: Path, rendered: RenderedFile) -> Path:
     return candidate
 
 
-def _before_image(rendered: RenderedFile, target: Path) -> tuple[bytes, int] | str | None:
-    """The file's bytes and mode, the name a link it re-points names, or ``None`` when the commit creates it; refused
-    when the file is not the one that was rendered against."""
+def _before_image(rendered: RenderedFile, target: Path) -> tuple[bytes, int] | None:
+    """The file's bytes and mode, or ``None`` when the commit creates it; refused when the file is not the one that was rendered against."""
     if not target.exists() or target.is_dir():
         return None
     try:
-        link = os.readlink(target) if rendered.link_to is not None and target.is_symlink() else None
         content, mode = target.read_bytes(), target.stat().st_mode & 0o7777
     except OSError as exc:
         raise CaseTransactionError(
@@ -104,16 +90,7 @@ def _before_image(rendered: RenderedFile, target: Path) -> tuple[bytes, int] | s
             f"{rendered.path!r} changed since it was rendered (its digest is no longer "
             f"{rendered.before_digest!r}); plan again rather than overwrite an edit nobody reviewed"
         )
-    return link if link is not None else (content, mode)
-
-
-def _link(target: Path, name: str) -> None:
-    """Make ``target`` a link to ``name`` atomically: a reader sees the old file or the link."""
-    temporary = target.with_name(f"{target.name}.{os.getpid()}.link.tmp")
-    temporary.unlink(missing_ok=True)
-    os.symlink(name, temporary)
-    os.replace(temporary, target)
-    fsync_directory(target.parent)
+    return content, mode
 
 
 def _missing_ancestors(case_root: Path, targets: list[Path]) -> list[Path]:
@@ -141,7 +118,7 @@ def _signals_deferred() -> Iterator[None]:
 
 
 def _rollback(
-    case_root: Path, reached: list[Path], before: Mapping[Path, tuple[bytes, int] | str | None], created_dirs: list[Path],
+    case_root: Path, reached: list[Path], before: Mapping[Path, tuple[bytes, int] | None], created_dirs: list[Path],
 ) -> None:
     """Put every file the commit reached back as it was; on any failure raise naming every path left unrestored."""
     failures: list[tuple[Path, Exception]] = []
@@ -152,8 +129,6 @@ def _rollback(
                 target.unlink(missing_ok=True)
                 if target.parent.exists():
                     fsync_directory(target.parent)
-            elif isinstance(image, str):
-                _link(target, image)
             else:
                 atomic_write_bytes(target, image[0], mode=image[1])
         except Exception as exc:  # noqa: BLE001 - collected, not swallowed
@@ -244,7 +219,7 @@ def commit_case_write(
                     f"cannot acquire the write lease for case {case_root}: {exc}"
                 ) from exc
 
-        targets = {rendered.path: _resolve_target(case_root, rendered) for rendered in plan.files}
+        targets = {rendered.path: _resolve_target(case_root, rendered.path) for rendered in plan.files}
         _check_render_exists_before(plan.files, targets)
         before = {targets[rendered.path]: _before_image(rendered, targets[rendered.path]) for rendered in plan.files}
         created_dirs = _missing_ancestors(case_root, list(before))
@@ -256,10 +231,7 @@ def commit_case_write(
             try:
                 for rendered in plan.files:
                     reached.append(targets[rendered.path])
-                    if rendered.link_to is not None:
-                        _link(targets[rendered.path], rendered.link_to)
-                    else:
-                        atomic_write_bytes(targets[rendered.path], rendered.content, mode=rendered.mode)
+                    atomic_write_bytes(targets[rendered.path], rendered.content, mode=rendered.mode)
             except Exception as exc:
                 raise CaseTransactionError(f"commit of {case_root} failed: {exc}") from exc
             if verify is not None:

@@ -23,6 +23,7 @@ from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
+from .variant_axis import variant
 from .routes import (
     block_mesh_step, gmsh_route, redistribute_restart_state_step, set_manufactured_fields_step, solve_step,
 )
@@ -44,21 +45,18 @@ _READS = (*REACTION_DIFFUSION_FILES, TORSO_PROPERTIES)
 def _torso_variant_axis(
     name: str, verifier_key: str, variants: tuple[str, ...], description: str,
 ) -> AxisContract:
-    """The ``Allrun`` option that links torsoProperties to ``torsoProperties.<value>`` and writes the value to the
-    verifier's ``verifier_key`` too, the boundary the verifier's reference assumes."""
+    """The ``Allrun`` option naming the ``torsoProperties.<value>`` the record links; the axis writes the value to
+    the verifier's ``verifier_key``, the boundary the verifier's reference assumes."""
     menu = {"menu": list(variants)}
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         if value not in variants:
             raise TutorialRecordError(f"{name} axis: {value!r} is not one of {list(variants)}", code="axis_rule", rule=menu)
-        return AxisResult(
-            links={TORSO_PROPERTIES: f"torsoProperties.{value}"},
-            patches=(AxisPatch(
-                document=MYOCARDIUM_PROPERTIES, key_path=("verificationModel", verifier_key), value=value,
-                value_kind="enum",
-            ),),
-        )
+        return AxisResult(patches=(AxisPatch(
+            document=MYOCARDIUM_PROPERTIES, key_path=("verificationModel", verifier_key), value=value,
+            value_kind="enum",
+        ),))
 
     return AxisContract(name=name, value_kind="word", unit=None, resolve=resolve, description=description)
 
@@ -91,6 +89,7 @@ SIGNATURE = CaseSignature(
 
 RECORD = TutorialRecord(
     name="manufacturedBathBidomain",
+    variant_links=lambda stated: variant(TORSO_PROPERTIES, stated.get("variant", "groundElectrode")),
     native_case_relpath="manufacturedSolutions/bathBidomain/slab",
     signature=SIGNATURE,
     axes=AXES,
@@ -208,6 +207,7 @@ SHELL_SIGNATURE = CaseSignature(
 
 SHELL_RECORD = TutorialRecord(
     name="manufacturedBathBidomainShell",
+    variant_links=lambda stated: variant(TORSO_PROPERTIES, stated.get("outer", "insulated")),
     native_case_relpath="manufacturedSolutions/bathBidomain/sphericalShell",
     signature=SHELL_SIGNATURE,
     axes=(

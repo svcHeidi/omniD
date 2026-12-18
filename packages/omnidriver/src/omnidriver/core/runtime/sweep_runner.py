@@ -445,8 +445,10 @@ def _stage_entry_case(
     source_case_root: Path, staged_case_root: Path, *, driver_context=None,
     excluded_relpaths: frozenset[str] = frozenset(),
     overlays: "Sequence[tuple[Path, str]]" = (),
+    links: Mapping[str, str] | None = None,
 ) -> None:
-    """Copy a case into scratch without run output; only a ``driver_context`` supplies what counts as generated."""
+    """Copy a case into scratch without run output; only a ``driver_context`` supplies what counts as generated.
+    ``links`` maps a case-relative document to the file beside it that the staged document links to."""
     from ..plugin_interface import CaseRuntimeConventions
     from ..runtime_records import case_runtime_conventions
 
@@ -507,6 +509,7 @@ def _stage_entry_case(
             staged_case_root,
             ignore=ignore_generated,
             overlays=overlays,
+            links=links or {},
         )
 
 
@@ -525,14 +528,26 @@ def _apply_overlay(source: Path, destination: Path) -> None:
         shutil.copy2(source, destination)
 
 
+def _link_beside(link: Path, name: str, document: str) -> None:
+    """Make the staged ``document`` a relative link to the file ``name`` in its own directory."""
+    if "/" in name or not (link.parent / name).is_file():
+        kept = sorted(path.name for path in link.parent.glob(f"{link.name}.*") if path.is_file())
+        raise TutorialRecordError(
+            f"{document} has no {name!r} beside it to link to; the case keeps {kept}", code="axis_rule",
+        )
+    link.unlink(missing_ok=True)
+    link.symlink_to(name)
+
+
 def _copy_and_promote_staged_case(
     source_case_root: Path,
     staged_case_root: Path,
     *,
     ignore: Any,
     overlays: "Sequence[tuple[Path, str]]" = (),
+    links: Mapping[str, str],
 ) -> None:
-    """Copy to a private sibling, apply the overlays, then swap it in, so a reader never sees a half-copied case.
+    """Copy to a private sibling, apply the overlays and links, then swap it in, so a reader never sees a half-copied case.
 
     The caller holds the case's lease, so a sibling a killed stage left behind is not in use; staging replaces the
     whole case, so nothing of the old one is worth restoring."""
@@ -544,6 +559,8 @@ def _copy_and_promote_staged_case(
         shutil.copytree(source_case_root, candidate, ignore=ignore, symlinks=True)
         for source, destination in overlays:
             _apply_overlay(Path(source), candidate / destination)
+        for document, name in links.items():
+            _link_beside(candidate / document, name, document)
         if staged_case_root.exists():
             os.replace(staged_case_root, replaced)
         os.replace(candidate, staged_case_root)

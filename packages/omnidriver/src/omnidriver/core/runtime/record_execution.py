@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 
 from ..case_transaction import commit_case_write
 from ..case_write import CaseKeyNotFound, CaseMutationRequest, CaseWritePlan, render_mutation, resolve_mutation
+from ..contracts.dictionary import validate_value_shape
 from ..provider_stack import MemberAbsent
 from ..sweep.sweep_derivation_catalog import NAMING_OUTPUT_KEYS
 from . import mpi
@@ -107,10 +108,12 @@ def record_generated_relpaths(record: TutorialRecord) -> frozenset[str]:
 def _stage(
     record: TutorialRecord, *, cases_root: Path, staged_case_root: Path,
     driver_context: "DriverContext",
+    study_by_source: Mapping[str, Mapping[str, Any]],
     inputs: Mapping[str, str | Path] | None = None,
     strict_inputs: bool = True,
-) -> tuple[ResolvedInput, ...]:
-    """Stage the native case without input destinations, then overlay each resolved input; ``strict_inputs`` is off only for a preview."""
+) -> tuple[tuple[ResolvedInput, ...], dict[str, str]]:
+    """Stage the native case without input destinations, overlay each resolved input, and link each variant the
+    study chooses; ``strict_inputs`` is off only for a preview. Returns the resolved inputs and the links made."""
     from .sweep_runner import _stage_entry_case
 
     native_case_root = _native_case_root(record, cases_root=cases_root)
@@ -119,11 +122,32 @@ def _stage(
     )
     overlays = tuple(pair for resolved in resolved_inputs for pair in resolved.overlays())
     excluded = record_generated_relpaths(record) | record_input_destinations(record)
+    links = _variant_links(record, study_by_source)
     _stage_entry_case(
         native_case_root, staged_case_root, driver_context=driver_context,
-        excluded_relpaths=excluded, overlays=overlays,
+        excluded_relpaths=excluded, overlays=overlays, links=links,
     )
-    return resolved_inputs
+    return resolved_inputs, links
+
+
+def _variant_links(record: TutorialRecord, study_by_source: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The record's ``variant_links`` for the axis values the study states; two sources must agree on an axis."""
+    if record.variant_links is None:
+        return {}
+    kinds = {axis.name: axis.value_kind for axis in record.axes}
+    stated: dict[str, Any] = {}
+    for values in study_by_source.values():
+        for name, value in values.items():
+            # A value that does not fit its axis is refused by name when the axis resolves, after staging.
+            if name not in kinds or validate_value_shape(kinds[name], value):
+                continue
+            if name in stated and not _strictly_equal(stated[name], value):
+                raise TutorialRecordError(
+                    f"tutorial record {record.name!r}: axis {name!r} is set to both {stated[name]!r} and {value!r}",
+                    code="axis_rule",
+                )
+            stated[name] = value
+    return dict(record.variant_links(stated))
 
 
 def _reserved_study_names(record: TutorialRecord) -> frozenset[str]:
@@ -217,37 +241,15 @@ def _resolve_and_split(
     if parallel_request is None:
         parallel_only = {step.step_id for step in record.workflow_steps if step.parallel_only}
         workflow_step_ids = tuple(step_id for step_id in workflow_step_ids if step_id not in parallel_only)
-    links: dict[str, list[tuple[str, str]]] = {}
-
-    def resolve(notes: "list | None") -> tuple:
-        return resolve_case_patches(
-            record,
-            study_by_source=study_by_source,
-            staged_case_root=staged_case_root,
-            direct_key_validator=validator,
-            workflow_step_ids=workflow_step_ids,
-            notes=notes,
-            derive=derive,
-            links=links,
-        )
-
-    noted = len(notes) if notes is not None else 0
-    # The axes read the case, links included: each pass commits the first link a pass proposes that the case does not
-    # hold yet, and resolves again, until every axis proposes what the case holds.
-    for _ in range(len(record.axes) + 2):
-        if notes is not None:
-            del notes[noted:]
-        links.clear()
-        combined, command_arguments, replacements = resolve(notes)
-        if not _commit_links(record, staged_case_root, links, driver_context):
-            break
-    else:
-        raise TutorialRecordError(
-            f"tutorial record {record.name!r}: its axes link "
-            + "; ".join(f"{document} to {sorted({target for target, _ in proposed})}" for document, proposed in links.items())
-            + ", and no pass settles on one variant each",
-            code="axis_rule",
-        )
+    combined, command_arguments, replacements = resolve_case_patches(
+        record,
+        study_by_source=study_by_source,
+        staged_case_root=staged_case_root,
+        direct_key_validator=validator,
+        workflow_step_ids=workflow_step_ids,
+        notes=notes,
+        derive=derive,
+    )
     if notes is not None:
         notes.extend(_entrypoint_option_notes(record, command_arguments, driver_context))
     to_write, unchanged = split_unchanged(
@@ -259,50 +261,6 @@ def _resolve_and_split(
         values_agree=comparator,
     )
     return to_write, unchanged, command_arguments, replacements, workflow_step_ids, workflow_variant, parallel_request
-
-
-def _commit_links(
-    record: TutorialRecord, staged_case_root: Path, links: Mapping[str, Sequence[tuple[str, str]]],
-    driver_context: "DriverContext",
-) -> bool:
-    """For each document of ``links`` (its proposed variants, in axis order), link it to the first variant it is not
-    linked to yet, through one ``commit_case_write``; whether any changed."""
-    from ..case_write import RenderedFile, digest_bytes
-
-    changed = []
-    for document, proposed in sorted(links.items()):
-        path = Path(staged_case_root) / document
-        held = os.readlink(path) if path.is_symlink() else None
-        name = next((target for target, _axis in proposed if target != held), None)
-        if name is None:
-            continue
-        if not (path.parent / name).is_file():
-            raise TutorialRecordError(
-                f"tutorial record {record.name!r}: {document} has no variant {name!r} beside it to link to",
-                code="axis_rule",
-            )
-        exists = path.is_file()
-        changed.append(RenderedFile(
-            path=document, content=b"", mode=None, exists_before=exists,
-            before_digest=digest_bytes(path.read_bytes()) if exists else None,
-            renderer_id="variant_link", format="link", link_to=name,
-        ))
-    if not changed:
-        return False
-    identity = driver_context.identity
-    request = CaseMutationRequest(
-        mode="clone_and_patch", case_root=Path(staged_case_root).resolve(),
-        adapter_id=identity.resolutions["resolve_case_mutation"], workflow=record.name, source_artifacts=(),
-        parameters=(), requested_by="variant_link",
-    )
-    commit_case_write(
-        CaseWritePlan(
-            request=request, files=tuple(changed), semantic_owner_id="variant_link",
-            stack_identity=identity.capability_digest,
-        ),
-        driver_context=driver_context,
-    )
-    return True
 
 
 def _entrypoint_option_notes(
@@ -395,9 +353,9 @@ def preview_record_case(
         Path(scratch_root).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="omnidriver-record-preview-", dir=scratch_root) as scratch:
         staged_case_root = Path(scratch) / "case"
-        _stage(
+        _inputs, links = _stage(
             record, cases_root=cases_root, staged_case_root=staged_case_root,
-            driver_context=driver_context, inputs=inputs, strict_inputs=False,
+            driver_context=driver_context, study_by_source=study_by_source, inputs=inputs, strict_inputs=False,
         )
         notes: list = []
         (
@@ -424,6 +382,7 @@ def preview_record_case(
         return {
             "entry_name": record.name,
             "patches": patches,
+            "links": links,
             "command_arguments": {
                 step: list(args) for step, args in command_arguments.items()
             },
@@ -601,9 +560,9 @@ def commit_record_case(
     failure, so nothing is committed and no transaction is created --
     reported explicitly via ``result.status``/``result.unchanged``.
     """
-    resolved_inputs = _stage(
+    resolved_inputs, _links = _stage(
         record, cases_root=cases_root, staged_case_root=staged_case_root,
-        driver_context=driver_context, inputs=inputs,
+        driver_context=driver_context, study_by_source=study_by_source, inputs=inputs,
     )
     notes: list = []
     (

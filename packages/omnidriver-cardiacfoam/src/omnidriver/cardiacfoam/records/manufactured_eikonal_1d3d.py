@@ -221,12 +221,22 @@ def _junction(radius: float, profile: str) -> tuple[AxisPatch, ...]:
     )
 
 
+def _verifier_seeds(stated: Mapping[str, Any]) -> bool:
+    """Whether the verifier holds the ball, with no graph: for ``seedProfile`` exact, or ``axes`` other than 1 1 1,
+    which make ellipsoids the coupler cannot seed."""
+    return stated.get("seedProfile") == "exact" or any(item != 1 for item in stated.get("axes", _ALLRUN_AXES))
+
+
+def _variant_links(stated: Mapping[str, Any]) -> dict[str, str]:
+    return {ELECTRO_PROPERTIES: _NO_GRAPH if _verifier_seeds(stated) else _GRAPH}
+
+
 def _radial_allrun() -> Derivation:
     """What the ``Allrun`` writes whatever its options, from ``PeL``, ``ballRatio``, ``axes`` and ``seedProfile``,
     stated or its defaults: ``c0`` from ``PeL``, the verifier's problem, which the case's dictionaries lack, and the
     root with the graph and its coupler's ball, or, when the verifier holds the ball, the root without."""
 
-    def derive(stated: Mapping[str, Any], staged_case_root: Path) -> AxisResult:
+    def derive(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
         pe = stated.get("PeL", _ALLRUN_PE)
         ball_ratio = stated.get("ballRatio", _ALLRUN_BALL_RATIO)
         axes = tuple(stated.get("axes", _ALLRUN_AXES))
@@ -255,13 +265,9 @@ def _radial_allrun() -> Derivation:
             _verifier_patch("terminalTime", terminal_time), _verifier_patch("sigma", _SIGMA),
             _verifier_patch("axes", list(axes), "vector3"), _verifier_patch("angle", _ANGLE),
         )
-        if profile == "exact" or not isotropic:
-            return AxisResult(
-                patches=patches + (_verifier_patch("seedProfile", profile, "enum"),), links={ELECTRO_PROPERTIES: _NO_GRAPH},
-            )
-        return AxisResult(
-            patches=patches + _junction(ball_ratio * _WALL_THICKNESS, profile), links={ELECTRO_PROPERTIES: _GRAPH},
-        )
+        if _verifier_seeds(stated):
+            return patches + (_verifier_patch("seedProfile", profile, "enum"),)
+        return patches + _junction(ball_ratio * _WALL_THICKNESS, profile)
 
     return Derivation(
         name="radialAllrun", derive=derive,
@@ -291,6 +297,7 @@ RECORD = TutorialRecord(
     name="manufacturedEikonal1D3DSphere",
     native_case_relpath="manufacturedSolutions/eikonal/coupled1D3DSphere",
     signature=SIGNATURE,
+    variant_links=_variant_links,
     axes=(
         _cells_across_wall_axis("numberCells"),
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),

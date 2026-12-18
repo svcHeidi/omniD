@@ -244,9 +244,7 @@ class RenderedFile:
     """One file's complete proposed content, as its format owner rendered it.
 
     ``content`` is the whole file: a rendered dictionary is small, and a
-    reviewer needs the bytes, not a hash of them. ``link_to`` makes ``path``
-    a relative link to that file in the same directory instead, with no
-    content: a variant a case keeps beside its default.
+    reviewer needs the bytes, not a hash of them.
     """
 
     path: str
@@ -256,16 +254,9 @@ class RenderedFile:
     before_digest: str | None
     renderer_id: str
     format: str
-    link_to: str | None = None
 
     def __post_init__(self) -> None:
         _check_case_relative("a rendered file's path", self.path)
-        if self.link_to is not None and (
-            not self.link_to or "/" in self.link_to or self.link_to in (".", "..") or self.content
-        ):
-            raise ValueError(
-                f"{self.path!r} links to {self.link_to!r}: a link names a file in its own directory and has no content"
-            )
         if not isinstance(self.content, bytes):
             raise TypeError(
                 f"rendered content for {self.path!r} must be bytes, not "

@@ -3,7 +3,7 @@ Each record instantiates them with its own files and keys."""
 
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Mapping
 
 from omnidriver.core.tutorial_records import AxisContract, AxisPatch, AxisResult, Derivation, TutorialRecordError
@@ -39,19 +39,14 @@ GMSH_TEMPLATE_KEY: tuple[str, ...] = ("-3",)
 
 def dimension_axis(
     name: str, *, mesh_step_id: str = "mesh",
-    dimension_keys: tuple[tuple[str, tuple[str, ...]], ...] = (),
-    ecg_variants: tuple[str, str, str] | None = None,
+    dimension_keys: tuple[tuple[str, tuple[str, ...]], ...] = (), note: str = "",
 ) -> AxisContract:
     """A named axis mapping a dimension (one of :data:`DIMENSIONS`) to the
     mesh step's ``-dict system/blockMeshDict.<dim>`` (replacing the step's
     default argument), and to each ``(document, key path)`` of
     ``dimension_keys``: the dimension the models read (the cell model's, a
-    verifier's).
-
-    ``ecg_variants`` is ``(document, 3D variant, other variant)``: the ECG
-    runs in 3D only, so the axis links ``document`` to its variant with the
-    ECG in 3D and to the one without in 1D and 2D, as the native ``Allrun``
-    does.
+    verifier's). ``note`` ends the description: what else of the record
+    follows the dimension.
 
     Refuses by name a value that is not one of :data:`DIMENSIONS`: a
     nonsense dimension would otherwise surface only as blockMesh failing to
@@ -67,12 +62,8 @@ def dimension_axis(
             AxisPatch(document=document, key_path=key_path, value=f'"{value}"', value_kind="word")
             for document, key_path in dimension_keys
         )
-        links: dict[str, str] = {}
-        if ecg_variants is not None:
-            document, with_ecg, without_ecg = ecg_variants
-            links[document] = f"{PurePosixPath(document).name}.{with_ecg if value == '3D' else without_ecg}"
         return AxisResult(
-            patches=patches, links=links,
+            patches=patches,
             command_arguments={mesh_step_id: MESH_DICT_KEY + (block_mesh_dict_document(value),)},
         )
 
@@ -84,10 +75,7 @@ def dimension_axis(
                 ", and " + ", ".join(f"{document}'s {'.'.join(key_path)}" for document, key_path in dimension_keys)
                 + " is set to it." if dimension_keys else "."
             )
-            + (
-                f" The ECG runs in 3D only: {ecg_variants[0]} links to its {ecg_variants[1]} variant in 3D and to "
-                f"{ecg_variants[2]} otherwise." if ecg_variants is not None else ""
-            )
+            + (f" {note}" if note else "")
         ),
     )
 
