@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from .planning_types import diagnostic
 from .plugin_interface import ConfigValueUndetermined
 from .provider_stack import MemberAbsent
-from .tutorial_records import ABSENT, CaseSignature, TutorialRecord, TutorialRecordError
+from .tutorial_records import ABSENT, PRESENT, CaseSignature, TutorialRecord, TutorialRecordError
 
 if TYPE_CHECKING:
     from .plugin_interface import DriverContext
@@ -72,10 +72,10 @@ class _Reading:
                 self.declares[slot] = _ABSENT_SHOWN
                 matches = ABSENT in values
             else:
-                present = [value for value in values if value is not ABSENT]
-                # Where only absence matches, what the case sets there is no part of the comparison.
+                present = [value for value in values if value is not ABSENT and value is not PRESENT]
+                # Where only absence or presence matches, what the case sets there is no part of the comparison.
                 self.declares[slot] = _shown(current) if present else _PRESENT_SHOWN
-                matches = any(agree("enum", value, current) for value in present)
+                matches = PRESENT in values or any(agree("enum", value, current) for value in present)
             if not matches:
                 self.differs.append(slot)
         for document in signature.documents:

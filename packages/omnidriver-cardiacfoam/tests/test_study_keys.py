@@ -87,13 +87,16 @@ def test_a_misspelled_key_is_refused(tmp_path):
 @pytest.mark.parametrize(("record", "document", "key", "value"), [
     # A monodomain myocardium solves no eikonal equation.
     ("niederer2011", MYOCARDIUM, "eikonalNonlinearSolver", "newton"),
+    # An eikonal myocardium advances no reaction-diffusion equation in time.
+    ("niederer2011Eikonal", MYOCARDIUM, "solutionAlgorithm", "implicit"),
     # A tissue run has no single cell to stimulate.
     ("niederer2011", IONIC, "singleCellStimulus.stim_amplitude", 60),
 ])
 def test_a_key_the_cases_model_does_not_read_is_refused(record, document, key, value, tmp_path):
     refused = _refused(record, {f"{document}:{key}": value}, tmp_path)
 
-    assert key.split(".")[0] in str(refused)
+    assert refused.code == "key_ruled_out"
+    assert f"{document}:{key}" in str(refused)
 
 
 @pytest.mark.parametrize(("record", "owner"), [("niederer2011", MYOCARDIUM), ("singleCell", ELECTRO)])

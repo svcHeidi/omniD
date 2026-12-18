@@ -20,6 +20,7 @@ CODES: dict[str, str] = {
     "record_case_ambiguous": "several cases under the cases root match the record's signature",
     "record_case_unreadable": "the record declares a case signature and the stack has no reader or comparator for its files, or cannot read one it reads",
     "unknown_key": "a study key the solver's catalogue does not declare and its C++ does not read there",
+    "key_ruled_out": "a study key the record's case never reads, by a selection the record fixes",
     "unknown_document": "a study key names a document the solver does not read",
     "catalog_rule": "a study value breaks its catalogue entry's rule (refusals[].detail.rule)",
     "axis_rule": "an axis value breaks the axis's kind, bound or menu, or the axis refused it",

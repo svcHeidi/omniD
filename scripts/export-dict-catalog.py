@@ -13,7 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from omnidriver.cardiacfoam.common_dict_entries import PHYSICS_PROPERTY_ENTRIES
-from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_PROPERTY_ENTRY_GROUPS
+from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
 from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
 from omnidriver.cardiacfoam.active_tension_catalog import (
     ACTIVE_TENSION_MODEL_CATALOG,
@@ -25,7 +25,7 @@ PHASES = ("anatomy", "physics", "stimulus", "solver")
 def _all_entries():
     """Yield every ``DictEntry`` known to the backend, regardless of group."""
     entries: list[DictEntry] = list(PHYSICS_PROPERTY_ENTRIES)
-    for group in ELECTRO_PROPERTY_ENTRY_GROUPS.values():
+    for group in ELECTRO_ENTRY_GROUPS.values():
         entries.extend(group)
     yield from entries
 

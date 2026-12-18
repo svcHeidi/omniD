@@ -303,7 +303,7 @@ SHELL_RECORD = TutorialRecord(
             "deltaT follows it.",
         ),
     ),
-    derivations=(allrun_time_controls(_SHELL_STEP_AT_TEN), _continuum_reference()),
+    derivations=(allrun_time_controls(_SHELL_STEP_AT_TEN, allrun_n=_SHELL_N), _continuum_reference()),
     workflow_steps=(
         *gmsh_route(_SHELL_TEMPLATE, _SHELL_MESH, "myocardium", allrun_n=_SHELL_N, allrun_seed=_SHELL_SEED),
         WorkflowStep(

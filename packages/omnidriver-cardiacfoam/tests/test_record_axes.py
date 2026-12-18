@@ -246,7 +246,6 @@ SHELLS = [
     ),
     _case(EIKONAL_SHELL, {"relaxation": "0.5"}, values={RELAXATION: 0.5}),
     _case(EIKONAL_SHELL, {"relaxation": "none"}, values={at(SOLUTION, "relaxationFactors"): None}),
-    _case(EIKONAL_SHELL, {"relaxation": 0.5}, values={RELAXATION: 0.5}),
     _case(
         EIKONAL_SHELL, {"eigenvalues": [1, 2, 3], "fibreAngles": [60, -120]},
         values={f"{VERIFIER}.conductivityEigenvalues": [1, 2, 3], f"{VERIFIER}.fibreAngles": [60, -120, 0]},
@@ -267,6 +266,7 @@ SHELL_REFUSALS = [
     *_not_one_of(EIKONAL_SHELL, formulation="implicit"),
     *_not_one_of(BATH_SHELL, parameterSet="other", interface="harmonic", trace="local", predictorCorrector="maybe"),
     _refusal(EIKONAL_SHELL, {"relaxation": "fast"}, "neither a positive number nor none"),
+    _refusal(EIKONAL_SHELL, {"relaxation": 0.5}, "must be a string"),  # the axis takes a number or none as text
     _refusal(EIKONAL_SHELL, {"relaxation": "0"}, "neither a positive number nor none"),
     _refusal(EIKONAL_SHELL, {"fibreAngles": [60, -120]}, "fibreAngles needs eigenvalues"),
     _refusal(EIKONAL_SHELL, {"eigenvalues": [1, 2, 3], "fibreAngles": [60, -120, 0]}, "takes two angles"),
@@ -663,7 +663,7 @@ LINKS_ONLY = {(NIEDERER_BIDOMAIN, "conductivity"), (MONODOMAIN_SHELL, "ecg"), (E
 DERIVED = {
     "allrunTimeControls": DELTA_T, "shellVerifierN": VERIFIER_N, "outerGround": at(TORSO, "groundPatches.outer"),
     "allrunGraph": GRAPH, "radialAllrun": f"{VERIFIER}.terminalTime", "layeredAllrun": at(LAYERED, "nOuterLeft"),
-    "continuumReference": f"{COUPLING}.verificationModel.reference", "shellAllrunRules": None,
+    "continuumReference": f"{COUPLING}.verificationModel.reference", "shellAllrunRules": None, "tetIs3DOnly": None,
 }
 PLANNED = {name: record for name, record in TUTORIAL_RECORDS.items() if not record.inputs}
 

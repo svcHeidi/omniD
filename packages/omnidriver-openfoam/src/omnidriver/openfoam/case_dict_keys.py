@@ -62,6 +62,7 @@ def case_dict_key_diagnostics(
     scanned: Callable[[str, tuple[str, ...]], bool] | None = None,
     unread: Iterable[tuple[str, str]] = (),
     case_variable_prefix: str | None = None,
+    paths_by_document: Mapping[str, Iterable[str]] | None = None,
 ) -> tuple[StrictDiagnostic, ...]:
     """Warn (never error) about keys in `dict_relpaths` absent from the
     catalogue; the catalogue deliberately omits keys OpenFOAM itself owns, so
@@ -77,11 +78,19 @@ def case_dict_key_diagnostics(
     Matching is by position, not bare name: a trail matches a catalogue path
     (or a path prefix) with `<placeholder>` segments matching any name --
     otherwise an author's own instance label (e.g. `ecgDomains { ECG {...} }`)
-    is indistinguishable from a misspelling. A parse
+    is indistinguishable from a misspelling. A path that begins with a
+    placeholder names the entries of one document only, so it is known only
+    in the document ``paths_by_document`` (by file name) lists it for;
+    without that mapping it is known everywhere. A parse
     or IO failure reports `case_dict_inspection_unavailable` instead of
     emitting spurious key warnings for that file.
     """
-    known = _prefixes(catalogued_paths)
+    catalogued_paths = tuple(catalogued_paths)
+    if paths_by_document is None:
+        shared, own = _prefixes(catalogued_paths), {}
+    else:
+        shared = _prefixes(path for path in catalogued_paths if not PLACEHOLDER.fullmatch(path.split(".", 1)[0]))
+        own = {name: _prefixes(paths) for name, paths in paths_by_document.items()}
     unread_paths: dict[str, set[tuple[str, ...]]] = {}
     for document, path in unread:
         unread_paths.setdefault(document.rsplit("/", 1)[-1], set()).add(tuple(path.split(".")))
@@ -96,6 +105,7 @@ def case_dict_key_diagnostics(
             from foamlib import FoamFile
 
             parsed = FoamFile(path)
+            known = shared | own.get(relpath.rsplit("/", 1)[-1], set())
             unmatched = [
                 trail for trail in _unmatched(parsed, known)
                 if (scanned is None or not scanned(relpath, trail))

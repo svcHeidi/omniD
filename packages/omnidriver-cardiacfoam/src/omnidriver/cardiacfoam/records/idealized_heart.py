@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, CaseSignature, RecordInput, TutorialRecord, TutorialRecordError,
+    PRESENT, AxisContract, AxisPatch, AxisResult, CaseSignature, RecordInput, TutorialRecord, TutorialRecordError,
     WorkflowStep,
 )
 
@@ -94,9 +94,13 @@ def _set_expr_fields_step() -> WorkflowStep:
     )
 
 
-def _signature(myocardium: str, network: str, coupler: str, ecg: str, *, regression: bool) -> CaseSignature:
+def _signature(
+    myocardium: str, network: str, coupler: str, ecg: str, *, regression: bool, override: str | None = None,
+) -> CaseSignature:
+    """``override`` is an ``ionicConstantOverrides`` key only this case sets, which tells it from its siblings."""
     return CaseSignature(
         selections={
+            **({electro_slot(IONIC_PROPERTIES, f"ionicConstantOverrides.{override}"): PRESENT} if override else {}),
             electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
             electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): myocardium,
             electro_slot(CONDUCTION_SYSTEM_PROPERTIES, f"{_NETWORK}.conductionSystemSolver"): network,
@@ -157,11 +161,19 @@ def _electro_heart_record(word: str) -> TutorialRecord:
 ELECTRO_HEART_RECORDS = tuple(_electro_heart_record(word) for word in _ELECTRO_HEART_VARIANTS)
 
 
+#: The override each pathology case alone carries: ischemia raises the extracellular potassium everywhere, Brugada
+#: scales the epicardial transient outward current.
+_PATHOLOGY_OVERRIDE = {"ischemia": "global.set.K_o", "brugada": "epicardialCells.scale.g_to"}
+
+
 def _ionic_pathology_record(word: str) -> TutorialRecord:
     return TutorialRecord(
         name=f"ionicPathology{word[0].upper()}{word[1:]}",
         native_case_relpath=f"{_IONIC_PATHOLOGY}/{word}",
-        signature=_signature("monodomain", "monodomain1DSolver", "reactionDiffusionPvjCoupler", "pseudoECG", regression=False),
+        signature=_signature(
+            "monodomain", "monodomain1DSolver", "reactionDiffusionPvjCoupler", "pseudoECG", regression=False,
+            override=_PATHOLOGY_OVERRIDE[word],
+        ),
         inputs=(
             heart_mesh_input(PATHOLOGY_FIELDS),
             purkinje_graphs_input("purkinjeGraph"),

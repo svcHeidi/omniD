@@ -184,7 +184,7 @@ def relaxation_axis(name: str) -> AxisContract:
     return AxisContract(
         name=name, value_kind="string", unit=None, resolve=resolve,
         description=(
-            "The equation relaxation of activationTime, a positive number or none (Allrun -relaxation): system/fvSolution "
+            "The equation relaxation of activationTime, a positive number or none, as text: \"0.5\" (Allrun -relaxation): system/fvSolution "
             "relaxationFactors.equations.\"activationTime.*\"; none removes the relaxationFactors block."
         ),
     )

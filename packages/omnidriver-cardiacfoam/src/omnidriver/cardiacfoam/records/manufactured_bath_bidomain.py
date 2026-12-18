@@ -20,7 +20,7 @@ from .manufactured_shell_axes import (
     wall_gradient_axis,
 )
 from .manufactured_solution_axes import (
-    BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis,
+    BLOCK_MESH_DICT_DOCUMENTS, TET_IS_3D_ONLY, allrun_time_controls, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
 from .variant_axis import variant
@@ -93,7 +93,7 @@ RECORD = TutorialRecord(
     native_case_relpath="manufacturedSolutions/bathBidomain/slab",
     signature=SIGNATURE,
     axes=AXES,
-    derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN),),
+    derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN), TET_IS_3D_ONLY),
     workflow_steps=(
         # A file an earlier step writes is that step's `produces`, not a
         # `consumes`: it does not exist when the case is planned.

@@ -114,12 +114,26 @@ def stated_n(stated: Mapping[str, Any]) -> int | None:
     return next(iter(values), None)
 
 
-def allrun_time_controls(step_at_ten: float, *, mesh_document: str = "system/blockMeshDict.3D") -> Derivation:
+def _case_n(staged_case_root: Path, mesh_document: str) -> int | None:
+    # The layer's reader, not foamlib: a mesh dictionary's #eval entries stop foamlib before it reaches N.
+    from omnidriver.openfoam.dictionary_reader import read_foam_entry
+
+    text = read_foam_entry(Path(staged_case_root) / mesh_document, "N")
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def allrun_time_controls(
+    step_at_ten: float, *, mesh_document: str = "system/blockMeshDict.3D", allrun_n: int | None = None,
+) -> Derivation:
     """The time controls the native ``Allrun`` writes: ``deltaT`` from ``N`` and ``endTime``
     (:func:`allrun_time_step`, ``step_at_ten`` the step at ``N = 10``), and ``writeInterval = endTime``.
 
-    Derived when the study states ``N`` (:data:`N_AXES`) or ``endTime``; whichever it leaves out is the case's own
-    (``N`` from ``mesh_document``). A study key on ``deltaT`` or ``writeInterval`` replaces the derived one."""
+    Derived when the study states ``N`` (:data:`N_AXES`) or ``endTime``; whichever it leaves out is the case's own:
+    ``N`` from ``mesh_document``, or ``allrun_n``, the Allrun's default, for a case meshed from a template that
+    holds no ``N``. A study key on ``deltaT`` or ``writeInterval`` replaces the derived one."""
     end_time_slot = f"{CONTROL_DICT_DOCUMENT}::endTime"
 
     def derive(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
@@ -128,7 +142,7 @@ def allrun_time_controls(step_at_ten: float, *, mesh_document: str = "system/blo
         if n is None and end_time is None:
             return ()
         if n is None:
-            n = case_value(staged_case_root, mesh_document, "N")
+            n = allrun_n if allrun_n is not None else _case_n(staged_case_root, mesh_document)
         if end_time is None:
             end_time = case_value(staged_case_root, CONTROL_DICT_DOCUMENT, "endTime")
         for name, value in (("N", n), ("endTime", end_time)):
@@ -154,6 +168,23 @@ def allrun_time_controls(step_at_ten: float, *, mesh_document: str = "system/blo
             "writeInterval replaces the derived value."
         ),
     )
+
+
+def _tet_is_3d_only(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
+    del staged_case_root  # this rule reads nothing from the staged case
+    if stated.get("mesh") == "tet" and stated.get("dimension", "3D") != "3D":
+        raise TutorialRecordError(
+            f"mesh tet is 3D only, as the Allrun's -mesh tet is: dimension {stated['dimension']!r} has no gmsh template",
+            code="axis_rule",
+        )
+    return ()
+
+
+#: ``Allrun -mesh tet`` with a ``-dim`` below 3 stops: the box template meshes a volume.
+TET_IS_3D_ONLY = Derivation(
+    name="tetIs3DOnly", derive=_tet_is_3d_only,
+    description="The tet route (mesh tet) meshes the 3D box template only: a dimension below 3D is refused with it.",
+)
 
 
 def control_dict_axis(name: str, keys: tuple[str, ...], description: str) -> AxisContract:

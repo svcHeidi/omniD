@@ -241,12 +241,14 @@ def _resolve_and_split(
     if parallel_request is None:
         parallel_only = {step.step_id for step in record.workflow_steps if step.parallel_only}
         workflow_step_ids = tuple(step_id for step_id in workflow_step_ids if step_id not in parallel_only)
+    _refuse_a_key_the_case_rules_out(record, study_by_source, staged_case_root, driver_context)
     combined, command_arguments, replacements = resolve_case_patches(
         record,
         study_by_source=study_by_source,
         staged_case_root=staged_case_root,
         direct_key_validator=validator,
         workflow_step_ids=workflow_step_ids,
+        route={workflow_variant["selector"]: workflow_variant["selected"]} if workflow_variant else {},
         notes=notes,
         derive=derive,
     )
@@ -261,6 +263,28 @@ def _resolve_and_split(
         values_agree=comparator,
     )
     return to_write, unchanged, command_arguments, replacements, workflow_step_ids, workflow_variant, parallel_request
+
+
+def _refuse_a_key_the_case_rules_out(
+    record: TutorialRecord, study_by_source: Mapping[str, Mapping[str, Any]], staged_case_root: Path,
+    driver_context: "DriverContext",
+) -> None:
+    """Refuse a study key the stack's key partition of the staged case rules out: one the record fixes off, which
+    the solver would never read."""
+    from .record_surface import lists_key, record_key_partition
+
+    named = sorted({name for values in study_by_source.values() for name in values if ":" in name})
+    if not named:
+        return
+    partition = record_key_partition(staged_case_root, driver_context=driver_context)
+    for name in named:
+        document, _, key = name.partition(":")
+        if any(lists_key(entry, document, key) for entry in partition.ruled_out):
+            raise TutorialRecordError(
+                f"tutorial record {record.name!r}: {name} is not read by this case"
+                + (f" ({'; '.join(partition.ruled_out_why)})" if partition.ruled_out_why else ""),
+                code="key_ruled_out",
+            )
 
 
 def _entrypoint_option_notes(

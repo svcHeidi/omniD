@@ -169,6 +169,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # sealed_wall
         DictEntry(
             driver_path='sealedHeartBoundary',
+            phases=frozenset({'physics'}),
             description='Whether the heart wall is sealed: when true, the face conductivity of the diffusion operator is zero on every non-coupled zeroGradient patch of the solved field (Vm; phiE for bidomain; the activation time for eikonal), so no current crosses the wall, and the field publishes those patches as sealed for the sealedWallLeastSquares gradient scheme; when false, the tensor face flux keeps its tangential term on the wall.',
             source_refs=(
                 'src/electroModels/myocardiumModels/monodomainSolver/monodomainSolver.C',
@@ -648,6 +649,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # bidomain
         DictEntry(
             driver_path='conductivityIntracellular',
+            phases=frozenset({'physics'}),
             description=(
                 "Intracellular conductivity tensor of a bidomain myocardium; for a monodomain one under torsoCoupling "
                 "leadField, the Gi its lead fields are built from, beside conductivity."
@@ -665,6 +667,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='conductivityExtracellular',
+            phases=frozenset({'physics'}),
             description=(
                 "Extracellular conductivity tensor of a bidomain myocardium; for a monodomain one under torsoCoupling "
                 "leadField, the Ge its lead fields are built from, beside conductivity."
@@ -682,6 +685,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='phiERefPoint',
+            phases=frozenset({'physics'}),
             description='Point [m] used to locate the cell that pins the extracellular potential reference. The bidomain φE equation has pure Neumann boundary conditions, leaving φE determined only up to an additive constant — one cell must be clamped to break the indeterminacy. Monodomain solves only Vm with mixed BCs and does not need a reference point.',
             notes='Read by bidomainSolver::referenceCell when it solves the local extracellular potential. With torsoCoupling bath the torso owns phiE and pins it at torso.phiERefPoint when it has no groundPatches. manufacturedFDABidomainVerifier and manufacturedShellBidomainVerifier read it unconditionally; the shell verifier stops unless it lies inside the shell. A point in no cell pins nothing in a serial run and is fatal in a parallel one.',
             value_kind='vector3',
@@ -693,6 +697,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='phiEReferenceValue',
+            phases=frozenset({'physics'}),
             description='Value of the extracellular potential [V] at the reference cell located by phiERefPoint. Optional — defaults to 0 V when omitted, which is the standard choice for ungrounded bidomain solves.',
             value_kind='scalar',
             unit='V',
@@ -809,6 +814,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # ionic_heterogeneity
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.field',
+            phases=frozenset({'physics'}),
             description='Name of the transmural-distance field (0=endo, 1=epi) that drives the heterogeneity blend. Read by the myocardium domain when an ionicHeterogeneity block is present.',
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/myocardiumDomainInterface.C',),
             value_kind='word',
@@ -819,6 +825,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             # 'apicobasal'), so more than one gradient can compose on the same
             # run. The old fixed 'apexBaseBands' block is gone, not aliased.
             driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.field',
+            phases=frozenset({'physics'}),
             description='Name of this named gradient axis\'s driving scalar field. Values are clamped to [0, 1] before the exponential scale is applied.',
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/myocardiumDomainInterface.C', 'src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C'),
             value_kind='word',
@@ -829,6 +836,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.beta',
+            phases=frozenset({'physics'}),
             description='Exponential steepness of this axis\'s scaling profile: scalingMin*(1 + (scalingMax/scalingMin - 1)*exp(-beta*d)).',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
@@ -838,6 +846,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.scalingMin',
+            phases=frozenset({'physics'}),
             description='Scale factor applied at axis value 0.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
@@ -849,6 +858,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.scalingMax',
+            phases=frozenset({'physics'}),
             description='Scale factor applied at axis value 1.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
@@ -860,6 +870,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.gradientAxes.<axis_name>.variables',
+            phases=frozenset({'physics'}),
             description="Ionic-model constant name(s) this axis scales multiplicatively. Each name must match one of the model's exposed constants (ioConstantNames); an unknown name is a solver FatalError.",
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C',),
             value_kind='word_list',
@@ -870,6 +881,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.mode',
+            phases=frozenset({'physics'}),
             description='Heterogeneity application mode.',
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/myocardiumDomainInterface.C', 'src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C'),
             value_kind='enum',
@@ -877,6 +889,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.regions.<region_name>.baseline',
+            phases=frozenset({'physics'}),
             description='Baseline phenotype for the region (e.g. endocardialCells, mCells, epicardialCells).',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='word',
@@ -885,6 +898,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.regions.<region_name>.cellZone',
+            phases=frozenset({'physics'}),
             description='Mesh cellZone name defining the bounds of the region.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='word',
@@ -893,6 +907,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.regions.<region_name>.range',
+            phases=frozenset({'physics'}),
             description='Spatial interval [min, max] for the region along the transmural field.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='scalar_list',
@@ -901,6 +916,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.transitionWidth',
+            phases=frozenset({'physics'}),
             description='Width of the smooth transition band between named regions. Required when transitionMode=blend; not read when transitionMode=hard (no longer defaults to 0.1).',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C',),
             notes="ionicHeterogeneityOrchestrator.C fatals if transitionMode=blend and transitionWidth is absent -- there is no default.",
@@ -909,6 +925,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.transitionMode',
+            phases=frozenset({'physics'}),
             description='Transition style between tissue bands.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='enum',
@@ -916,6 +933,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicHeterogeneity.smoothing',
+            phases=frozenset({'physics'}),
             description='Smoothing curve applied within transition bands.',
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneity.C',),
             value_kind='enum',
@@ -924,6 +942,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # ionic_constant_overrides
         DictEntry(
             driver_path='$IONIC.ionicConstantOverrides.<scope>.scale.<constant_name>',
+            phases=frozenset({'physics'}),
             description="Scale an ionic model constant by a multiplicative factor.",
             notes="<constant_name> must be EXACTLY a name from this model's 'constants' list in ionic_model_catalog.py -- an unknown name is a solver FatalError (ionicModelIO.C). Do NOT assume a prefix: naming differs per model. AC_-prefixed for AlievPanfilov, Courtemanche, Fabbri, Gaur, Grandi, PerisYague, Stewart, ToRORd_dynCl, Trovato; unprefixed for BuenoOrovio, TNNP and the FDA manufactured models; and TWorld is mixed (273 AC_* plus a bare gnalTissueScale). The split is by provenance -- CellML-generated constants carry AC_, hand-added ones do not -- so it grows over time. `omnidriver check --record singleCell` verifies the catalog against the built solver.",
             value_kind='scalar',
@@ -932,6 +951,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.ionicConstantOverrides.<scope>.set.<constant_name>',
+            phases=frozenset({'physics'}),
             description="Set an ionic model constant to an absolute value, overriding the model default entirely. Use when a precise literature value is known and scaling from the default would be unreliable. <scope> is 'global' (every cell) or a tissue scope. set is applied after scale; using both on the same constant is an error.",
             notes="Same <constant_name> rule as the scale entry: use exactly a name from this model's 'constants' list; the prefix convention differs per model and cannot be inferred.",
             value_kind='scalar',
@@ -941,6 +961,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # batched_integrator
         DictEntry(
             driver_path='$IONIC.batchedIntegrator',
+            phases=frozenset({'solver'}),
             description='Integration scheme for batched ionic models. Optional: defaults to euler when omitted.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             notes='Batched active-tension models always integrate with explicit Euler and do not read this key, so it places no constraint on activeTensionModel.',
@@ -951,6 +972,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.batchedSubsteps',
+            phases=frozenset({'solver'}),
             description='Number of substeps for batched ODE integration. Optional: defaults to 1 when omitted.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='integer',
@@ -958,12 +980,14 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.batchedParallelCells',
+            phases=frozenset({'solver'}),
             description='Enable multithreaded cell loop execution for batched models.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='boolean',
         ),
         DictEntry(
             driver_path='$IONIC.batchedParallelMinCells',
+            phases=frozenset({'solver'}),
             description='Minimum cell threshold to trigger parallel execution if batchedParallelCells is true.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='integer',
@@ -971,6 +995,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.storeBatchedAlgebraics',
+            phases=frozenset({'solver'}),
             description='Force storing volatile algebraic states in memory for export/debug.',
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='boolean',
@@ -979,6 +1004,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         openfoam_table_entry(
             ODE_TABLE,
             driver_path='$IONIC.solver',
+            phases=frozenset({'solver'}),
             description="OpenFOAM ODESolver of the ionic model.",
             source_refs=('src/ionicModels/ionicModel/ionicModel.H', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
             required_when={"ionicModel": ODE_SOLVER_MODELS},
@@ -986,6 +1012,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.maxSteps',
+            phases=frozenset({'solver'}),
             description='Maximum ODE substeps per time step.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
             notes='Defaults to 10000 (OpenFOAM ODESolver).',
@@ -994,12 +1021,14 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.absTol',
+            phases=frozenset({'solver'}),
             description='ODE absolute tolerance.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
             value_kind='scalar',
         ),
         DictEntry(
             driver_path='$IONIC.relTol',
+            phases=frozenset({'solver'}),
             description='ODE relative tolerance.',
             source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
             value_kind='scalar',
@@ -1007,6 +1036,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # single_cell_stimulus
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.stim_start',
+            phases=frozenset({'stimulus'}),
             description='Start time for the S1/S2 stimulus protocol.',
             value_kind='scalar',
             required=True,
@@ -1017,6 +1047,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.stim_period_S1',
+            phases=frozenset({'stimulus'}),
             description='S1 pacing cycle length.',
             value_kind='scalar',
             required=True,
@@ -1027,6 +1058,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.stim_duration',
+            phases=frozenset({'stimulus'}),
             description='Pulse duration for both S1 and S2 stimuli.',
             value_kind='scalar',
             required=True,
@@ -1037,6 +1069,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.stim_amplitude',
+            phases=frozenset({'stimulus'}),
             description='Stimulus current amplitude for the S1/S2 protocol. Magnitude is model-dependent: full ionic models use physiological units (~60 pA), whereas phenomenological models require dimensionless values (0.4–1.0).',
             value_kind='scalar',
             required=True,
@@ -1046,6 +1079,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.nstim1',
+            phases=frozenset({'stimulus'}),
             description='Number of S1 pulses.',
             value_kind='integer',
             typical_value='3',
@@ -1053,6 +1087,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.stim_period_S2',
+            phases=frozenset({'stimulus'}),
             description='S2 pacing cycle length.',
             value_kind='scalar',
             typical_value='0',
@@ -1060,6 +1095,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.nstim2',
+            phases=frozenset({'stimulus'}),
             description='Number of S2 pulses.',
             value_kind='integer',
             typical_value='0',
@@ -1399,6 +1435,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # domain_couplings
         DictEntry(
             driver_path='<network>.coupling.type',
+            phases=frozenset({'physics'}),
             description="The coupler that links the network to the myocardium: the network's coupling sub-dictionary, which every network needs, names it by type.",
             source_refs=('src/electroModels/electroCouplers/electroDomainCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonal/eikonalPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonalMonodomain/eikonalMonodomainPvjCoupler.C'),
             value_kind='enum',
@@ -1409,6 +1446,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.rPvj',
+            phases=frozenset({'physics'}),
             description="Resistance [Ω] of each Purkinje-ventricular junction (PVJ): the junction current is (Vm of the network node - Vm of the tissue at the junction) / rPvj, in A. reactionDiffusionPvjCoupler reads it only when the graph holds no pvjResistances; eikonalMonodomainPvjCoupler requires it at construction and then takes the graph's pvjResistances when it has them.",
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonalMonodomain/eikonalMonodomainPvjCoupler.C'),
             notes="The tissue side spreads the current over the kernel-weighted volume of the junction's cells and deposits it as a source in A/m³. In a bidirectional reactionDiffusionPvjCoupler the network node loses the same current from its volume (see couplingMode), and R sets how strongly the tissue loads the network. A tissue that receives the term explicitly (a unidirectional coupling with pvjCouplingScheme explicit, or eikonalMonodomainPvjCoupler with it) is stable only above a resistance set by deltaT, the tissue's chi*cm and the junction's kernel-weighted volume (see pvjCouplingScheme); omniD refuses a smaller one once the mesh exists. No other combination has a bound.",
@@ -1421,6 +1459,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.pvjRadius',
+            phases=frozenset({'physics'}),
             description='Sphere radius [m] around each PVJ used to identify 3D cells for coupling. Default: 0.5e-3 m.',
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/pvjCoupler.C',),
             value_kind='scalar',
@@ -1430,6 +1469,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.pvjDelay',
+            phases=frozenset({'physics'}),
             description="Anterograde junction delay [s]. eikonalPvjCoupler seeds the tissue at a junction at the terminal's activation time plus pvjDelay; eikonalMonodomainPvjCoupler starts the Purkinje action-potential template that much later.",
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/pvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonal/eikonalPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonalMonodomain/eikonalMonodomainPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C'),
             value_kind='scalar',
@@ -1441,6 +1481,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.pvjKernel',
+            phases=frozenset({'physics'}),
             description='Interpolation kernel used when mapping 1D Purkinje junctions to 3D myocardium, as a weight of the distance r from the junction within pvjRadius R: uniform 1, linear 1 - r/R, gaussian exp(-4.5 r^2/R^2), cosine (1 + cos(pi r/R))/2. Default: uniform.',
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/pvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/pvjMapper.C'),
             value_kind='enum',
@@ -1450,6 +1491,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.pvjCouplingScheme',
+            phases=frozenset({'physics'}),
             description="How the PVJ coupler (reactionDiffusionPvjCoupler or eikonalMonodomainPvjCoupler) gives the tissue its junction current. 'explicit' deposits the current (Vm of the network node - the junction's kernel-weighted mean tissue Vm at the old time) / R as a source, spread over the junction's cells. 'implicit' puts the tissue-voltage part of the term on the tissue's Vm matrix diagonal, per cell: a source w*Vm(network)/(R*V) and a coefficient w/(R*V) on the cell's own Vm (w the kernel weight, V the junction's kernel-weighted volume), for both tissue algorithms (solutionAlgorithm explicit and implicit); eikonalMonodomainPvjCoupler does the same with its template voltage as the network's. A bidirectional reactionDiffusionPvjCoupler ignores the key: the tissue receives exactly the current the network solved, an explicit deposit, which conserves charge. Default: explicit.",
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonalMonodomain/eikonalMonodomainPvjCoupler.C'),
             value_kind='enum',
@@ -1461,6 +1503,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.verificationModel.type',
+            phases=frozenset({'physics'}),
             description='Manufactured-solution verifier for the Purkinje-ventricular junction coupling, so the coupled 1D-3D case is verified as a coupled system rather than as two independent domains. Selects from the couplingVerificationModel table -- a third, separate table.',
             source_refs=('src/electroModels/core/verificationModels/couplingVerificationModel.C', 'src/verificationModels/coupledVerification/coupled1D3DMonodomainVerifier.C'),
             notes='Not diagnostics-only: reactionDiffusionPvjCoupler.C calls updateManufacturedSource on every exchange, so it modifies the transferred current. electroDomainCoupler.C builds it only when the sub-dict exists, but type is then a fatal get<word>; no "none" value and no enabled switch.',
@@ -1470,6 +1513,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.seedProfile',
+            phases=frozenset({'physics'}),
             description="Seed time eikonalPvjCoupler gives the junction cells: flat, the terminal's activation time; front, that time plus the metric distance from the junction over c0; curvedFront, that time plus the radial source-free solution from the metric radius 2/c0.",
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/eikonal/eikonalPvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/eikonal/eikonalPvjCoupler.H'),
             notes='Read through dictionaryKeyCheck::getWord, front when absent; any other value is refused. front and curvedFront need an eikonal myocardium; with another tissue model only flat is accepted.',
@@ -1605,6 +1649,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.debugCoupling',
+            phases=frozenset({'physics'}),
             description='Outputs verbose logging about PVJ coupling weights and mappings.',
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C',),
             value_kind='boolean',
@@ -1612,6 +1657,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='<network>.coupling.couplingMode',
+            phases=frozenset({'physics'}),
             description="Coupling direction. 'unidirectional': the network drives the tissue and receives nothing back. 'bidirectional': reactionDiffusionPvjCoupler gives the network node the junction current as a loss from its volume pi*purkinjeFibreRadius^2*L (L the node's control length), against the tissue's Vm from before the tissue solve and with the network's own Vm on the cable matrix diagonal; the tissue then receives exactly the current the network solved, so charge is conserved each step, and the tissue's activation can drive the network retrogradely. The eikonal couplers instead return the earliest tissue activation near each junction to its node as an activation-time candidate. REQUIRED: the coupler reads it with get<word>, so omitting it is a fatal error, not a default.",
             source_refs=('src/electroModels/electroCouplers/pvjCoupler/pvjCoupler.C', 'src/electroModels/electroCouplers/pvjCoupler/reactionDiffusion/reactionDiffusionPvjCoupler.C', 'src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C'),
             value_kind='enum',
@@ -2154,6 +2200,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         # active_tension
         DictEntry(
             driver_path='$ACTIVE_TENSION.activeTensionModel',
+            phases=frozenset({'physics'}),
             description="Active-tension model selector.",
             source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.C', 'src/electroModels/myocardiumModels/singleCellSolver/singleCellSolver.C'),
             value_kind='enum',
@@ -2167,6 +2214,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$ACTIVE_TENSION.couplingSignal',
+            phases=frozenset({'physics'}),
             description="The ionic-model signal that drives the active-tension model. Vm is the cell's transmembrane potential, which NashPanfilov maps between its constants AC_Vr and AC_Vp to an activation level from 0 to 1. Cai is the intracellular calcium concentration, which the Land models' troponin binding follows. Each model accepts one signal, in either spelling: Vm or vm for NashPanfilov and NashPanfilovBatched (default Vm), Cai or cai for LandNiedererBatched and LandNiedererTWorldBatched (default Cai); any other value is a fatal error. LandNiederer and LandNiedererTWorld do not read the key and are driven by Cai.",
             source_refs=('src/activeTensionModels/NashPanfilov/NashPanfilov.C', 'src/activeTensionModels/NashPanfilovBatched/NashPanfilovBatched.C', 'src/activeTensionModels/LandNiedererBatched/LandNiedererBatched.C', 'src/activeTensionModels/LandNiedererTWorldBatched/LandNiedererTWorldBatched.C'),
             value_kind='enum',
@@ -2176,6 +2224,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$ACTIVE_TENSION.constants.<constant_name>',
+            phases=frozenset({'physics'}),
             description="Per-constant override for the selected active-tension model. Written 'constants { <constant_name> <value>; ... }' at the file's top level. <constant_name> must be exactly a name from that model's 'constants' list in active_tension_catalog.py; an unknown name is silently ignored (dict.found(name) check, no fatal error), not a solver error, unlike the ionicConstantOverrides equivalent.",
             source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
             notes="LandNiederer and LandNiedererTWorld re-derive several dependent constants (AC_fPKA_TnI, AC_XSSS, AC_XWSS, AC_A, AC_PKAForceMultiplier, AC_k_uw, AC_k_ws, AC_k_wu, AC_k_su, AC_cds, AC_cdw, AC_ktm_block) immediately after applying overrides -- overriding one of these listed-but-derived constants directly is a silent no-op, the re-derivation formula overwrites it unconditionally right after. Same 'listed != overridable' caveat as the ionic constant catalog. NashPanfilov does not re-derive; check the specific model's constructor before assuming a name is safely overridable.",
@@ -2185,6 +2234,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$ACTIVE_TENSION.initialStates.<state_name>',
+            phases=frozenset({'physics'}),
             description="Per-state initial-value override for the selected active-tension model. Written 'initialStates { <state_name> <value>; ... }' at the file's top level. <state_name> must be exactly a name from that model's 'states' list in active_tension_catalog.py (e.g. LandNiederer: XS, XW, TRPN, TmBlocked, ZETAS, ZETAW, Cd).",
             source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
             notes="Unknown state names are silently ignored (dict.found(name) check), not a fatal error.",
@@ -2194,6 +2244,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         ),
         DictEntry(
             driver_path='$ACTIVE_TENSION.preconditioningTime',
+            phases=frozenset({'physics'}),
             description="Duration (ms) of the ODE preconditioning run used to equilibrate the active-tension model's state variables.",
             source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C', 'src/activeTensionModels/LandNiedererTWorldBatched/LandNiedererTWorldBatched.C'),
             value_kind='scalar',
@@ -2211,9 +2262,9 @@ _ELECTROPORATION = (_MYOCARDIUM_DOMAIN + "electroporation/electroporation.C", _M
 _REACTION_DIFFUSION = {"myocardiumModel": ("monodomain", "bidomain")}
 
 
-def _electroporation(key: str, default: str, description: str) -> DictEntry:
+def _electroporation(key: str, default: str, description: str, unit: str | None = None) -> DictEntry:
     return DictEntry(
-        driver_path=f"electroporation.{key}", phases=frozenset({"physics"}), value_kind="scalar",
+        driver_path=f"electroporation.{key}", phases=frozenset({"physics"}), value_kind="scalar", unit=unit,
         typical_value=default, description=description, source_refs=_ELECTROPORATION,
         applicable_when=_REACTION_DIFFUSION,
     )
@@ -2224,18 +2275,19 @@ def _electroporation(key: str, default: str, description: str) -> DictEntry:
 #: verifier's electrodes.
 _MYOCARDIUM_EXTRA: tuple[DictEntry, ...] = (
     _electroporation("alpha", "2e9", "Pore creation rate coefficient of the DeBruin-Krassowska model."),
-    _electroporation("Vep", "0.126491", "Characteristic electroporation voltage [V]: the pore density's equilibrium grows as exp(q (Vm/Vep)^2)."),
+    _electroporation("Vep", "0.126491", "Characteristic electroporation voltage [V]: the pore density's equilibrium grows as exp(q (Vm/Vep)^2).", "V"),
     _electroporation("N0", "1.5e9", "Equilibrium pore density at Vm = 0."),
     _electroporation("q", "2.46", "Exponent factor of the equilibrium pore density, exp(q (Vm/Vep)^2)."),
     _electroporation("w0", "5.25", "Energy barrier of a pore, in units of kT, in the pore current's shape factor."),
     _electroporation("n", "0.15", "Relative entrance length of a pore, in the pore current's shape factor."),
-    _electroporation("temperature", "310.0", "Temperature [K] of F/(RT) in the pore current."),
-    _electroporation("poreRadius", "2.5e-9", "Pore radius [m]: a pore's conductance is pi poreRadius^2 poreConductivity / membraneThickness."),
-    _electroporation("poreConductivity", "1.3", "Conductivity [S/m] of the solution inside a pore."),
-    _electroporation("membraneThickness", "5e-9", "Membrane thickness [m]."),
+    _electroporation("temperature", "310.0", "Temperature [K] of F/(RT) in the pore current.", "K"),
+    _electroporation("poreRadius", "2.5e-9", "Pore radius [m]: a pore's conductance is pi poreRadius^2 poreConductivity / membraneThickness.", "m"),
+    _electroporation("poreConductivity", "1.3", "Conductivity [S/m] of the solution inside a pore.", "S/m"),
+    _electroporation("membraneThickness", "5e-9", "Membrane thickness [m].", "m"),
     _electroporation(
         "currentFreeVm", "0",
         "A Vm [V] above 0 sets the pore density below which pores carry no current: the equilibrium density at that Vm.",
+        "V",
     ),
     DictEntry(
         driver_path="eikonalNonlinearSolver", phases=frozenset({"solver"}), value_kind="enum",

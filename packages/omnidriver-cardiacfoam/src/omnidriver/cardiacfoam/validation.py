@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -1150,8 +1151,14 @@ def file_diagnostics(case: Any, catalogue: Any) -> list["StrictDiagnostic"]:
             ))
     owner = cell_model_owner(case.selectors) if IONIC in case.read else None
     documents = {name: catalogue.entries_for(name) for name in ELECTRO_FILES}
+    # With no ionicProperties read, the C++ takes ionicHeterogeneity from myocardiumProperties.
+    heterogeneity = () if IONIC in case.read else tuple(
+        entry for entry in documents[IONIC] if ".ionicHeterogeneity." in f".{entry.driver_path}"
+    )
     for name in case.read:
-        accepted = documents[name] + (documents[IONIC] if name == owner else ())
+        accepted = documents[name] + (documents[IONIC] if name == owner else ()) + (
+            heterogeneity if name == MYOCARDIUM else ()
+        )
         for key in case.leaves[name]:
             if _entry_of(accepted, key) is not None or _entry_of(documents[name], key.rsplit(".", 1)[0]) is not None:
                 continue
@@ -1177,6 +1184,26 @@ def file_diagnostics(case: Any, catalogue: Any) -> list["StrictDiagnostic"]:
                 source=case.relpath(owner), field=entry,
             ))
     return found
+
+
+def _in_its_file(case: Any, found: "StrictDiagnostic") -> "StrictDiagnostic":
+    """A cross-field finding, named by the file of ``case`` that holds its key: the file whose prefix the key
+    carries in the composed context, else the first file read that sets the key or an entry beside it, else the
+    file the cell model's keys go in."""
+    from .electro_files import COMPOSED_PREFIX, cell_model_owner
+
+    field = found.field or ""
+    for name, prefix in COMPOSED_PREFIX.items():
+        if field.startswith(prefix):
+            return dataclasses.replace(found, source=case.relpath(name), field=field[len(prefix):])
+    order = [IONIC, cell_model_owner(case.selectors), *ELECTRO_FILES]
+    read = [name for name in dict.fromkeys(order) if name in case.read]
+    block = field.split(".", 1)[0] + "."
+    for holds in (lambda leaf: leaf == field or leaf.startswith(field + "."), lambda leaf: leaf.startswith(block)):
+        for name in read:
+            if any(holds(leaf) for leaf in case.leaves[name]):
+                return dataclasses.replace(found, source=case.relpath(name))
+    return dataclasses.replace(found, source=case.relpath(IONIC if IONIC in case.read else MYOCARDIUM))
 
 
 def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDiagnostic", ...]:
@@ -1229,7 +1256,10 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     graphs = _materialized_graphs(case_root, context)
     return tuple(
         found
-        + cross_field_diagnostics(context, myocardium=case.relpath(MYOCARDIUM))
+        + [
+            _in_its_file(case, finding) if finding.source == "physics" else finding
+            for finding in cross_field_diagnostics(context, myocardium=case.relpath(MYOCARDIUM))
+        ]
         + _evaluate_conduction_graphs(graphs)
         + _evaluate_pvj_resistance_lengths(context, graphs)
         + _evaluate_pvj_resistance_requirement(context, graphs, networks)

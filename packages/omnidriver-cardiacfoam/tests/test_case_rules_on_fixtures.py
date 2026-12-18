@@ -103,7 +103,6 @@ STUDY_REFUSALS = [
     ),
     ("niederer2011", {f"{IONIC}:ionicModel": "TNNP"}, IONIC, "solver", "solver is required when ionicModel in ("),
     ("niederer2011", {AXIS + "beta": 2}, IONIC, "ionicHeterogeneity.gradientAxes.apicobasal.field", "is required"),
-    ("niederer2011Eikonal", {f"{MYO}:solutionAlgorithm": "implicit"}, MYO, "solutionAlgorithm", "forbidden when myocardiumModel=eikonal"),
     ("purkinjeRestitution2DMonodomain", {f"{IONIC}:ionicModel": "TNNP"}, IONIC, "ionicModel", "forbidden when $ionicModels_present=True"),
     (
         "niederer2011", {f"{MYO}:externalStimulus.stimulusLocationMinList": [[0, 0, 0]]},

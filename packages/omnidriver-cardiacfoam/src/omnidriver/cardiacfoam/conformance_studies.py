@@ -60,7 +60,7 @@ def _idealized_heart_study(sweep_name: str, sweep_values: tuple) -> ConformanceS
         untouched=("system/fvSchemes", ("gradSchemes", "default")),
         sweep_name=sweep_name,
         sweep_values=sweep_values,
-        unknown_name="system/controlDict:writePrecisio",
+        unknown_name="constant/myocardiumProperties:sealedHeartBoundar",
     )
 
 
@@ -380,7 +380,7 @@ STUDIES: dict[str, ConformanceStudy] = {
         untouched=("system/fvSchemes", ("ddtSchemes", "default")),
         sweep_name="laplacian",
         sweep_values=("corrected", "bounded"),
-        unknown_name="system/controlDict:writePrecisio",
+        unknown_name="constant/myocardiumProperties:sealedHeartBoundar",
         timeout_s=3600.0,
     ),
 }

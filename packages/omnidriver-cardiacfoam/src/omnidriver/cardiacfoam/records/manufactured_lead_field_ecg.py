@@ -90,17 +90,14 @@ def problem_axis(name: str) -> AxisContract:
         if value != "layered":
             return AxisResult(patches=(reference,))
         interfaces = _interfaces(staged_case_root)
-        verifier = case_value(staged_case_root, ECG_PROPERTIES, _VERIFIER)
-        if not hasattr(verifier, "keys"):
-            raise TutorialRecordError(f"{ECG_PROPERTIES} holds no {'.'.join(_VERIFIER)} block to set the reference in", code="axis_rule")
-        # The case writer adds no key the case lacks, and layerInterfaces is the Allrun's (local/reference), so the
-        # block is written whole: its own entries, the reference and the interfaces. Its #includeIfPresent goes.
-        layered = {
-            **{str(key): verifier[key] for key in verifier.keys() if key is not None and not str(key).startswith("#")},
-            "reference": "layered", "layerInterfaces": [interfaces[name] for name in _INTERFACES],
-        }
         return AxisResult(
-            patches=(AxisPatch(document=ECG_PROPERTIES, key_path=_VERIFIER, value=layered, value_kind="mapping"),),
+            patches=(
+                reference,
+                AxisPatch(
+                    document=ECG_PROPERTIES, key_path=_VERIFIER + ("layerInterfaces",),
+                    value=[interfaces[name] for name in _INTERFACES], value_kind="scalar_list",
+                ),
+            ),
             command_arguments={
                 "mesh": MESH_DICT_KEY + (_LAYERED_BLOCK_MESH_DICT,),
                 "topoSet": ("-dict", _LAYERED_TOPO_SET_DICT),
