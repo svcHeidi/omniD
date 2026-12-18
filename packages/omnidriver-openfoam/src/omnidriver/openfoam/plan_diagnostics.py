@@ -52,6 +52,10 @@ def plan_diagnostics(
         scanned=scanned,
         unread=[(item["document"], slot_key(item["driver_path"])) for item in (report or {}).get("unread", ())],
         case_variable_prefix=case_variable_prefix(mapping),
+        paths_by_document={
+            name: catalogued_paths(entries)
+            for name, entries in driver_context.stack.call("get_dictionary_catalog").documents.items()
+        },
     )
     rules = tuple(
         item for item in driver_context.stack.call("validate_run_semantics", case_root, driver_context=driver_context)

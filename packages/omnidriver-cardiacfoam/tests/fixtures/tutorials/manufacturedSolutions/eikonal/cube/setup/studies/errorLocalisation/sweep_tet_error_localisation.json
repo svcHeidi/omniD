@@ -1,0 +1,17 @@
+{
+  "base": {
+    "entry": "manufacturedEikonalECG",
+    "cases_root": "tutorials",
+    "parallel": true,
+    "mesh": "tet-errorLocalisation",
+    "constant/myocardiumProperties:verificationModel.writeErrorField": true
+  },
+  "sweep": {
+    "mode": "zip",
+    "independent": {
+      "system/fvSchemes:gradSchemes.default": ["Gauss linear", "leastSquares", "Gauss linear", "leastSquares", "Gauss linear", "leastSquares", "Gauss linear", "leastSquares"],
+      "tetNumberCells": [10, 10, 20, 20, 30, 30, 40, 40],
+      "caseId": ["GaussLinear_N10", "leastSquares_N10", "GaussLinear_N20", "leastSquares_N20", "GaussLinear_N30", "leastSquares_N30", "GaussLinear_N40", "leastSquares_N40"]
+    }
+  }
+}

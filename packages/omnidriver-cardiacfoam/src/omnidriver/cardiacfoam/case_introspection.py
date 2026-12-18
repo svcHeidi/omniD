@@ -16,28 +16,23 @@ _SOLID_SOLVER_FIELDS = ("Ta", "lambda")
 
 
 def resolve_case_models(case_root: str | Path) -> dict[str, str | None]:
-    """Best-effort resolution from ``constant/electroProperties``. Never raises;
-    any of the three values may be ``None`` when the file or entry is absent."""
-    from omnidriver.cardiacfoam.detection import (
-        detect_active_tension_model_name,
-        detect_ionic_model_name,
-        detect_myocardium_solver_name,
-    )
+    """Best-effort resolution from the case's electro files. Never raises; any of the three values may be ``None``
+    when a file or entry is absent. ``solver`` is ``singleCell`` or the myocardium model; ``ionic_model`` the cell
+    model's (the first ``ionicModels`` block's)."""
+    from omnidriver.cardiacfoam.detection import active_tension_model_name, ionic_model_names, model_of
+    from omnidriver.cardiacfoam.electro_files import read_electro_case
 
-    electro_path = Path(case_root) / "constant" / "electroProperties"
-    if not electro_path.exists():
+    try:
+        case = read_electro_case(Path(case_root))
+    except (OSError, ValueError, KeyError):
+        case = None
+    if case is None:
         return {"solver": None, "ionic_model": None, "active_tension": None}
-    resolved: dict[str, str | None] = {}
-    for key, detect in (
-        ("solver", detect_myocardium_solver_name),
-        ("ionic_model", detect_ionic_model_name),
-        ("active_tension", detect_active_tension_model_name),
-    ):
-        try:
-            resolved[key] = detect(electro_path)
-        except (OSError, KeyError):
-            resolved[key] = None
-    return resolved
+    return {
+        "solver": model_of(case),
+        "ionic_model": next(iter(ionic_model_names(case)), None),
+        "active_tension": active_tension_model_name(case),
+    }
 
 
 def samplable_fields(resolved: dict[str, str | None]) -> dict[str, tuple[str, ...]]:
@@ -66,7 +61,7 @@ def samplable_fields(resolved: dict[str, str | None]) -> dict[str, tuple[str, ..
     has_solid_region = (
         active_tension is not None
         and solver is not None
-        and solver != "singleCellSolver"
+        and solver != "singleCell"
     )
     if has_solid_region:
         solid.update(_SOLID_SOLVER_FIELDS)

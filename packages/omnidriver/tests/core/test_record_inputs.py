@@ -1,8 +1,9 @@
-"""Supplied inputs for a tutorial record."""
+"""What staging adds to a tutorial record's case: its supplied inputs, and the variant links its study chooses."""
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ from omnidriver.core.case_write import RenderedFile, ResolvedMutation, digest_by
 from omnidriver.core.plugin_interface import driver_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.tutorial_records import (
+    AxisContract,
+    AxisResult,
     RecordInput,
     RecordInputError,
     RecordInputIncomplete,
@@ -416,3 +419,97 @@ def test_cli_refuses_input_with_no_equals_sign(capsys):
     assert "must be NAME=PATH" in refusal(
         capsys, ["describe", "--plugin", "plugins.toy:ToyStack", "--entry", "toyTutorial", "--input", "anatomy-only-a-dir"],
     )
+
+
+# ---------------------------------------------------------------------------
+# TutorialRecord.variant_links: staging links each document to the file beside it the study chooses
+# ---------------------------------------------------------------------------
+
+PROPS = "constant/props.json"
+
+
+def _record() -> TutorialRecord:
+    return TutorialRecord(
+        name="variants", native_case_relpath="variants",
+        workflow_steps=(WorkflowStep(step_id="solve", command=("touch", "marker"), consumes=(PROPS,)),),
+        axes=(AxisContract(
+            name="set", value_kind="word", unit=None, description="props.json.<set>",
+            resolve=lambda value, root: AxisResult(),
+        ),),
+        variant_links=lambda stated: {PROPS: f"props.json.{stated.get('set', 'one')}"},
+    )
+
+
+def _native(tmp_path, linked: str = "one"):
+    constant = tmp_path / "cases" / "variants" / "constant"
+    constant.mkdir(parents=True)
+    (constant / "props.json.one").write_text('{"a": 1}\n')
+    (constant / "props.json.two").write_text('{"a": 2}\n')
+    (constant / "props.json").symlink_to(f"props.json.{linked}")
+    return constant
+
+
+def _commit(tmp_path, study: dict):
+    record = _record()
+    record_execution.commit_record_case(
+        record, cases_root=tmp_path / "cases", staged_case_root=tmp_path / "staged",
+        study_by_source={"base": study}, driver_context=_pipeline_context({"variants": record}),
+    )
+    return tmp_path / "staged"
+
+
+def test_staging_links_the_variant_the_study_names_and_leaves_the_native_link(tmp_path):
+    native = _native(tmp_path)
+
+    staged = _commit(tmp_path, {"set": "two"})
+
+    assert os.readlink(staged / PROPS) == "props.json.two"
+    assert os.readlink(native / "props.json") == "props.json.one"
+
+
+def test_staging_links_the_default_whatever_the_native_tree_was_left_linked_to(tmp_path):
+    _native(tmp_path, linked="two")
+
+    assert os.readlink(_commit(tmp_path, {}) / PROPS) == "props.json.one"
+
+
+def test_a_study_key_of_a_linked_document_is_written_to_the_linked_file(tmp_path):
+    native = _native(tmp_path)
+
+    staged = _commit(tmp_path, {"set": "two", f"{PROPS}:a": "five"})
+
+    assert os.readlink(staged / PROPS) == "props.json.two"
+    assert '"a": "five"' in (staged / "constant" / "props.json.two").read_text()
+    assert (staged / "constant" / "props.json.one").read_text() == '{"a": 1}\n'
+    assert (native / "props.json.two").read_text() == '{"a": 2}\n'
+
+
+def test_a_variant_the_case_does_not_keep_is_refused_naming_the_ones_it_keeps(tmp_path):
+    _native(tmp_path)
+
+    with pytest.raises(TutorialRecordError, match=r"no 'props.json.three' beside it.*props.json.one.*props.json.two"):
+        _commit(tmp_path, {"set": "three"})
+
+
+def test_two_sources_naming_different_variants_are_refused(tmp_path):
+    _native(tmp_path)
+    record = _record()
+
+    with pytest.raises(TutorialRecordError, match="'set' is set to both 'one' and 'two'"):
+        record_execution.commit_record_case(
+            record, cases_root=tmp_path / "cases", staged_case_root=tmp_path / "staged",
+            study_by_source={"base": {"set": "one"}, "case": {"set": "two"}},
+            driver_context=_pipeline_context({"variants": record}),
+        )
+
+
+def test_a_preview_reports_the_links_it_would_make(tmp_path):
+    _native(tmp_path)
+    record = _record()
+
+    preview = record_execution.preview_record_case(
+        record, cases_root=tmp_path / "cases", study_by_source={"base": {"set": "two"}},
+        driver_context=_pipeline_context({"variants": record}),
+    )
+
+    assert preview["links"] == {PROPS: "props.json.two"}

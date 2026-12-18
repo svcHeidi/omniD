@@ -484,3 +484,32 @@ def test_a_file_that_changed_since_it_was_rendered_is_refused_before_any_write(t
     assert (tmp_path / "constant" / "a").read_bytes() == b"edited by someone else\n"
     assert not (tmp_path / "constant" / "b").exists()
     assert case_transaction.interrupted_commit(tmp_path) is None
+
+
+def _variants(tmp_path) -> Path:
+    constant = tmp_path / "constant"
+    constant.mkdir()
+    (constant / "a.one").write_bytes(b"one\n")
+    (constant / "a.two").write_bytes(b"two\n")
+    (constant / "a").symlink_to("a.one")
+    return constant
+
+
+def test_a_write_through_a_link_to_a_file_beside_it_writes_that_file_and_keeps_the_link(tmp_path):
+    constant = _variants(tmp_path)
+    plan = _plan(tmp_path, [_rendered("constant/a", b"edited\n", exists_before=True, before_digest=case_write.digest_bytes(b"one\n"))])
+    case_transaction.commit_case_write(plan, driver_context=object())
+    assert os.readlink(constant / "a") == "a.one"
+    assert (constant / "a.one").read_bytes() == b"edited\n"
+    assert (constant / "a.two").read_bytes() == b"two\n"
+
+
+def test_a_link_to_a_file_elsewhere_is_still_refused(tmp_path):
+    constant = tmp_path / "constant"
+    constant.mkdir()
+    (tmp_path / "elsewhere").write_bytes(b"x\n")
+    (constant / "a").symlink_to("../elsewhere")
+    plan = _plan(tmp_path, [_rendered("constant/a", b"y\n", exists_before=True, before_digest=case_write.digest_bytes(b"x\n"))])
+    with pytest.raises(case_transaction.CaseTransactionError, match="symlink"):
+        case_transaction.commit_case_write(plan, driver_context=object())
+    assert (tmp_path / "elsewhere").read_bytes() == b"x\n"

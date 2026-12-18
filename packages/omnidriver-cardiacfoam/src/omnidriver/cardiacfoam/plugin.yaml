@@ -10,6 +10,30 @@ case_profile:
       kind: openfoam_dictionary
       role: plugin.configuration
       required: always
+    - path: constant/myocardiumProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
+    - path: constant/ionicProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
+    - path: constant/conductionSystemProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
+    - path: constant/torsoProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
+    - path: constant/ecgProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
+    - path: constant/activeTensionProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
     - path: constant/physicsProperties
       kind: openfoam_dictionary
       role: plugin.configuration

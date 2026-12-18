@@ -69,6 +69,10 @@ _DICT_DECL = re.compile(
     r"\b(?:const\s+)?(?:Foam::)?(?P<type>IOdictionary|dictionary)\s*[&*]?\s*(?P<name>[A-Za-z_]\w*)\s*(?P<op>=|\(|\{)"
 )
 _DICT_PARAM = re.compile(r"\b(?:Foam::)?(?:IO)?dictionary\s*[&*]?\s*(?P<name>[A-Za-z_]\w*)\s*(?:=|$)")
+#: A patch field's ``const fvPatch&`` parameter: its constructor's dictionary is the patch's entry of a field file's
+#: ``boundaryField``, which no solver document holds.
+_BOUNDARY_FIELD = "document:boundaryField"
+_PATCH_PARAM = re.compile(r"\bconst\s+(?:Foam::)?fvPatch\s*&")
 _ENTRY_DECL = re.compile(r"\b(?:const\s+)?(?:Foam::)?entry\s*&\s*(?P<name>[A-Za-z_]\w*)\s*(?P<op>=|:)")
 _KEYWORDS = frozenset({
     "return", "delete", "new", "else", "case", "goto", "throw", "using", "typedef", "operator", "const",
@@ -306,6 +310,7 @@ def scan_source(source_root: Path, *, digest: str | None = None) -> Scan:
         files[relative] = (text, structure, list(_functions(structure)))
         includes[relative] = [(m.group(1), m.start()) for m in _INCLUDE.finditer(raw)]
     classes = _class_index(structure for _text, structure, _functions_ in files.values())
+    documents = _documents(files, classes)
     texts = {relative: text for relative, (text, _s, _f) in files.items()}
     registrations = scan_rtst_registrations(texts)
     selected: dict[str, list[tuple[str, str]]] = {}
@@ -330,7 +335,7 @@ def scan_source(source_root: Path, *, digest: str | None = None) -> Scan:
                     parameters.add((function.name, index, len(params), f"param:{function.name}:{match.group('name')}"))
             reads.extend(_reads_in(
                 text, structure, function, relative, classes, selected, registrations, calls,
-                structs=structs, keyed=keyed, aggregate_calls=aggregate_calls,
+                structs=structs, keyed=keyed, aggregate_calls=aggregate_calls, documents=documents,
             ))
             validators.extend((function.name, found) for found in _validators(structure, function))
     for _keyed_read, at in keyed:
@@ -471,6 +476,8 @@ class _Class:
     #: ``dimensioned<T>`` members, by name: constructed from a dictionary
     #: in an initialiser list (``c0_("c0", dict)``).
     dimensioned: tuple[tuple[str, str], ...] = ()
+    #: ``autoPtr<dictionary>`` members: ``ptr_()`` is the dictionary it holds, ``ptr_`` alone the pointer.
+    pointers: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -485,6 +492,7 @@ class _Function:
 _DICT_MEMBER = re.compile(
     r"\b(?:const\s+)?(?:Foam::)?(?:IO)?dictionary\s*[&*]?\s*(?P<name>[A-Za-z_]\w*)\s*(?:;|\(\s*\)\s*(?:const\s*)?[;{])"
 )
+_DICT_POINTER = re.compile(r"\bautoPtr\s*<\s*(?:const\s+)?(?:Foam::)?(?:IO)?dictionary\s*>\s*(?P<name>[A-Za-z_]\w*)\s*;")
 
 
 def _class_index(structures: Iterable[str]) -> dict[str, _Class]:
@@ -502,6 +510,7 @@ def _class_index(structures: Iterable[str]) -> dict[str, _Class]:
             close_at = _close(structure, brace.start())
             body = structure[brace.start():close_at if close_at > 0 else len(structure)]
             members = frozenset(found.group("name") for found in _DICT_MEMBER.finditer(body))
+            pointers = frozenset(found.group("name") for found in _DICT_POINTER.finditer(body))
             others = frozenset(
                 found.group("name") for found in _DECLARATION.finditer(body)
                 if _declares_other(found) and body[found.end():].lstrip().startswith(";")
@@ -513,8 +522,8 @@ def _class_index(structures: Iterable[str]) -> dict[str, _Class]:
             )
             known = index.get(match.group("name"), _Class())
             index[match.group("name")] = _Class(
-                known.bases + bases, known.dictionaries | members, known.others | (others - members),
-                known.dimensioned + dimensioned,
+                known.bases + bases, known.dictionaries | members, known.others | (others - members - pointers),
+                known.dimensioned + dimensioned, known.pointers | pointers,
             )
     return index
 
@@ -643,6 +652,140 @@ def _owner_of(name: str, stack: list[tuple[str, str | None]]) -> str | None:
     return next((enclosing for kind, enclosing in reversed(stack) if kind == "class"), None)
 
 
+# -- documents named through constants -------------------------------------
+
+#: ``const word Class::name("literal");`` or ``= "literal"``: a file name held in a constant.
+_WORD_CONSTANT = re.compile(
+    r'\bconst\s+(?:Foam::)?word\s+(?:(?:Foam::)?[A-Za-z_]\w*\s*::\s*)*(?P<name>[A-Za-z_]\w*)\s*(?:\(\s*|=\s*)'
+    r'"(?P<literal>[^"\\\n]+)"\s*\)?\s*;'
+)
+_QUALIFIED_CALL = re.compile(r"(?:(?P<owner>[A-Za-z_]\w*)\s*::\s*)?(?P<callee>[A-Za-z_]\w*)\s*\(")
+
+
+@dataclass(frozen=True)
+class _Documents:
+    """The files a tree opens by a name held in a constant, through the functions that build their ``IOobject``."""
+
+    constants: Mapping[str, str] = field(default_factory=dict)
+    #: ``(class, function): index`` of the parameter a function passes on as the document's name.
+    factories: Mapping[tuple[str | None, str], int] = field(default_factory=dict)
+    #: ``(class, member): document`` for a member opened as one document only.
+    members: Mapping[tuple[str, str], str] = field(default_factory=dict)
+
+    def named(self, expression: str, lineage: tuple[str, ...], params: tuple[str, ...] = ()) -> str | int | None:
+        """The document ``expression`` opens, or the index in ``params`` of the parameter that names it."""
+        structure = _structure(expression)
+        for call in _QUALIFIED_CALL.finditer(structure):
+            callee = call.group("callee")
+            owners = (call.group("owner"),) if call.group("owner") else (*lineage, None)
+            index = 0 if callee == "IOobject" else next(
+                (self.factories[(owner, callee)] for owner in owners if (owner, callee) in self.factories), None,
+            )
+            close_at = _close(structure, call.end() - 1)
+            args = _split_args(expression[call.end():close_at]) if index is not None and close_at > 0 else []
+            if index is None or index >= len(args):
+                continue
+            literal = _literal(args[index])
+            if literal is not None:
+                return literal
+            if not re.fullmatch(r"\s*(?:[A-Za-z_]\w*\s*::\s*)*[A-Za-z_]\w*\s*", args[index]):
+                continue
+            name = re.sub(r"\s+", "", args[index]).split("::")[-1]
+            if name in params:
+                return params.index(name)
+            if name in self.constants:
+                return self.constants[name]
+        return None
+
+
+def _parameter_name(param: str) -> str | None:
+    match = re.search(r"([A-Za-z_]\w*)\s*(?:\[\s*\])?\s*$", param.split("=")[0])
+    return match.group(1) if match else None
+
+
+def _body_open(structure: str, function: _Function) -> int:
+    return next(
+        (function.start + found.start() for found in re.finditer(r"\{", structure[function.start:function.end])
+         if _close(structure, function.start + found.start()) == function.end),
+        function.end,
+    )
+
+
+def _until_semicolon(structure: str, start: int, limit: int) -> int:
+    depth = 0
+    for index in range(start, limit):
+        char = structure[index]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == ";" and depth == 0:
+            return index
+    return limit
+
+
+def _returned(text: str, structure: str, function: _Function) -> Iterator[str]:
+    body = _body_open(structure, function)
+    for found in re.finditer(r"\breturn\b", structure[body:function.end]):
+        start = body + found.end()
+        yield text[start:_until_semicolon(structure, start, function.end)]
+
+
+def _member_assignments(text: str, structure: str, function: _Function, members: frozenset[str]) -> Iterator[tuple[str, str]]:
+    """``(member, expression)`` for each of ``members`` a function initialises, assigns or resets."""
+    body = _body_open(structure, function)
+    head = structure[function.start:body]
+    groups = [(open_at, close_at) for open_at, close_at in _paren_groups(head)
+              if re.sub(r"\s+", "", head[:open_at]).endswith(function.name)]
+    initialisers = head.find(":", groups[0][1]) if groups else -1
+    if initialisers >= 0:
+        for found in re.finditer(r"(?<![\w.>])(?P<member>[A-Za-z_]\w*)\s*[({]", head[initialisers:]):
+            open_at = function.start + initialisers + found.end() - 1
+            close_at = _close(structure, open_at)
+            if found.group("member") in members and close_at > 0:
+                yield found.group("member"), text[open_at + 1:close_at]
+    for found in re.finditer(r"(?<![\w.>:])(?P<member>[A-Za-z_]\w*)\s*(?:=(?!=)|\.\s*reset\s*\()", structure[body:function.end]):
+        if found.group("member") in members:
+            start = body + found.end()
+            yield found.group("member"), text[start:_until_semicolon(structure, start, function.end)]
+
+
+def _documents(files: Mapping[str, tuple[str, str, list[_Function]]], classes: dict[str, _Class]) -> _Documents:
+    constants: dict[str, str | None] = {}
+    for text, _structure_, _functions_ in files.values():
+        for found in _WORD_CONSTANT.finditer(text):
+            name, literal = found.group("name"), found.group("literal")
+            constants[name] = literal if constants.get(name, literal) == literal else None
+    held = {name: literal for name, literal in constants.items() if literal}
+    functions = [(text, structure, function) for text, structure, found in files.values() for function in found]
+    factories: dict[tuple[str | None, str], int] = {}
+    grew = True
+    while grew:
+        grew, documents = False, _Documents(held, dict(factories))
+        for text, structure, function in functions:
+            key = (function.owner, function.name.split("::")[-1])
+            if key in factories:
+                continue
+            params = tuple(_parameter_name(param) or "" for param in _split_args(function.params))
+            lineage = tuple(_lineage(function.owner, classes))
+            index = next((
+                named for returned in _returned(text, structure, function)
+                for named in (documents.named(returned, lineage, params),) if isinstance(named, int)
+            ), None)
+            if index is not None:
+                factories[key], grew = index, True
+    documents = _Documents(held, factories)
+    opened: dict[tuple[str, str], set[str]] = {}
+    for text, structure, function in functions:
+        owned = classes.get(function.owner or "", _Class())
+        lineage = tuple(_lineage(function.owner, classes))
+        for member, expression in _member_assignments(text, structure, function, owned.dictionaries | owned.pointers):
+            named = documents.named(expression, lineage)
+            if isinstance(named, str):
+                opened.setdefault((function.owner, member), set()).add(named)
+    return _Documents(held, factories, {key: next(iter(names)) for key, names in opened.items() if len(names) == 1})
+
+
 # -- receivers and scopes ----------------------------------------------------
 
 @dataclass(frozen=True)
@@ -663,23 +806,34 @@ def _child(scope: _Scope | None, segment: str) -> _Scope | None:
 class _Environment:
     """The dictionaries one function can name, bound in source order."""
 
-    def __init__(self, text: str, structure: str, function: _Function, classes: dict[str, _Class]):
-        self.text, self.structure, self.function = text, structure, function
+    def __init__(
+        self, text: str, structure: str, function: _Function, classes: dict[str, _Class], documents: _Documents,
+    ):
+        self.text, self.structure, self.function, self.documents = text, structure, function, documents
         lineage = list(_lineage(function.owner, classes))
+        self.lineage = tuple(lineage)
         self.bases = frozenset(lineage[1:])
         holder = next((name for name in lineage if _DICTIONARY_BASES & set(classes.get(name, _Class()).bases)), None)
         self.this = _Scope(f"this:{holder}", ()) if holder else None
         self.members = {
-            member: f"member:{name}:{member}"
-            for name in reversed(lineage) for member in classes.get(name, _Class()).dictionaries
+            member: (
+                f"document:{documents.members[(name, member)]}" if (name, member) in documents.members
+                else f"member:{name}:{member}"
+            )
+            for name in reversed(lineage)
+            for member in classes.get(name, _Class()).dictionaries | classes.get(name, _Class()).pointers
         }
+        self.pointers = set().union(*(classes.get(name, _Class()).pointers for name in lineage))
         self.others = set().union(*(classes.get(name, _Class()).others for name in lineage)) - set(self.members)
         self.dimensioned = dict(pair for name in lineage for pair in classes.get(name, _Class()).dimensioned)
         self.names: dict[str, _Scope | None] = {}
+        patch_field = any(_PATCH_PARAM.search(param) for param in _split_args(function.params))
         for param in _split_args(function.params):
             match = _DICT_PARAM.search(param)
             if match:
-                self.names[match.group("name")] = _Scope(f"param:{function.name}:{match.group('name')}", ())
+                self.names[match.group("name")] = _Scope(
+                    _BOUNDARY_FIELD if patch_field else f"param:{function.name}:{match.group('name')}", (),
+                )
                 continue
             for declared in _DECLARATION.finditer(param):
                 if _declares_other(declared):
@@ -717,6 +871,9 @@ class _Environment:
             elif match.group("type") == "IOdictionary":
                 document = re.match(r'\s*IOobject\s*\(\s*"([^"]+)"', expression)
                 named = document.group(1) if document else self.io_objects.get(expression.strip())
+                if named is None:
+                    held = self.documents.named(expression, self.lineage)
+                    named = held if isinstance(held, str) else None
                 self.names[name] = _Scope(f"document:{named}", ()) if named else None
             else:
                 self.names[name] = self.resolve(expression)
@@ -746,7 +903,7 @@ class _Environment:
         if not steps:
             return None
         (name, args), rest = steps[0], steps[1:]
-        if args is None and name in self.others and name not in self.names:
+        if args is None and name not in self.names and (name in self.others or name in self.pointers):
             return NOT_A_DICTIONARY if not rest else None
         if name == "this" and args is None:
             scope = self.this
@@ -758,6 +915,8 @@ class _Environment:
             scope = self.entries[f"{name}()"]
         elif args is not None and name in _SUBDICT_METHODS and self.this is not None:
             scope, rest = self.this, steps
+        elif name in self.pointers and args is not None and not args.strip():
+            scope = _Scope(self.members[name], ())
         elif name in self.members and (args is None or not args.strip()):
             scope = _Scope(self.members[name] + ("" if args is None else "()"), ())
         else:
@@ -866,7 +1025,7 @@ def _reads_in(
     registrations: dict[str, dict[str, str]],
     calls: list[tuple[str, int, int, str, tuple[str, ...]]],
     *, structs: Mapping[str, tuple[str, ...]] | None = None,
-    keyed: list | None = None, aggregate_calls: list | None = None,
+    keyed: list | None = None, aggregate_calls: list | None = None, documents: _Documents | None = None,
 ) -> Iterator[DictRead]:
     region = structure[function.start:function.end]
     constructors = (
@@ -874,7 +1033,7 @@ def _reads_in(
          for name in _CONSTRUCTOR_VARIABLE.findall(region)}
         if function.owner in registrations else {}
     )
-    environment = _Environment(text, structure, function, classes)
+    environment = _Environment(text, structure, function, classes, documents or _Documents())
     candidates = [(m.start(), m, "member") for m in _METHOD_CALL.finditer(region)]
     candidates += [(m.start(), m, "bare") for m in _BARE_CALL.finditer(region)]
     candidates += [(m.start(), m, "dimensioned") for m in _DIMENSIONED.finditer(region)]
@@ -1556,16 +1715,23 @@ _REQUIRED_METHODS = {"get", "getCheck", "lookup"}
 _GUARDS = {"found", "isDict", "readIfPresent"}
 
 
-def required_reads(scan: Scan, entries: Iterable, *, document: str) -> dict[tuple[str, ...], list[DictRead]]:
+def required_reads(
+    scan: Scan, entries: Iterable, *, document: str, others: Mapping[str, Iterable] | None = None,
+) -> dict[tuple[str, ...], list[DictRead]]:
     """The keys of ``document`` that the C++ reads without a default and that
     ``entries`` do not list, by their path from the document's root (a
     ``$TOKEN`` first segment kept), each with the reads that require it. A
     read whose dictionary ``locate`` cannot place in ``document`` is not
-    here: its path is unknown. A key the same function tests first
-    (``found``, ``isDict``) or reads only if present is optional; a read
-    under a branch is here with ``conditional`` set."""
+    here: its path is unknown, as it is for a dictionary the entries of
+    ``others`` (the other documents' entries, by name) place too. A key the
+    same function tests first (``found``, ``isDict``) or reads only if present
+    is optional; a read under a branch is here with ``conditional`` set."""
     entries = tuple(entries)
     placed = locate(scan, entries, document=document)
+    for name, other in (others or {}).items():
+        if name != document:
+            for root in locate(scan, tuple(other), document=name):
+                placed.pop(root, None)
     guarded = _guards(scan)
     listed = [tuple(entry.driver_path.split(".")) for entry in entries]
     required: dict[tuple[str, ...], list[DictRead]] = {}
@@ -1812,7 +1978,8 @@ def catalog_report(
     seen: set[tuple] = set()
     homed = {document: frozenset(found[document].scan.reads) for document in found}
     for read in scan.reads:
-        if read.key is None or read.scope is None or read.method in _PROBES:
+        # A boundary condition's keys are its field file's, which no catalogue addresses.
+        if read.key is None or read.scope is None or read.method in _PROBES or read.root == _BOUNDARY_FIELD:
             continue
         read_path = read.scope + (read.key,)
         homes = [document for document in found if read in homed[document]]

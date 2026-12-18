@@ -153,33 +153,41 @@ def find_listCellModelsVariables_binary(env: Mapping[str, str] | None = None) ->
 def _stage_case(native_case: Path, case_dir: Path, model: str, entry: Any) -> None:
     """Copy the native single-cell case into ``case_dir`` and select ``model`` in it.
 
-    The active-tension model and the output lists go: the utility would build
+    The active-tension model goes off and the output lists go: the utility would build
     the one and check the other against the new model, and neither is what is
     compared."""
     from foamlib import FoamFile
 
+    from .electro_files import ACTIVE_TENSION, IONIC, ROOT
+
     if case_dir.exists():
         shutil.rmtree(case_dir)
     shutil.copytree(native_case, case_dir, symlinks=True)
-    document = FoamFile(case_dir / "constant" / "electroProperties")
-    scope = f"{document['myocardiumSolver']}Coeffs"
+    constant = case_dir / "constant"
+    # A tracked link to a variant is replaced by a file, so the copy's edit never reaches the variant.
+    for name in (ROOT, IONIC):
+        if (constant / name).is_symlink():
+            text = (constant / name).read_text()
+            (constant / name).unlink()
+            (constant / name).write_text(text)
+    (constant / ACTIVE_TENSION).unlink(missing_ok=True)
+    with FoamFile(constant / ROOT) as root:
+        root["activeTension"] = False
     # The model's own tissue label; the others are applied through heterogeneity.
     tissues = tuple(entry.native_tissue_labels or entry.compatible_tissues or ("myocyte",))
-    with document:
-        coefficients = document[scope]
-        for key in ("activeTensionModel", "outputVariables"):
-            if key in coefficients:
-                del document[scope, key]
-        document[scope, "ionicModel"] = model
-        document[scope, "tissue"] = tissues[0]
+    with FoamFile(constant / IONIC) as ionic:
+        if "outputVariables" in ionic:
+            del ionic["outputVariables"]
+        ionic["ionicModel"] = model
+        ionic["tissue"] = tissues[0]
         # The *compactBatched models require batchedIntegrator, and the FDA manufactured models select their
         # analytical solution by dimensionality and fatal without it (ionicSelector.C). Any valid choice exposes
         # the same variable set.
         if "Batched" in model:
-            document[scope, "batchedIntegrator"] = "rushLarsen"
+            ionic["batchedIntegrator"] = "rushLarsen"
         if "Manufactured" in model:
             # A bare 3D is not an OpenFOAM token; quoted, it reads as the word.
-            document[scope, "dimension"] = "\"3D\""
+            ionic["dimension"] = "\"3D\""
 
 
 def _verify_one(

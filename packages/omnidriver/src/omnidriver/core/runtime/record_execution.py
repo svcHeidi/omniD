@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 
 from ..case_transaction import commit_case_write
 from ..case_write import CaseKeyNotFound, CaseMutationRequest, CaseWritePlan, render_mutation, resolve_mutation
+from ..contracts.dictionary import validate_value_shape
 from ..provider_stack import MemberAbsent
 from ..sweep.sweep_derivation_catalog import NAMING_OUTPUT_KEYS
 from . import mpi
@@ -107,10 +108,12 @@ def record_generated_relpaths(record: TutorialRecord) -> frozenset[str]:
 def _stage(
     record: TutorialRecord, *, cases_root: Path, staged_case_root: Path,
     driver_context: "DriverContext",
+    study_by_source: Mapping[str, Mapping[str, Any]],
     inputs: Mapping[str, str | Path] | None = None,
     strict_inputs: bool = True,
-) -> tuple[ResolvedInput, ...]:
-    """Stage the native case without input destinations, then overlay each resolved input; ``strict_inputs`` is off only for a preview."""
+) -> tuple[tuple[ResolvedInput, ...], dict[str, str]]:
+    """Stage the native case without input destinations, overlay each resolved input, and link each variant the
+    study chooses; ``strict_inputs`` is off only for a preview. Returns the resolved inputs and the links made."""
     from .sweep_runner import _stage_entry_case
 
     native_case_root = _native_case_root(record, cases_root=cases_root)
@@ -119,11 +122,32 @@ def _stage(
     )
     overlays = tuple(pair for resolved in resolved_inputs for pair in resolved.overlays())
     excluded = record_generated_relpaths(record) | record_input_destinations(record)
+    links = _variant_links(record, study_by_source)
     _stage_entry_case(
         native_case_root, staged_case_root, driver_context=driver_context,
-        excluded_relpaths=excluded, overlays=overlays,
+        excluded_relpaths=excluded, overlays=overlays, links=links,
     )
-    return resolved_inputs
+    return resolved_inputs, links
+
+
+def _variant_links(record: TutorialRecord, study_by_source: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The record's ``variant_links`` for the axis values the study states; two sources must agree on an axis."""
+    if record.variant_links is None:
+        return {}
+    kinds = {axis.name: axis.value_kind for axis in record.axes}
+    stated: dict[str, Any] = {}
+    for values in study_by_source.values():
+        for name, value in values.items():
+            # A value that does not fit its axis is refused by name when the axis resolves, after staging.
+            if name not in kinds or validate_value_shape(kinds[name], value):
+                continue
+            if name in stated and not _strictly_equal(stated[name], value):
+                raise TutorialRecordError(
+                    f"tutorial record {record.name!r}: axis {name!r} is set to both {stated[name]!r} and {value!r}",
+                    code="axis_rule",
+                )
+            stated[name] = value
+    return dict(record.variant_links(stated))
 
 
 def _reserved_study_names(record: TutorialRecord) -> frozenset[str]:
@@ -217,12 +241,14 @@ def _resolve_and_split(
     if parallel_request is None:
         parallel_only = {step.step_id for step in record.workflow_steps if step.parallel_only}
         workflow_step_ids = tuple(step_id for step_id in workflow_step_ids if step_id not in parallel_only)
+    _refuse_a_key_the_case_rules_out(record, study_by_source, staged_case_root, driver_context)
     combined, command_arguments, replacements = resolve_case_patches(
         record,
         study_by_source=study_by_source,
         staged_case_root=staged_case_root,
         direct_key_validator=validator,
         workflow_step_ids=workflow_step_ids,
+        route={workflow_variant["selector"]: workflow_variant["selected"]} if workflow_variant else {},
         notes=notes,
         derive=derive,
     )
@@ -237,6 +263,28 @@ def _resolve_and_split(
         values_agree=comparator,
     )
     return to_write, unchanged, command_arguments, replacements, workflow_step_ids, workflow_variant, parallel_request
+
+
+def _refuse_a_key_the_case_rules_out(
+    record: TutorialRecord, study_by_source: Mapping[str, Mapping[str, Any]], staged_case_root: Path,
+    driver_context: "DriverContext",
+) -> None:
+    """Refuse a study key the stack's key partition of the staged case rules out: one the record fixes off, which
+    the solver would never read."""
+    from .record_surface import lists_key, record_key_partition
+
+    named = sorted({name for values in study_by_source.values() for name in values if ":" in name})
+    if not named:
+        return
+    partition = record_key_partition(staged_case_root, driver_context=driver_context)
+    for name in named:
+        document, _, key = name.partition(":")
+        if any(lists_key(entry, document, key) for entry in partition.ruled_out):
+            raise TutorialRecordError(
+                f"tutorial record {record.name!r}: {name} is not read by this case"
+                + (f" ({'; '.join(partition.ruled_out_why)})" if partition.ruled_out_why else ""),
+                code="key_ruled_out",
+            )
 
 
 def _entrypoint_option_notes(
@@ -329,9 +377,9 @@ def preview_record_case(
         Path(scratch_root).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="omnidriver-record-preview-", dir=scratch_root) as scratch:
         staged_case_root = Path(scratch) / "case"
-        _stage(
+        _inputs, links = _stage(
             record, cases_root=cases_root, staged_case_root=staged_case_root,
-            driver_context=driver_context, inputs=inputs, strict_inputs=False,
+            driver_context=driver_context, study_by_source=study_by_source, inputs=inputs, strict_inputs=False,
         )
         notes: list = []
         (
@@ -358,6 +406,7 @@ def preview_record_case(
         return {
             "entry_name": record.name,
             "patches": patches,
+            "links": links,
             "command_arguments": {
                 step: list(args) for step, args in command_arguments.items()
             },
@@ -535,9 +584,9 @@ def commit_record_case(
     failure, so nothing is committed and no transaction is created --
     reported explicitly via ``result.status``/``result.unchanged``.
     """
-    resolved_inputs = _stage(
+    resolved_inputs, _links = _stage(
         record, cases_root=cases_root, staged_case_root=staged_case_root,
-        driver_context=driver_context, inputs=inputs,
+        driver_context=driver_context, study_by_source=study_by_source, inputs=inputs,
     )
     notes: list = []
     (

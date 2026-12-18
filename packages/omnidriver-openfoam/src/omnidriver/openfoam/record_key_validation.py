@@ -263,9 +263,15 @@ def make_validator(
                 except KeyError as exc:
                     if catalogued.open:
                         return infer_unvalidated_value_kind(value), False
+                    elsewhere = sorted(
+                        name for name, other in documents.items()
+                        if other is not catalogued and not other.open and other.match(key_path) is not None
+                    )
                     raise TutorialRecordError(
-                        f"{document}:{dotted} is not declared by the {catalogued.label} key catalog, and "
-                        f"{exc.args[0]} (omnidriver catalog --uncatalogued lists what it reads)", code="unknown_key",
+                        f"{document}:{dotted} is not declared by the {catalogued.label} key catalog"
+                        + (f"; the catalogue places {dotted} in {' or '.join(elsewhere)}" if elsewhere else "")
+                        + f", and {exc.args[0]} (omnidriver catalog --uncatalogued lists what it reads)",
+                        code="unknown_key",
                     ) from None
             entry, binding = match
             for placeholder, bound_value in binding.items():

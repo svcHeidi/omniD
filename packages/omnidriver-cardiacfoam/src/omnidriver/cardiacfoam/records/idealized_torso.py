@@ -16,7 +16,10 @@ from omnidriver.core.tutorial_records import (
     WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    CONDUCTION_SYSTEM_PROPERTIES, ECG_PROPERTIES, ELECTRO_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES,
+    TORSO_PROPERTIES, electro_slot, with_default_values,
+)
 from .idealized_heart import purkinje_graphs_input
 from .manufactured_solution_axes import control_dict_axis
 from .routes import build_lead_fields_step, redistribute_restart_state_step, solve_step
@@ -31,7 +34,9 @@ _SEALED_GRADIENTS = {
     name: "sealedWallLeastSquares" for name in ("grad(Vm)", "grad(Vm.component(0))", "grad(phiE)", "grad(phiE.component(0))")
 }
 _WALLS = {"sealed": _SEALED_GRADIENTS, "stock": {}}
-_SEALED_HEART_BOUNDARY = ("bidomainSolverCoeffs", "sealedHeartBoundary")
+_SEALED_HEART_BOUNDARY = ("sealedHeartBoundary",)
+#: The files the lead-field case reads.
+_READS = (*REACTION_DIFFUSION_FILES, CONDUCTION_SYSTEM_PROPERTIES, TORSO_PROPERTIES, ECG_PROPERTIES)
 
 #: ``Allrun -laplacian corrected|bounded``: the entry each writes to ``local/laplacianSchemes``.
 _LAPLACIANS = {
@@ -72,7 +77,7 @@ def wall_axis(name: str) -> AxisContract:
         patches = (_block(staged_case_root, "gradSchemes", _WALLS[value]),)
         if value == "stock":
             patches += (AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_SEALED_HEART_BOUNDARY, value=False, value_kind="boolean",
+                document=MYOCARDIUM_PROPERTIES, key_path=_SEALED_HEART_BOUNDARY, value=False, value_kind="boolean",
             ),)
         return AxisResult(patches=patches)
 
@@ -126,9 +131,10 @@ ALLRUN_SCHEMES = Derivation(
 
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "bidomainSolver",
-        electro_slot("torsoCoupling"): "leadField",
-        electro_slot("ecgDomains.ECG.ecgSolver"): "torsoECG",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "torsoCoupling"): "leadField",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "bidomain",
+        electro_slot(ECG_PROPERTIES, "ECG.ecgSolver"): "torsoECG",
     },
     regression=True,
     documents=(_HEART_CONDUCTIVITY,),
@@ -142,7 +148,7 @@ HEART_TORSO_INPUT = RecordInput(
 
 RECORD = TutorialRecord(
     name="idealizedTorso",
-    native_case_relpath="idealizedHeart/idealizedTorso",
+    native_case_relpath="idealizedHeart/idealizedTorso/leadField",
     signature=SIGNATURE,
     inputs=(HEART_TORSO_INPUT, purkinje_graphs_input("purkinjeGraph")),
     axes=(
@@ -159,9 +165,9 @@ RECORD = TutorialRecord(
             produces=("0/ConductivityIntracellular", "0/ConductivityExtracellular"),
         ),
         WorkflowStep(step_id="checkMesh", command=("checkMesh",), consumes=(_POLY_MESH,)),
-        build_lead_fields_step(),
+        build_lead_fields_step(_READS),
         solve_step(
-            (WITH_DEFAULT_VALUES,),
+            with_default_values(*_READS), reads=_READS,
             consumes=("constant/prePacingProperties", _POLY_MESH, "0", "constant/purkinjeGraph"),
         ),
         redistribute_restart_state_step(),

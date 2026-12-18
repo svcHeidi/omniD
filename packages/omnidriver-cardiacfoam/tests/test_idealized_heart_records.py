@@ -1,5 +1,6 @@
-"""The idealized-heart records against the case folders committed as fixtures (``electroHeart``,
-``pathos/ionicPathology`` and ``idealizedTorso``: their ``system/``, ``constant/`` and ``regression/``). The shared mesh
+"""The idealized-heart records against the case folders committed as fixtures (``electroHeart/<variant>``,
+``pathos/ionicPathology/<variant>`` and ``idealizedTorso/leadField``: their ``system/``, ``constant/`` and
+``regression/``). The shared mesh
 is no fixture, so the records are previewed, which leaves an unresolved input out, and each ``Allrun`` option is
 checked by the patches, arguments and steps it resolves to. Nothing runs a solver."""
 from __future__ import annotations
@@ -13,19 +14,17 @@ from omnidriver.core.plugin_discovery import load_discovered_plugin
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
-from omnidriver.core.tutorial_records import RecordInputIncomplete, resolve_record_inputs
+from omnidriver.core.tutorial_records import RecordInputIncomplete
 
 TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 
 ELECTRO_HEART = {
-    "monodomain": ("electroHeartMonodomain", "monodomainSolverCoeffs"),
-    "eikonal": ("electroHeartEikonal", "eikonalSolverCoeffs"),
-    "hybrid": ("electroHeartHybrid", "monodomainSolverCoeffs"),
+    "monodomain": "electroHeartMonodomain", "eikonal": "electroHeartEikonal", "hybrid": "electroHeartHybrid",
 }
 IONIC_PATHOLOGY = {"ischemia": "ionicPathologyIschemia", "brugada": "ionicPathologyBrugada"}
 CASES = {
-    **{name: "idealizedHeart/electroHeart" for name, _ in ELECTRO_HEART.values()},
-    **{name: "idealizedHeart/pathos/ionicPathology" for name in IONIC_PATHOLOGY.values()},
+    **{name: f"idealizedHeart/electroHeart/{variant}" for variant, name in ELECTRO_HEART.items()},
+    **{name: f"idealizedHeart/pathos/ionicPathology/{variant}" for variant, name in IONIC_PATHOLOGY.items()},
 }
 
 
@@ -40,18 +39,15 @@ def _patches(preview: dict) -> dict:
     return {(patch["document"], tuple(patch["key_path"])): patch for patch in preview["patches"]}
 
 
-def _graph_file(coefficients: str) -> tuple[str, ...]:
-    return (coefficients, "conductionNetworkDomains", "purkinjeNetwork", "purkinjeGraphModelCoeffs", "graphFile")
+_GRAPH_FILE = ("constant/conductionSystemProperties", ("purkinjeNetwork", "graphFile"))
 
 
-@pytest.mark.parametrize("variant, name", [
-    *((variant, name) for variant, (name, _) in ELECTRO_HEART.items()), *IONIC_PATHOLOGY.items(),
-])
-def test_a_variant_record_overlays_its_variants_electro_properties_onto_the_name_the_solver_reads(variant, name):
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_a_variant_record_is_its_own_sibling_case_folder_and_takes_only_the_shared_mesh_and_graphs(name):
     record = TUTORIAL_RECORDS[name]
-    (variant_input,) = resolve_record_inputs(record, None, cases_root=TUTORIALS, strict=False)
-    assert variant_input.path == TUTORIALS / CASES[name]
-    assert variant_input.files == ((f"constant/electroProperties.{variant}", "constant/electroProperties"),)
+    assert record.native_case_relpath == CASES[name]
+    assert (TUTORIALS / CASES[name] / "constant" / "electroProperties").is_file()
+    assert {item.name for item in record.inputs} == {"heartMesh", "purkinjeGraphs"}
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -86,11 +82,10 @@ def test_with_no_option_a_heart_record_runs_the_allruns_serial_steps_and_changes
 
 @pytest.mark.parametrize("variant", sorted(ELECTRO_HEART))
 def test_purkinje_tree_pig_names_the_pig_graph_and_human_the_cases_own(variant):
-    name, coefficients = ELECTRO_HEART[variant]
-    key = ("constant/electroProperties", _graph_file(coefficients))
-    pig = _patches(_preview(name, {"purkinjeTree": "pig"}))[key]
+    name = ELECTRO_HEART[variant]
+    pig = _patches(_preview(name, {"purkinjeTree": "pig"}))[_GRAPH_FILE]
     assert (pig["value"], pig["validated"], pig["status"]) == ("purkinjeGraphPig", True, "changed")
-    human = _patches(_preview(name, {"purkinjeTree": "human"}))[key]
+    human = _patches(_preview(name, {"purkinjeTree": "human"}))[_GRAPH_FILE]
     assert (human["value"], human["status"]) == ("purkinjeGraph", "unchanged")
 
 
@@ -110,7 +105,7 @@ _SEALED = {
 }
 _GRAD = ("system/fvSchemes", ("gradSchemes",))
 _LAPLACIAN = ("system/fvSchemes", ("laplacianSchemes",))
-_SEALED_HEART_BOUNDARY = ("constant/electroProperties", ("bidomainSolverCoeffs", "sealedHeartBoundary"))
+_SEALED_HEART_BOUNDARY = ("constant/myocardiumProperties", ("sealedHeartBoundary",))
 
 
 def test_the_torso_writes_the_allruns_default_schemes_whole_since_the_staged_case_has_no_local_folder():

@@ -16,7 +16,7 @@ from omnidriver.core.repository import Repository
 from omnidriver.core.plugin_profile import CaseFileRule
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import (
-    ABSENT, CaseSignature, RecordInput, TutorialRecord, TutorialRecordError, WorkflowStep,
+    ABSENT, PRESENT, CaseSignature, RecordInput, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
 from plugins.toy import ToyProvider, ToyStack, _profile
@@ -413,3 +413,12 @@ def test_a_hint_may_point_into_the_configuration_checks(tmp_path):
         _Signed(), tmp_path, _record("checks/variant"), repository=_repository(tmp_path, "checks"),
     )
     assert resolution == {"by": "hint", "path": "checks/variant", "signature": _SIGNATURE.to_json()}
+
+
+def test_present_matches_a_key_the_case_sets_whatever_it_sets_and_not_one_it_lacks(tmp_path):
+    signature = CaseSignature(selections={"constant/model.json:solver": "wave", "constant/model.json:override": PRESENT})
+    _case(tmp_path, "plain")
+    _set(_case(tmp_path, "overridden"), override={"gain": 2.5})
+    record, resolution = _resolve(_Signed(), tmp_path, _record("old/place", signature))
+    assert record.native_case_relpath == "overridden" and resolution["by"] == "signature"
+    assert signature.to_json()["selections"]["constant/model.json:override"] == ["present"]

@@ -4,7 +4,6 @@ the tet route with the error field), and ``manufacturedEikonalShell``, the same 
 from __future__ import annotations
 
 import math
-import re
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -12,7 +11,9 @@ from omnidriver.core.tutorial_records import (
     AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    ECG_PROPERTIES, EIKONAL_FILES, ELECTRO_PROPERTIES, MYOCARDIUM_PROPERTIES, electro_slot, with_default_values,
+)
 from .manufactured_shell_axes import (
     FV_SOLUTION, ecg_axis, key_axis, mesh_steps, shell_number_cells_axis, verifier_n, variants, wall_gradient_axis,
 )
@@ -20,6 +21,7 @@ from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
 from .routes import block_mesh_step, gmsh_route, set_manufactured_fields_step, solve_step
+from .variant_axis import variant, variant_axis
 
 _TET_TEMPLATE_RELPATH = "box.geo.template"
 _TET_MESH = "box.msh"
@@ -28,8 +30,8 @@ _ALLRUN_N = 20
 #: The seed ``Allrun -mesh tet`` passes gmsh when given no ``-seed``.
 _ALLRUN_SEED = 1
 
-_ECG_DOMAINS = ("ecgDomains",)
-_ECG = _ECG_DOMAINS + ("ECG",)
+#: The case's one ECG domain.
+_ECG = ("ECG",)
 
 #: ``Allrun -template``: what each manufactured template writes beneath the ECG domain. singleEvent is the case's own
 #: sampling (-6 to 92 by 0.25), so it sets the template word alone.
@@ -43,11 +45,6 @@ _TEMPLATES: dict[str, tuple[tuple[tuple[str, ...], Any, str], ...]] = {
     ),
 }
 
-#: ``Allrun -electrodes five`` writes ``#remove "R.*"`` into the electrode positions: only E1-E5 stay.
-_FIVE_ELECTRODES_REMOVE = re.compile("R.*")
-_ELECTRODES = ("five", "all")
-
-
 def template_axis(name: str, *, sine_extras: tuple[tuple[tuple[str, ...], Any, str], ...] = ()) -> AxisContract:
     """``Allrun -template``: the manufactured ECG template and the sampling window it is read over.
     ``sine_extras`` are keys sine sets besides, in :data:`_TEMPLATES`' form."""
@@ -57,7 +54,7 @@ def template_axis(name: str, *, sine_extras: tuple[tuple[tuple[str, ...], Any, s
         if value not in _TEMPLATES:
             raise TutorialRecordError(f"template axis {name!r}: {value!r} is not one of {sorted(_TEMPLATES)}", code="axis_rule")
         return AxisResult(patches=tuple(
-            AxisPatch(document=ELECTRO_PROPERTIES, key_path=_ECG + key_path, value=item, value_kind=kind)
+            AxisPatch(document=ECG_PROPERTIES, key_path=_ECG + key_path, value=item, value_kind=kind)
             for key_path, item, kind in _TEMPLATES[value] + (sine_extras if value == "sine" else ())
         ))
 
@@ -72,64 +69,42 @@ def template_axis(name: str, *, sine_extras: tuple[tuple[tuple[str, ...], Any, s
     )
 
 
-def electrodes_axis(name: str) -> AxisContract:
-    """``Allrun -electrodes``: five removes every electrode the case names ``R.*``, as the Allrun's ``#remove "R.*"``
-    does; all keeps the case's electrodes."""
-
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        if value not in _ELECTRODES:
-            raise TutorialRecordError(f"electrodes axis {name!r}: {value!r} is not one of {list(_ELECTRODES)}", code="axis_rule")
-        if value == "all":
-            return AxisResult()
-        from foamlib import FoamFile
-
-        positions = FoamFile(Path(staged_case_root) / ELECTRO_PROPERTIES).get(_ECG + ("electrodePositions",))
-        if not hasattr(positions, "keys"):
-            raise TutorialRecordError(
-                f"electrodes axis {name!r}: {ELECTRO_PROPERTIES} holds no {'.'.join(_ECG)}.electrodePositions "
-                "dictionary to keep five electrodes of", code="axis_rule",
-            )
-        names = [str(key) for key in positions.keys() if key is not None]
-        return AxisResult(patches=tuple(
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_ECG + ("electrodePositions", electrode),
-                value=None, value_kind="vector3", removes=True,
-            )
-            for electrode in names if _FIVE_ELECTRODES_REMOVE.fullmatch(electrode)
-        ))
-
-    return AxisContract(
-        name=name, value_kind="enum", unit=None, resolve=resolve,
-        description=(
-            f"The ECG electrodes, one of {list(_ELECTRODES)} (Allrun -electrodes): five keeps E1-E5 and removes every "
-            "electrode named R.*; all keeps the case's 161. Unset, the case's own electrodes stay."
-        ),
-    )
-
-
-#: The dimension axis takes no `solver_coefficients`: `eikonalSolverCoeffs` has
-#: no `dimension` key (unlike bidomain's and bath's), so it sets the mesh step's
-#: `-dict` argument and, in 1D and 2D, removes the 3D-only ECG.
+#: The eikonal model reads no dimension key, so the dimension axis sets the mesh step's `-dict` argument and links the
+#: 3D-only ECG in or out.
 AXES = (
-    dimension_axis("dimension", mesh_step_id="mesh", ecg_domains=(ELECTRO_PROPERTIES, _ECG_DOMAINS)),
+    dimension_axis(
+        "dimension", mesh_step_id="mesh",
+        note="The ECG runs in 3D only: electroProperties links to electroProperties.eikonalECG in 3D and to noECG otherwise.",
+    ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
     gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
     template_axis("template"),
-    electrodes_axis("electrodes"),
+    variant_axis(
+        "electrodes", variants=("five", "all"),
+        description=(
+            "The ECG electrodes (Allrun -electrodes), ecgProperties.<electrodes>: five, the case's default, E1-E5; "
+            "all, E1-E5 and R1-R156."
+        ),
+    ),
+    variant_axis(
+        "conductivity", variants=("rotated", "axis"),
+        description=(
+            "The conductivity tensor (Allrun -conductivity), myocardiumProperties.<conductivity>: rotated, the case's "
+            "default, the full tensor; axis, its diagonal."
+        ),
+    ),
 )
 
-#: `eikonalMyocardiumDomain` does not override `electroModel::end()`, so the
-#: solve writes `.withDefaultValues` (unlike `singleCellSolver`). The ECG files
-#: are written in 3D only (the `dimension` axis removes the ECG below it), so the
-#: predictor names them from the resolved case rather than the step.
-_SOLVE_OUTPUTS = (WITH_DEFAULT_VALUES, "postProcessing/manufacturedEikonalActivationTime.dat")
+#: The ECG and its files run in 3D only (the `dimension` axis links the ECG out below it), so the predictor names
+#: them from the resolved case rather than the step.
+_SOLVE_OUTPUTS = (*with_default_values(*EIKONAL_FILES), "postProcessing/manufacturedEikonalActivationTime.dat")
 
 # The native Allrun meshes with `blockMesh -dict system/blockMeshDict.3D`.
 _MESH_STEP = block_mesh_step(
     BLOCK_MESH_DICT_DOCUMENTS + ("system/controlDict",), default_dict="system/blockMeshDict.3D",
 )
-_SOLVE_STEP = solve_step(_SOLVE_OUTPUTS, consumes=("0/activationTime",))
+_SOLVE_STEP = solve_step(_SOLVE_OUTPUTS, reads=EIKONAL_FILES, consumes=("0/activationTime",))
 _WRITE_CELL_CENTRES_STEP = WorkflowStep(
     step_id="writeCellCentres",
     command=("postProcess", "-func", "writeCellCentres", "-latestTime"),
@@ -138,19 +113,25 @@ _WRITE_CELL_CENTRES_STEP = WorkflowStep(
     # path for a time-varying instance), and staging drops it regardless.
 )
 
-#: The ``dimension`` axis removes the ECG domain below 3D, so the signature reads the case as it stands.
+#: The ``dimension`` axis links the ECG out below 3D, so the signature reads the case as it stands.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "eikonalSolver",
-        electro_slot("eikonalSolverCoeffs.verificationModel.type"): "manufacturedEikonalVerifier",
-        electro_slot("ecgDomains.ECG.ecgSolver"): "eikonalECG",
-        electro_slot("ecgDomains.ECG.verificationModel.type"): "manufacturedEikonalECGVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "eikonal",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedEikonalVerifier",
+        electro_slot(ECG_PROPERTIES, "ECG.ecgSolver"): "eikonalECG",
+        electro_slot(ECG_PROPERTIES, "ECG.verificationModel.type"): "manufacturedEikonalECGVerifier",
     },
     regression=True,
 )
 
 RECORD = TutorialRecord(
     name="manufacturedEikonalECG",
+    variant_links=lambda stated: {
+        **variant(MYOCARDIUM_PROPERTIES, stated.get("conductivity", "rotated")),
+        **variant(ELECTRO_PROPERTIES, "eikonalECG" if stated.get("dimension", "3D") == "3D" else "noECG"),
+        **variant(ECG_PROPERTIES, stated.get("electrodes", "five")),
+    },
     native_case_relpath="manufacturedSolutions/eikonal/cube",
     signature=SIGNATURE,
     axes=AXES,
@@ -169,8 +150,7 @@ RECORD = TutorialRecord(
 )
 
 
-_SHELL_COEFFS = ("eikonalSolverCoeffs",)
-_SHELL_VERIFIER = _SHELL_COEFFS + ("verificationModel",)
+_SHELL_VERIFIER = ("verificationModel",)
 #: ``Allrun -template sine`` on the shell also raises the quadrature orders: the template's wavelength in space is shorter.
 _SHELL_SINE_QUADRATURE = (
     (("verificationModel", "referenceQuadratureOrder"), 192, "integer"),
@@ -204,7 +184,7 @@ def relaxation_axis(name: str) -> AxisContract:
     return AxisContract(
         name=name, value_kind="string", unit=None, resolve=resolve,
         description=(
-            "The equation relaxation of activationTime, a positive number or none (Allrun -relaxation): system/fvSolution "
+            "The equation relaxation of activationTime, a positive number or none, as text: \"0.5\" (Allrun -relaxation): system/fvSolution "
             "relaxationFactors.equations.\"activationTime.*\"; none removes the relaxationFactors block."
         ),
     )
@@ -214,18 +194,18 @@ def c0_axis(name: str) -> AxisContract:
     """``Allrun -c0``: the eikonal ``c0``, written with the dimensions the case gives it."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        written = case_value(staged_case_root, ELECTRO_PROPERTIES, _SHELL_COEFFS + ("c0",))
+        written = case_value(staged_case_root, MYOCARDIUM_PROPERTIES, ("c0",))
         dimensions = getattr(written, "dimensions", None)
         if dimensions is None:
-            raise TutorialRecordError(f"c0 axis {name!r}: {ELECTRO_PROPERTIES} holds no dimensioned c0", code="axis_rule")
+            raise TutorialRecordError(f"c0 axis {name!r}: {MYOCARDIUM_PROPERTIES} holds no dimensioned c0", code="axis_rule")
         return AxisResult(patches=(AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_SHELL_COEFFS + ("c0",),
+            document=MYOCARDIUM_PROPERTIES, key_path=("c0",),
             value={"value": value, "dimensions": list(dimensions)}, value_kind="dimensioned_scalar",
         ),))
 
     return AxisContract(
         name=name, value_kind="scalar", unit=None, exclusive_minimum=0, resolve=resolve,
-        description="The eikonal c0 (Allrun -c0): eikonalSolverCoeffs.c0, with the dimensions the case gives it.",
+        description="The eikonal c0 (Allrun -c0): myocardiumProperties' c0, with the dimensions the case gives it.",
     )
 
 
@@ -238,7 +218,7 @@ def fibre_angles_axis(name: str) -> AxisContract:
         if len(value) != 2:
             raise TutorialRecordError(f"fibreAngles axis {name!r}: takes two angles, not {len(value)}", code="axis_rule")
         return AxisResult(patches=(AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_SHELL_VERIFIER + ("fibreAngles",), value=[*value, 0],
+            document=MYOCARDIUM_PROPERTIES, key_path=_SHELL_VERIFIER + ("fibreAngles",), value=[*value, 0],
             value_kind="vector3",
         ),))
 
@@ -275,14 +255,16 @@ SHELL_ALLRUN_RULES = Derivation(
 
 SHELL_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "eikonalSolver",
-        electro_slot("eikonalSolverCoeffs.verificationModel.type"): "manufacturedShellEikonalVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "eikonal",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedShellEikonalVerifier",
     },
     regression=True,
 )
 
 SHELL_RECORD = TutorialRecord(
     name="manufacturedEikonalShell",
+    variant_links=lambda stated: variant(ELECTRO_PROPERTIES, "eikonalECG" if stated.get("ecg") else "noECG"),
     native_case_relpath="manufacturedSolutions/eikonal/sphericalShell",
     signature=SHELL_SIGNATURE,
     axes=(
@@ -291,7 +273,7 @@ SHELL_RECORD = TutorialRecord(
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
         wall_gradient_axis("wallGradient"),
         key_axis(
-            "formulation", ELECTRO_PROPERTIES, _SHELL_COEFFS + ("eikonalAdvectionDiffusionApproach",),
+            "formulation", MYOCARDIUM_PROPERTIES, ("eikonalAdvectionDiffusionApproach",),
             "The metric term, one of ['explicit', 'advectionDiffusion'] (Allrun -formulation): "
             "eikonalAdvectionDiffusionApproach false or true.",
             kind="enum", words={"explicit": False, "advectionDiffusion": True},
@@ -302,40 +284,43 @@ SHELL_RECORD = TutorialRecord(
             kind="integer", exclusive_minimum=0,
         ),
         key_axis(
-            "exactStart", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("initialiseExact",),
+            "exactStart", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("initialiseExact",),
             "Start the iteration from the exact field outside the pinned cells (Allrun -exactStart): the verifier's "
             "initialiseExact.",
             kind="boolean",
         ),
         c0_axis("c0"),
         key_axis(
-            "conormalStabilisation", ELECTRO_PROPERTIES, _SHELL_COEFFS + ("eikonalConormalStabilisation",),
+            "conormalStabilisation", MYOCARDIUM_PROPERTIES, ("eikonalConormalStabilisation",),
             "The conormal magnitude as the implicit diffusion coefficient (Allrun -conormalStabilisation): "
             "eikonalConormalStabilisation.",
             kind="boolean",
         ),
         relaxation_axis("relaxation"),
         key_axis(
-            "eigenvalues", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("conductivityEigenvalues",),
+            "eigenvalues", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("conductivityEigenvalues",),
             "The conductivity eigenvalues in place of the default tensor (Allrun -eigenvalues): the verifier's "
             "conductivityEigenvalues. Not with ecg.",
             kind="vector3",
         ),
         fibre_angles_axis("fibreAngles"),
         key_axis(
-            "pinnedRadius", ELECTRO_PROPERTIES, _SHELL_VERIFIER + ("pinnedRadius",),
+            "pinnedRadius", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("pinnedRadius",),
             "The radius of the ball of pinned cells around the stimulus point (Allrun -pinnedRadius): the verifier's "
             "pinnedRadius.",
             kind="scalar", exclusive_minimum=0,
         ),
-        ecg_axis("ecg"),
+        ecg_axis("ecg", with_ecg="eikonalECG"),
         template_axis("template", sine_extras=_SHELL_SINE_QUADRATURE),
     ),
-    derivations=(verifier_n(_SHELL_VERIFIER), SHELL_ALLRUN_RULES),
+    derivations=(verifier_n(MYOCARDIUM_PROPERTIES), SHELL_ALLRUN_RULES),
     workflow_steps=(
         *mesh_steps("myocardium"),
-        set_manufactured_fields_step("0/Conductivity"),
-        solve_step((WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat"), consumes=("0/activationTime",)),
+        set_manufactured_fields_step("0/Conductivity", reads=EIKONAL_FILES),
+        solve_step(
+            (*with_default_values(*EIKONAL_FILES), "postProcessing/*_cells.dat"), reads=EIKONAL_FILES,
+            consumes=("0/activationTime",),
+        ),
     ),
     workflow_variants=variants("solve"),
     variant_selector="mesh",

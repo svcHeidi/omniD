@@ -4,20 +4,31 @@ from __future__ import annotations
 
 from omnidriver.openfoam.polymesh import POLY_MESH_FILES
 
-#: The cardiacFoam dictionary every record in this package patches.
+#: The electro files a record signs or patches (``electro_files``).
 ELECTRO_PROPERTIES = "constant/electroProperties"
+MYOCARDIUM_PROPERTIES = "constant/myocardiumProperties"
+IONIC_PROPERTIES = "constant/ionicProperties"
+CONDUCTION_SYSTEM_PROPERTIES = "constant/conductionSystemProperties"
+TORSO_PROPERTIES = "constant/torsoProperties"
+ECG_PROPERTIES = "constant/ecgProperties"
+ACTIVE_TENSION_PROPERTIES = "constant/activeTensionProperties"
+
+#: The files every reaction-diffusion tissue reads; an eikonal one reads no ionicProperties.
+REACTION_DIFFUSION_FILES = (ELECTRO_PROPERTIES, MYOCARDIUM_PROPERTIES, IONIC_PROPERTIES)
+EIKONAL_FILES = (ELECTRO_PROPERTIES, MYOCARDIUM_PROPERTIES)
 
 
-def electro_slot(key: str, *, document: str = ELECTRO_PROPERTIES) -> str:
+def electro_slot(document: str, key: str) -> str:
     """A case signature's slot for the dotted ``key`` as ``document`` holds it."""
     return f"{document}:{key}"
 
 
-#: ``electroModel::end`` renames and rewrites the dictionary at the end of a
-#: run. Written by every solver that calls it (bidomain, eikonalECG, the
-#: monodomain solver), not by ``singleCellSolver``, which overrides ``end``
-#: without calling it. A record declares it only when its own run writes it.
-WITH_DEFAULT_VALUES = f"{ELECTRO_PROPERTIES}.withDefaultValues"
+def with_default_values(*documents: str) -> tuple[str, ...]:
+    """What ``electroDictionaries::write`` leaves at the end of a tissue run: each file it read, renamed
+    ``<file>.withDefaultValues`` and rewritten. A single cell's ``end`` does not call it, so a record declares it
+    only when its own run writes it, naming the files its case reads."""
+    return tuple(f"{document}.withDefaultValues" for document in documents)
+
 
 #: ``blockMesh`` on one zone-free ``hex (`` block writes exactly these.
 POLY_MESH_OUTPUTS: tuple[str, ...] = ("constant/polyMesh", *POLY_MESH_FILES)

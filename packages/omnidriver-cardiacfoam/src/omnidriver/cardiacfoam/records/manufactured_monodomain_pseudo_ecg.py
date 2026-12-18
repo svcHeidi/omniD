@@ -8,27 +8,27 @@ from pathlib import Path
 from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    ABSENT, AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
+    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    ECG_PROPERTIES, ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES,
+    electro_slot, with_default_values,
+)
 from .manufactured_shell_axes import (
     ecg_axis, mesh_steps, shell_number_cells_axis, time_axes, time_controls, variants, verifier_n, wall_gradient_axis,
 )
 from .manufactured_solution_axes import (
-    BLOCK_MESH_DICT_DOCUMENTS, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
+    BLOCK_MESH_DICT_DOCUMENTS, TET_IS_3D_ONLY, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
+from .variant_axis import variant
 from .routes import (
     block_mesh_step, gmsh_route, redistribute_restart_state_step, set_manufactured_fields_step, solve_step,
 )
 
-#: The `monodomainSolverCoeffs` scope, and the pseudo-ECG verifier's echo of the
-#: tissue dimension (`ecgDomains` is a top-level block of `electroProperties`),
-#: which the `dimension` axis keeps in step.
-_MONODOMAIN_SOLVER_COEFFS = ("monodomainSolverCoeffs",)
-_ECG_DOMAINS = ("ecgDomains",)
-_ECG_VERIFICATION_MODEL = _ECG_DOMAINS + ("ECG", "verificationModel")
+#: The pseudo-ECG verifier of the case's one ECG domain.
+_ECG_VERIFICATION_MODEL = ("ECG", "verificationModel")
 
 _TET_TEMPLATE = "box.geo.template"
 _TET_MESH = "box.msh"
@@ -43,47 +43,34 @@ _ALLRUN_SEED = 1
 #: The time step the native Allrun takes at N = 10; it scales it with the cell size squared.
 _ALLRUN_STEP_AT_TEN = 0.00892857
 
-#: ``Allrun -field``: each manufactured field's conductivity (S/m), tissue verifier and pseudo-ECG reference.
-_CONDUCTIVITY_DIMENSIONS = [-1, -3, 3, 0, 0, 2, 0]
-_FIELDS: dict[str, tuple[list[float], str, bool]] = {
-    "anisotropic": (
-        [0.106875, -0.0084931, -0.022561, 0.116682, -0.0130256, 0.0398782],
-        "manufacturedAnisotropicMonodomainVerifier", True,
-    ),
-    "fda": ([0.111453302, 0, 0, 0.121585420, 0, 0.030396355], "manufacturedFDAMonodomainVerifier", False),
+#: ``Allrun -field``: each manufactured field's tissue verifier, and whether the pseudo-ECG reference is the anisotropic
+#: one; the field's conductivity and verifier are the case's myocardiumProperties.<field>.
+_FIELDS: dict[str, tuple[str, bool]] = {
+    "anisotropic": ("manufacturedAnisotropicMonodomainVerifier", True),
+    "fda": ("manufacturedFDAMonodomainVerifier", False),
 }
 
 
 def field_axis(name: str) -> AxisContract:
-    """``Allrun -field``: the conductivity, the tissue verifier and the pseudo-ECG reference of one manufactured field.
-    The anisotropic field is 3D only; a plan at another dimension is refused by the case rules, as the Allrun refuses."""
+    """``Allrun -field``: the ``myocardiumProperties.<field>`` the record links (its conductivity and tissue verifier);
+    the axis sets the pseudo-ECG reference to match, as the Allrun's ``local/ecgVerification`` does. The anisotropic field is 3D
+    only; a plan at another dimension is refused by the case rules, as the Allrun refuses."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         if value not in _FIELDS:
             raise TutorialRecordError(f"field axis {name!r}: {value!r} is not one of {sorted(_FIELDS)}", code="axis_rule")
-        tensor, verifier, anisotropic = _FIELDS[value]
-        return AxisResult(patches=(
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_MONODOMAIN_SOLVER_COEFFS + ("conductivity",),
-                value={"value": tensor, "dimensions": _CONDUCTIVITY_DIMENSIONS}, value_kind="dimensioned_tensor",
-            ),
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_MONODOMAIN_SOLVER_COEFFS + ("verificationModel", "type"),
-                value=verifier, value_kind="enum",
-            ),
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_ECG_VERIFICATION_MODEL + ("anisotropic",),
-                value=anisotropic, value_kind="boolean",
-            ),
-        ))
+        return AxisResult(patches=(AxisPatch(
+            document=ECG_PROPERTIES, key_path=_ECG_VERIFICATION_MODEL + ("anisotropic",),
+            value=_FIELDS[value][1], value_kind="boolean",
+        ),))
 
     return AxisContract(
         name=name, value_kind="enum", unit=None, resolve=resolve,
         description=(
-            f"The manufactured field, one of {sorted(_FIELDS)} (Allrun -field): its conductivity, the tissue "
-            "verifier and the pseudo-ECG's anisotropic switch. anisotropic is the rotated sin^2 field, 3D only; fda "
-            "is the FDA cosine field with the diagonal conductivity."
+            f"The manufactured field, one of {sorted(_FIELDS)} (Allrun -field): myocardiumProperties.<field>, its "
+            "conductivity and tissue verifier, and the pseudo-ECG's anisotropic switch. anisotropic is the rotated "
+            "sin^2 field, 3D only; fda is the FDA cosine field with the diagonal conductivity."
         ),
     )
 
@@ -91,42 +78,43 @@ def field_axis(name: str) -> AxisContract:
 AXES = (
     field_axis("field"),
     dimension_axis(
-        "dimension", mesh_step_id="mesh",
-        solver_coefficients=(ELECTRO_PROPERTIES, _MONODOMAIN_SOLVER_COEFFS),
-        ecg_verification_scope=_ECG_VERIFICATION_MODEL,
-        ecg_domains=(ELECTRO_PROPERTIES, _ECG_DOMAINS),
+        "dimension", mesh_step_id="mesh", dimension_keys=((IONIC_PROPERTIES, ("dimension",)),),
+        note="The ECG runs in 3D only: electroProperties links to electroProperties.pseudoECG in 3D and to noECG otherwise.",
     ),
     number_cells_axis("numberCells"),
     tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
     gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
 )
 
-#: The pseudo-ECG verifier's myocardium domain calls `electroModel::end()`, so
-#: the solve writes `.withDefaultValues`. The ECG files are written in 3D only
-#: (the `dimension` axis removes the ECG below it), so the predictor names them
+#: The ECG and its files run in 3D only (the `dimension` axis links the ECG out below it), so the predictor names them
 #: from the resolved case rather than the step.
-_SOLVE_OUTPUTS = (WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat")
+_SOLVE_OUTPUTS = (*with_default_values(*REACTION_DIFFUSION_FILES), "postProcessing/*_cells.dat")
 
 
 #: The tissue verifier is either field's, since the ``field`` axis switches it; the dimension is no part of the
 #: signature, since the ``dimension`` axis switches it.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "monodomainSolver",
-        electro_slot("monodomainSolverCoeffs.ionicModel"): "monodomainFDAManufactured",
-        electro_slot("monodomainSolverCoeffs.verificationModel.type"): tuple(verifier for _, verifier, _ in _FIELDS.values()),
-        electro_slot("ecgDomains.ECG.ecgSolver"): "pseudoECG",
-        electro_slot("ecgDomains.ECG.verificationModel.type"): "manufacturedPseudoECGVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+        electro_slot(IONIC_PROPERTIES, "ionicModel"): "monodomainFDAManufactured",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): tuple(verifier for verifier, _ in _FIELDS.values()),
+        electro_slot(ECG_PROPERTIES, "ECG.ecgSolver"): "pseudoECG",
+        electro_slot(ECG_PROPERTIES, "ECG.verificationModel.type"): "manufacturedPseudoECGVerifier",
     },
     regression=True,
 )
 
 RECORD = TutorialRecord(
     name="manufacturedMonodomainPseudoECG",
+    variant_links=lambda stated: {
+        **variant(MYOCARDIUM_PROPERTIES, stated.get("field", "anisotropic")),
+        **variant(ELECTRO_PROPERTIES, "pseudoECG" if stated.get("dimension", "3D") == "3D" else "noECG"),
+    },
     native_case_relpath="manufacturedSolutions/monodomain/cube",
     signature=SIGNATURE,
     axes=AXES,
-    derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN),),
+    derivations=(allrun_time_controls(_ALLRUN_STEP_AT_TEN), TET_IS_3D_ONLY),
     workflow_steps=(
         block_mesh_step(
             BLOCK_MESH_DICT_DOCUMENTS + ("system/controlDict",), default_dict=_MESH_DICT_DEFAULT,
@@ -144,20 +132,22 @@ RECORD = TutorialRecord(
 )
 
 
-#: The ECG domains are no part of the signature: the shell's case keeps them in ``_ecgDomains``, which only the ``ecg``
-#: axis makes live.
+#: The ECG is no part of the signature: the shell's default electroProperties declares none, and only the ``ecg`` axis
+#: links in the one that does.
 SHELL_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "monodomainSolver",
-        electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedShellMonodomainVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedShellMonodomainVerifier",
         # The coupled 1D-3D shell holds the same tissue verifier and a conduction network.
-        electro_slot("monodomainSolverCoeffs.conductionNetworkDomains"): ABSENT,
+        electro_slot(ELECTRO_PROPERTIES, "conductionSystem"): False,
     },
     regression=True,
 )
 
 SHELL_RECORD = TutorialRecord(
     name="manufacturedMonodomainShell",
+    variant_links=lambda stated: variant(ELECTRO_PROPERTIES, "pseudoECG" if stated.get("ecg") else "noECG"),
     native_case_relpath="manufacturedSolutions/monodomain/sphericalShell",
     signature=SHELL_SIGNATURE,
     axes=(
@@ -166,9 +156,9 @@ SHELL_RECORD = TutorialRecord(
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
         wall_gradient_axis("wallGradient"),
         *time_axes(),
-        ecg_axis("ecg"),
+        ecg_axis("ecg", with_ecg="pseudoECG"),
     ),
-    derivations=(time_controls(), verifier_n(_MONODOMAIN_SOLVER_COEFFS + ("verificationModel",))),
+    derivations=(time_controls(), verifier_n(MYOCARDIUM_PROPERTIES)),
     workflow_steps=(
         *mesh_steps("myocardium"),
         set_manufactured_fields_step("0", "0/Conductivity"),

@@ -7,13 +7,12 @@ from __future__ import annotations
 
 from omnidriver.core.tutorial_records import DefaultArgument, WorkflowStep
 
-from .case_outputs import ELECTRO_PROPERTIES, POLY_MESH_OUTPUTS, gmsh_to_foam_outputs
+from .case_outputs import POLY_MESH_OUTPUTS, REACTION_DIFFUSION_FILES, gmsh_to_foam_outputs
 from .manufactured_solution_axes import GMSH_LC_KEY, GMSH_SEED_KEY, GMSH_TEMPLATE_KEY, MESH_DICT_KEY
 
-#: The documents ``cardiacFoam`` itself reads in every record.
+#: The documents ``cardiacFoam`` itself reads in every record, beside the electro files its case declares.
 SOLVE_DOCUMENTS: tuple[str, ...] = (
-    "system/controlDict", "system/fvSchemes", "system/fvSolution",
-    "constant/physicsProperties", ELECTRO_PROPERTIES,
+    "system/controlDict", "system/fvSchemes", "system/fvSolution", "constant/physicsProperties",
 )
 
 
@@ -29,20 +28,21 @@ def block_mesh_step(consumes: tuple[str, ...], *, default_dict: str | None = Non
     )
 
 
-def solve_step(produces: tuple, *, consumes: tuple[str, ...] = ()) -> WorkflowStep:
-    """``cardiacFoam``, reading :data:`SOLVE_DOCUMENTS` and ``consumes``."""
+def solve_step(
+    produces: tuple, *, reads: tuple[str, ...] = REACTION_DIFFUSION_FILES, consumes: tuple[str, ...] = (),
+) -> WorkflowStep:
+    """``cardiacFoam``, reading :data:`SOLVE_DOCUMENTS`, the electro files ``reads`` and ``consumes``."""
     return WorkflowStep(
         step_id="solve", command=("cardiacFoam",),
-        consumes=SOLVE_DOCUMENTS + consumes, produces=produces,
+        consumes=SOLVE_DOCUMENTS + reads + consumes, produces=produces,
     )
 
 
-def set_manufactured_fields_step(*produces: str) -> WorkflowStep:
+def set_manufactured_fields_step(*produces: str, reads: tuple[str, ...] = REACTION_DIFFUSION_FILES) -> WorkflowStep:
     """``setManufacturedFields``, serial: the verifier's conductivity fields at the cell centres, which are
-    ``produces``."""
+    ``produces``. It builds ``electroDictionaries``, so it reads the electro files ``reads`` its case declares."""
     return WorkflowStep(
-        step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
-        produces=produces,
+        step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=reads, produces=produces,
     )
 
 
@@ -102,13 +102,13 @@ def redistribute_restart_state_step() -> WorkflowStep:
     return WorkflowStep(step_id="redistributeRestartState", command=("redistributeRestartState",), parallel_only=True)
 
 
-def build_lead_fields_step() -> WorkflowStep:
+def build_lead_fields_step(reads: tuple[str, ...]) -> WorkflowStep:
     """``buildLeadFields``. The lead fields go to constant/ in a serial run and to each processor's constant/ in a
     parallel one, so the step declares none; the solve stops when they are missing or belong to other cells. In
     parallel it runs under the solve's decomposition, as an Allrun's ``decomposePar; runParallel buildLeadFields;
-    runParallel cardiacFoam`` does."""
+    runParallel cardiacFoam`` does. It reads the electro files ``reads`` its case declares."""
     return WorkflowStep(
         step_id="buildLeadFields", command=("buildLeadFields",),
-        consumes=(ELECTRO_PROPERTIES, "system/fvSchemes", "system/fvSolution"), runs_parallel=True,
+        consumes=(*reads, "system/fvSchemes", "system/fvSolution"), runs_parallel=True,
     )
 

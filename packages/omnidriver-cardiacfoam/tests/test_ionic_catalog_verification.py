@@ -6,6 +6,7 @@ hand-added ones do not, and one model can mix both.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,7 @@ def _make_report(*, constants=(), states=(), algebraic=(), ionic_model="Fixture"
         "========== listCellModelsVariables ==========",
         "",
         "Selected physicsModel: electroModel",
-        "Selected myocardiumSolver: singleCellSolver",
+        "Selected electroModel: singleCell",
         f"Selected ionicModel: {ionic_model}",
         "",
         f"Ionic constants ({len(constants)}) --> initial value",
@@ -61,7 +62,7 @@ def _make_report(*, constants=(), states=(), algebraic=(), ionic_model="Fixture"
     lines += ["", f"Ionic algebraic ({len(algebraic)})"]
     for i, name in enumerate(algebraic):
         lines.append(f"  algebraic [{i}] {name}")
-    lines += ["", "No activeTensionModel configured in electroProperties.", ""]
+    lines += ["", "No activeTensionProperties: no active-tension model.", ""]
     return "\n".join(lines)
 
 
@@ -249,11 +250,38 @@ def test_the_native_case_is_staged_with_the_model_and_without_what_is_not_compar
     case = tmp_path / "case"
     _stage_case(_SINGLE_CELL, case, "TNNP", IONIC_MODEL_CATALOG["TNNP"])
 
-    coefficients = FoamFile(case / "constant" / "electroProperties")["singleCellSolverCoeffs"]
-    assert coefficients["ionicModel"] == "TNNP"
-    assert "activeTensionModel" not in coefficients and "outputVariables" not in coefficients
+    ionic = FoamFile(case / "constant" / "ionicProperties")
+    assert ionic["ionicModel"] == "TNNP"
+    assert "outputVariables" not in ionic
+    assert FoamFile(case / "constant" / "electroProperties")["activeTension"] is False
+    assert not (case / "constant" / "activeTensionProperties").exists()
     assert (case / "system" / "blockMeshDict").is_file()
-    assert FoamFile(_SINGLE_CELL / "constant" / "electroProperties")["singleCellSolverCoeffs"]["ionicModel"] == "TWorld"
+    native = _SINGLE_CELL / "constant"
+    assert FoamFile(native / "ionicProperties")["ionicModel"] == "TWorld"
+    assert FoamFile(native / "electroProperties")["activeTension"] is True
+    assert (native / "activeTensionProperties").is_file()
+
+
+def test_staging_a_case_whose_dictionaries_link_to_variants_edits_a_file_and_never_the_variant(tmp_path):
+    from foamlib import FoamFile
+
+    from omnidriver.cardiacfoam.ionic_catalog_verification import _stage_case
+    from omnidriver.cardiacfoam.ionic_model_catalog import IONIC_MODEL_CATALOG
+
+    native = tmp_path / "native"
+    shutil.copytree(_SINGLE_CELL, native)
+    for name in ("electroProperties", "ionicProperties"):
+        (native / "constant" / name).rename(native / "constant" / f"{name}.variant")
+        (native / "constant" / name).symlink_to(f"{name}.variant")
+
+    case = tmp_path / "case"
+    _stage_case(native, case, "TNNP", IONIC_MODEL_CATALOG["TNNP"])
+
+    constant = case / "constant"
+    assert not (constant / "ionicProperties").is_symlink() and not (constant / "electroProperties").is_symlink()
+    assert FoamFile(constant / "ionicProperties")["ionicModel"] == "TNNP"
+    assert FoamFile(constant / "ionicProperties.variant")["ionicModel"] == "TWorld"
+    assert FoamFile(constant / "electroProperties.variant")["activeTension"] is True
 
 
 def test_staging_succeeds_for_every_catalogued_model(tmp_path):

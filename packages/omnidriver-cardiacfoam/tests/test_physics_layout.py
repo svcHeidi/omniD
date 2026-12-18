@@ -80,7 +80,7 @@ def test_an_unknown_role_is_refused_for_a_single_region_type(tmp_path):
 
 
 def test_a_case_without_physics_properties_is_single_region(tmp_path):
-    _write(tmp_path / "constant" / "electroProperties", "myocardiumSolver monodomainSolver;\n")
+    _write(tmp_path / "constant" / "electroProperties", "electroModel electrophysiology;\n")
     assert region_of(tmp_path, "electro") is None
 
 

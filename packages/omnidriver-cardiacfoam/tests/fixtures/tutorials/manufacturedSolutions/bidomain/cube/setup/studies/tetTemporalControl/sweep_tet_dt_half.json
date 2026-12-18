@@ -1,0 +1,17 @@
+{
+  "base": {
+    "entry": "manufacturedBidomain",
+    "cases_root": "tutorials",
+    "parallel": true,
+    "mesh": "tet"
+  },
+  "sweep": {
+    "mode": "zip",
+    "independent": {
+      "system/fvSchemes:gradSchemes.default": ["leastSquares", "leastSquares", "Gauss linear", "Gauss linear"],
+      "tetNumberCells": [40, 40, 40, 40],
+      "system/controlDict:deltaT": [0.0005571030640668524, 0.0002785515320334262, 0.0005571030640668524, 0.0002785515320334262],
+      "caseId": ["leastSquares_tet_N40_dt0.00055710306406685239", "leastSquares_tet_N40_dt0.0002785515320334262", "GaussLinear_tet_N40_dt0.00055710306406685239", "GaussLinear_tet_N40_dt0.0002785515320334262"]
+    }
+  }
+}

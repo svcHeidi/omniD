@@ -11,7 +11,10 @@ from omnidriver.core.tutorial_records import (
     AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    CONDUCTION_SYSTEM_PROPERTIES, ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES,
+    REACTION_DIFFUSION_FILES, electro_slot, with_default_values,
+)
 from .manufactured_solution_axes import (
     allrun_time_controls, control_dict_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
@@ -23,11 +26,9 @@ NUMBER_CELLS_AXIS_NAME = "numberCells"
 _BLOCK_MESH_DICT_DOCUMENT = "system/blockMeshDict.3D"
 _CONTROL_DICT_DOCUMENT = "system/controlDict"
 
-#: The conduction-network scope of `myocardiumSolver monodomainSolver` where
-#: the native case's one `purkinjeNetwork` entry lives.
-_PURKINJE_GRAPH_MODEL_COEFFS = (
-    "monodomainSolverCoeffs", "conductionNetworkDomains", "purkinjeNetwork", "purkinjeGraphModelCoeffs",
-)
+#: The native case's one network, and the files a coupled run reads.
+_NETWORK = ("purkinjeNetwork",)
+_READS = (*REACTION_DIFFUSION_FILES, CONDUCTION_SYSTEM_PROPERTIES)
 
 #: Every graph file the native case ships, so the solve steps' `consumes`
 #: covers whichever one a study names.
@@ -54,15 +55,15 @@ def _graph_file_axis(name: str) -> AxisContract:
             )
         return AxisResult(patches=(
             AxisPatch(
-                document=ELECTRO_PROPERTIES,
-                key_path=_PURKINJE_GRAPH_MODEL_COEFFS + ("graphFile",),
+                document=CONDUCTION_SYSTEM_PROPERTIES,
+                key_path=_NETWORK + ("graphFile",),
                 value=graph_file, value_kind="word",
             ),
         ))
 
     return AxisContract(
         name=name, value_kind="word", unit=None, resolve=resolve,
-        description="The Purkinje graph file under constant/ that purkinjeGraphModelCoeffs.graphFile names.",
+        description="The Purkinje graph file under constant/ that the network's graphFile names.",
     )
 
 
@@ -84,7 +85,7 @@ def _graph_for_n() -> Derivation:
                 f"state {GRAPH_FILE_AXIS_NAME!r}"
             )
         return (AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_PURKINJE_GRAPH_MODEL_COEFFS + ("graphFile",),
+            document=CONDUCTION_SYSTEM_PROPERTIES, key_path=_NETWORK + ("graphFile",),
             value=graph_file, value_kind="word", yields=True,
         ),)
 
@@ -108,12 +109,11 @@ _GRAPH_FILE_PATHS: tuple[str, ...] = tuple(f"constant/{name}" for name in GRAPH_
 
 #: `cardiacFoam` (coupled) reads the myocardium solver's usual set, plus
 #: whichever graph file `graphFile` names. `runPurkinjeGraph` (graphOnly)
-#: reads only `controlDict`/`electroProperties`/the graph files.
+#: reads `controlDict`, the electro files it builds `electroDictionaries` from and the graph files.
 _COUPLED_SOLVE_CONSUMES = (
-    _CONTROL_DICT_DOCUMENT, "system/fvSchemes", "system/fvSolution",
-    "constant/physicsProperties", ELECTRO_PROPERTIES,
+    _CONTROL_DICT_DOCUMENT, "system/fvSchemes", "system/fvSolution", "constant/physicsProperties", *_READS,
 ) + _GRAPH_FILE_PATHS
-_GRAPH_ONLY_SOLVE_CONSUMES = (_CONTROL_DICT_DOCUMENT, ELECTRO_PROPERTIES) + _GRAPH_FILE_PATHS
+_GRAPH_ONLY_SOLVE_CONSUMES = (_CONTROL_DICT_DOCUMENT, *_READS) + _GRAPH_FILE_PATHS
 
 #: Written by both solve routes.
 _GRAPH_VERIFIER_OUTPUTS = (
@@ -125,11 +125,12 @@ _GRAPH_VERIFIER_OUTPUTS = (
 #: The coupled and graph-only variants are two routes through one case, so there is one signature.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "monodomainSolver",
-        electro_slot("monodomainSolverCoeffs.ionicModel"): "monodomainFDAManufactured",
-        electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedFDAMonodomainVerifier",
-        electro_slot(".".join(_PURKINJE_GRAPH_MODEL_COEFFS + ("conductionSystemSolver",))): "monodomain1DSolver",
-        electro_slot("monodomainSolverCoeffs.domainCouplings.couplingA.verificationModel.type"): (
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+        electro_slot(IONIC_PROPERTIES, "ionicModel"): "monodomainFDAManufactured",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedFDAMonodomainVerifier",
+        electro_slot(CONDUCTION_SYSTEM_PROPERTIES, "purkinjeNetwork.conductionSystemSolver"): "monodomain1DSolver",
+        electro_slot(CONDUCTION_SYSTEM_PROPERTIES, "purkinjeNetwork.coupling.verificationModel.type"): (
             "coupled1D3DMonodomainVerifier"
         ),
     },
@@ -149,7 +150,7 @@ RECORD = TutorialRecord(
             step_id=COUPLED_SOLVE_STEP_ID, command=("cardiacFoam",),
             consumes=_COUPLED_SOLVE_CONSUMES,
             produces=(
-                WITH_DEFAULT_VALUES,
+                *with_default_values(*_READS),
                 "postProcessing/*_cells.dat",
             ) + _GRAPH_VERIFIER_OUTPUTS + (
                 # Both the directory and the file: staging does not drop
@@ -178,8 +179,8 @@ RECORD = TutorialRecord(
 
 _SHELL_TEMPLATE = "shell.geo.template"
 _SHELL_MESH = "shell.msh"
-_COUPLING = ("monodomainSolverCoeffs", "domainCouplings", "couplingA")
-_SHELL_VERIFIER = ("monodomainSolverCoeffs", "verificationModel")
+_COUPLING = _NETWORK + ("coupling",)
+_SHELL_VERIFIER = ("verificationModel",)
 
 #: A study that names no ``numberCells`` meshes at the ``N`` the case's dictionary gives the verifier, which names its
 #: output (the ``Allrun``'s own default is 10).
@@ -201,7 +202,7 @@ def _shell_number_cells_axis(name: str) -> AxisContract:
         meshing = cells.resolve(value, staged_case_root)
         return AxisResult(
             patches=(AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_SHELL_VERIFIER + ("N",), value=value, value_kind="integer",
+                document=MYOCARDIUM_PROPERTIES, key_path=_SHELL_VERIFIER + ("N",), value=value, value_kind="integer",
             ),),
             command_arguments=meshing.command_arguments,
         )
@@ -219,7 +220,7 @@ def _shell_number_cells_axis(name: str) -> AxisContract:
 def _coupling_axis(
     name: str, key: str, description: str, *, choices: tuple[str, ...] | None = None, unit: str | None = None,
 ) -> AxisContract:
-    """An ``Allrun`` option the junction's ``couplingA`` holds as ``key``: a word among ``choices``, or a positive
+    """An ``Allrun`` option the network's ``coupling`` holds as ``key``: a word among ``choices``, or a positive
     number."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
@@ -227,7 +228,7 @@ def _coupling_axis(
         if choices is not None and value not in choices:
             raise TutorialRecordError(f"{name} axis: {value!r} is not one of {list(choices)}", code="axis_rule")
         return AxisResult(patches=(AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_COUPLING + (key,), value=value,
+            document=CONDUCTION_SYSTEM_PROPERTIES, key_path=_COUPLING + (key,), value=value,
             value_kind="enum" if choices else "scalar",
         ),))
 
@@ -245,7 +246,7 @@ def _continuum_reference() -> Derivation:
     def derive(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
         del stated, staged_case_root  # what the Allrun writes does not depend on its options
         return (AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_COUPLING + ("verificationModel", "reference"), value="continuum",
+            document=CONDUCTION_SYSTEM_PROPERTIES, key_path=_COUPLING + ("verificationModel", "reference"), value="continuum",
             value_kind="enum", yields=True,
         ),)
 
@@ -261,10 +262,13 @@ def _continuum_reference() -> Derivation:
 
 SHELL_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "monodomainSolver",
-        electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedShellMonodomainVerifier",
-        electro_slot(".".join(_PURKINJE_GRAPH_MODEL_COEFFS + ("conductionSystemSolver",))): "monodomain1DSolver",
-        electro_slot(".".join(_COUPLING + ("verificationModel", "type"))): "coupled1D3DMonodomainVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedShellMonodomainVerifier",
+        electro_slot(CONDUCTION_SYSTEM_PROPERTIES, "purkinjeNetwork.conductionSystemSolver"): "monodomain1DSolver",
+        electro_slot(CONDUCTION_SYSTEM_PROPERTIES, "purkinjeNetwork.coupling.verificationModel.type"): (
+            "coupled1D3DMonodomainVerifier"
+        ),
     },
     regression=True,
 )
@@ -278,16 +282,16 @@ SHELL_RECORD = TutorialRecord(
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
         _coupling_axis(
             "coupling", "couplingMode",
-            f"The junction's transfer, one of {list(_COUPLING_MODES)} (Allrun -coupling): couplingA.couplingMode.",
+            f"The junction's transfer, one of {list(_COUPLING_MODES)} (Allrun -coupling): purkinjeNetwork.coupling.couplingMode.",
             choices=_COUPLING_MODES,
         ),
-        _coupling_axis("rPvj", "rPvj", "The junction resistance (Allrun -rPvj): couplingA.rPvj."),
+        _coupling_axis("rPvj", "rPvj", "The junction resistance (Allrun -rPvj): purkinjeNetwork.coupling.rPvj."),
         _coupling_axis(
             "kernel", "pvjKernel",
-            f"The junction's kernel, one of {list(_KERNELS)} (Allrun -kernel): couplingA.pvjKernel.", choices=_KERNELS,
+            f"The junction's kernel, one of {list(_KERNELS)} (Allrun -kernel): purkinjeNetwork.coupling.pvjKernel.", choices=_KERNELS,
         ),
         _coupling_axis(
-            "radius", "pvjRadius", "The junction's support radius (Allrun -radius): couplingA.pvjRadius.", unit="m",
+            "radius", "pvjRadius", "The junction's support radius (Allrun -radius): purkinjeNetwork.coupling.pvjRadius.", unit="m",
         ),
         control_dict_axis(
             "dt", ("deltaT",),
@@ -299,22 +303,22 @@ SHELL_RECORD = TutorialRecord(
             "deltaT follows it.",
         ),
     ),
-    derivations=(allrun_time_controls(_SHELL_STEP_AT_TEN), _continuum_reference()),
+    derivations=(allrun_time_controls(_SHELL_STEP_AT_TEN, allrun_n=_SHELL_N), _continuum_reference()),
     workflow_steps=(
         *gmsh_route(_SHELL_TEMPLATE, _SHELL_MESH, "myocardium", allrun_n=_SHELL_N, allrun_seed=_SHELL_SEED),
         WorkflowStep(
             # The shell verifier's conductivity tensor at the cell centres.
-            step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
+            step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=_READS,
             produces=("0", "0/Conductivity"),
         ),
         solve_step(
             (
-                WITH_DEFAULT_VALUES, "postProcessing/*_cells.dat", *_GRAPH_VERIFIER_OUTPUTS,
+                *with_default_values(*_READS), "postProcessing/*_cells.dat", *_GRAPH_VERIFIER_OUTPUTS,
                 # The directory too: staging does not drop `verification/`, so a restage would carry it forward.
                 "verification", "verification/coupled1D3DMonodomain_map.csv",
                 "verification/coupled1D3DMonodomain_steps.csv", "verification/coupled1D3DMonodomain_local.csv",
             ),
-            consumes=("0/Conductivity",),
+            reads=_READS, consumes=("0/Conductivity",),
         ),
     ),
 )

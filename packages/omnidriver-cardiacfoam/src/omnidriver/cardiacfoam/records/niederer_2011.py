@@ -15,9 +15,13 @@ from omnidriver.openfoam.axes import block_mesh_resolution_axis
 from omnidriver.openfoam.case_planning import cell_counts_from_dx, read_hex_block_extent_m
 
 from ..activation_probes import ACTIVATION_PROBES_FORMAT
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    EIKONAL_FILES, ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES, electro_slot,
+    with_default_values,
+)
 from .manufactured_solution_axes import GMSH_LC_KEY, case_value, control_dict_axis
 from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
+from .variant_axis import variant, variant_axis
 
 _PHYSICS_DOCUMENT = "constant/physicsProperties"
 _BLOCK_MESH_DICT_DOCUMENT = "system/blockMeshDict"
@@ -92,15 +96,16 @@ AXES = (
 #: The benchmark has one case per solver; this record runs the monodomain one.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "monodomainSolver",
-        electro_slot("monodomainSolverCoeffs.ionicModel"): "TNNPcompactBatched",
-        electro_slot("monodomainSolverCoeffs.batchedIntegrator"): "rushLarsen",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
+        electro_slot(IONIC_PROPERTIES, "ionicModel"): "TNNPcompactBatched",
+        electro_slot(IONIC_PROPERTIES, "batchedIntegrator"): "rushLarsen",
     },
     regression=True,
 )
 
 _PROBE_DICTIONARIES = ("system/Niedererpoints", "system/Niedererlines")
-_SOLVE = solve_step((WITH_DEFAULT_VALUES,), consumes=_PROBE_DICTIONARIES)
+_SOLVE = solve_step(with_default_values(*REACTION_DIFFUSION_FILES), consumes=_PROBE_DICTIONARIES)
 _SAMPLE_POINTS = WorkflowStep(
     step_id="samplePoints",
     command=("postProcess", "-func", _POINTS_FUNCTION, "-latestTime"),
@@ -129,23 +134,12 @@ RECORD = TutorialRecord(
         block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT,)),
         # The tet route has no native Allrun; it is declared from slab.geo.template.
         *gmsh_route(_TET_GEO_TEMPLATE_RELPATH, _TET_MSH_RELPATH, "internal"),
-        # electroModel::end() writes electroProperties.withDefaultValues for this solver.
         _SOLVE,
         redistribute_restart_state_step(),
         _SAMPLE_POINTS,
         _SAMPLE_LINES,
     ),
 )
-
-
-_BIDOMAIN = "bidomainSolverCoeffs"
-#: ``Allrun -conductivity published``: Niederer et al. (2011)'s sigma_i and sigma_e, S/m. equal is the case's own.
-_PUBLISHED_CONDUCTIVITIES = {
-    "conductivityIntracellular": [0.17, 0.0, 0.0, 0.019, 0.0, 0.019],
-    "conductivityExtracellular": [0.62, 0.0, 0.0, 0.24, 0.0, 0.24],
-}
-_CONDUCTIVITY_DIMENSIONS = [-1, -3, 3, 0, 0, 2, 0]
-_CONDUCTIVITY_SETS = ("equal", "published")
 
 
 def _case_variable_dx_axis(name: str) -> AxisContract:
@@ -173,38 +167,11 @@ def _case_variable_dx_axis(name: str) -> AxisContract:
     )
 
 
-def _bidomain_conductivity_axis(name: str) -> AxisContract:
-    """``Allrun -conductivity``: equal, the case's own tensors, or published."""
-
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        del staged_case_root  # this axis reads nothing from the staged case
-        if value not in _CONDUCTIVITY_SETS:
-            raise TutorialRecordError(f"conductivity axis {name!r}: {value!r} is not one of {list(_CONDUCTIVITY_SETS)}", code="axis_rule")
-        if value == "equal":
-            return AxisResult()
-        return AxisResult(patches=tuple(
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=(_BIDOMAIN, key),
-                value={"value": tensor, "dimensions": _CONDUCTIVITY_DIMENSIONS}, value_kind="dimensioned_tensor",
-            )
-            for key, tensor in _PUBLISHED_CONDUCTIVITIES.items()
-        ))
-
-    return AxisContract(
-        name=name, value_kind="enum", unit=None, resolve=resolve,
-        description=(
-            f"The conductivity set, one of {list(_CONDUCTIVITY_SETS)} (Allrun -conductivity). equal, the case's own: "
-            "intracellular and extracellular tensors with one anisotropy ratio, whose harmonic combination is the "
-            "monodomain benchmark's tensor. published: Niederer et al. (2011)'s sigma_i (0.17, 0.019) and sigma_e "
-            "(0.62, 0.24) S/m."
-        ),
-    )
-
-
 BIDOMAIN_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "bidomainSolver",
-        electro_slot("bidomainSolverCoeffs.ionicModel"): "TNNPcompactBatched",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "bidomain",
+        electro_slot(IONIC_PROPERTIES, "ionicModel"): "TNNPcompactBatched",
     },
     regression=True,
 )
@@ -213,6 +180,7 @@ BIDOMAIN_RECORD = TutorialRecord(
     name="niederer2011Bidomain",
     native_case_relpath="benchmarks/NiedererEtAl2011verification/bidomain",
     signature=BIDOMAIN_SIGNATURE,
+    variant_links=lambda stated: variant(MYOCARDIUM_PROPERTIES, stated.get("conductivity", "equal")),
     axes=(
         _case_variable_dx_axis(DX_AXIS_NAME),
         control_dict_axis("dt", ("deltaT",), "Time step (Allrun -dt): system/controlDict's deltaT."),
@@ -220,7 +188,15 @@ BIDOMAIN_RECORD = TutorialRecord(
             "endTime", ("endTime", "writeInterval"),
             "End time (Allrun -endTime): system/controlDict's endTime, and its writeInterval, so the run writes once.",
         ),
-        _bidomain_conductivity_axis("conductivity"),
+        variant_axis(
+            "conductivity", variants=("equal", "published"),
+            description=(
+                "The conductivity set (Allrun -conductivity), myocardiumProperties.<set>. equal, the case's default: "
+                "intracellular and extracellular tensors with one anisotropy ratio, whose harmonic combination is the "
+                "monodomain benchmark's tensor. published: Niederer et al. (2011)'s sigma_i (0.17, 0.019) and sigma_e "
+                "(0.62, 0.24) S/m."
+            ),
+        ),
     ),
     workflow_steps=(
         block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT,)),
@@ -232,7 +208,6 @@ BIDOMAIN_RECORD = TutorialRecord(
 )
 
 
-_EIKONAL = "eikonalSolverCoeffs"
 _FV_SCHEMES_DOCUMENT = "system/fvSchemes"
 _FV_SOLUTION_DOCUMENT = "system/fvSolution"
 #: ``Allrun -fibres`` fills the case's tissue tensor field with ``setExprFields -dict system/setExprFieldsDict.<fibres>``.
@@ -275,7 +250,7 @@ def _wall_axis(name: str) -> AxisContract:
         patches: tuple[AxisPatch, ...] = ()
         if value == "default":
             patches += (AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=(_EIKONAL, "sealedHeartBoundary"), value=False, value_kind="boolean",
+                document=MYOCARDIUM_PROPERTIES, key_path=("sealedHeartBoundary",), value=False, value_kind="boolean",
             ),)
         if value != "sealedWall":
             patches += tuple(
@@ -301,21 +276,21 @@ def _c0_axis(name: str) -> AxisContract:
     """``Allrun -c0``: the speed coefficient, in the dimensions the case writes it in."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        key_path = (_EIKONAL, "c0")
-        current = case_value(staged_case_root, ELECTRO_PROPERTIES, key_path)
+        key_path = ("c0",)
+        current = case_value(staged_case_root, MYOCARDIUM_PROPERTIES, key_path)
         if not hasattr(current, "dimensions"):
             raise TutorialRecordError(
-                f"c0 axis {name!r}: {ELECTRO_PROPERTIES} holds no dimensioned {'.'.join(key_path)} to take the dimensions from",
+                f"c0 axis {name!r}: {MYOCARDIUM_PROPERTIES} holds no dimensioned c0 to take the dimensions from",
                 code="axis_rule",
             )
         return AxisResult(patches=(AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=key_path,
+            document=MYOCARDIUM_PROPERTIES, key_path=key_path,
             value={"value": value, "dimensions": list(current.dimensions)}, value_kind="dimensioned_scalar",
         ),))
 
     return AxisContract(
         name=name, value_kind="scalar", unit="s^(-1/2)", exclusive_minimum=0, resolve=resolve,
-        description=f"The speed coefficient (Allrun -c0): constant/electroProperties' {_EIKONAL}.c0, in the dimensions it is written in.",
+        description="The speed coefficient (Allrun -c0): constant/myocardiumProperties' c0, in the dimensions it is written in.",
     )
 
 
@@ -335,10 +310,12 @@ def _fv_solution_axis(
 
 EIKONAL_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "eikonalSolver",
-        electro_slot(f"{_EIKONAL}.conductivitySource"): "field",
-        electro_slot(f"{_EIKONAL}.eikonalAdvectionDiffusionApproach"): True,
-        electro_slot(f"{_EIKONAL}.verificationModel.type"): (ABSENT, "none"),
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "conductionSystem"): False,
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "eikonal",
+        electro_slot(MYOCARDIUM_PROPERTIES, "conductivitySource"): "field",
+        electro_slot(MYOCARDIUM_PROPERTIES, "eikonalAdvectionDiffusionApproach"): True,
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): (ABSENT, "none"),
     },
     regression=True,
 )
@@ -377,7 +354,8 @@ EIKONAL_RECORD = TutorialRecord(
         block_mesh_step((_BLOCK_MESH_DICT_DOCUMENT,)),
         _SET_CONDUCTIVITY,
         solve_step(
-            (WITH_DEFAULT_VALUES,), consumes=(*_PROBE_DICTIONARIES, "0/activationTime", _TISSUE_TENSOR_FIELD),
+            with_default_values(*EIKONAL_FILES), reads=EIKONAL_FILES,
+            consumes=(*_PROBE_DICTIONARIES, "0/activationTime", _TISSUE_TENSOR_FIELD),
         ),
         _SAMPLE_POINTS,
         _SAMPLE_LINES,

@@ -12,16 +12,20 @@ from omnidriver.core.tutorial_records import (
     TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    CONDUCTION_SYSTEM_PROPERTIES, EIKONAL_FILES, ELECTRO_PROPERTIES, MYOCARDIUM_PROPERTIES, electro_slot,
+    with_default_values,
+)
 from .manufactured_solution_axes import GMSH_LC_KEY, case_value, gmsh_seed_axis
 from .routes import gmsh_route, solve_step
 
 _FV_SCHEMES = "system/fvSchemes"
-_COEFFS = ("eikonalSolverCoeffs",)
-_VERIFIER = _COEFFS + ("verificationModel",)
-_NETWORK = _COEFFS + ("conductionNetworkDomains", "purkinjeNetwork")
-_GRAPH_MODEL = _NETWORK + ("purkinjeGraphModelCoeffs",)
-_COUPLER = _COEFFS + ("domainCouplings", "purkinjeToMyocardium")
+_VERIFIER = ("verificationModel",)
+_COUPLER = ("purkinjeNetwork", "coupling")
+#: The root with the graph and its coupler, and without, which the ``Allrun`` links.
+_GRAPH = "electroProperties.graph"
+_NO_GRAPH = "electroProperties.noGraph"
+_READS = (*EIKONAL_FILES, CONDUCTION_SYSTEM_PROPERTIES)
 
 #: The problem the ``Allrun`` fixes: the wall thickness (m), the verifier's conductivity (S/m), and the angle the
 #: principal axes are turned about (1, 1, 1), so that none lines up with the coordinates.
@@ -35,8 +39,6 @@ _ALLRUN_BALL_RATIO = 0.25
 _ALLRUN_SEED = 1
 _ALLRUN_AXES = (1, 1, 1)
 _ALLRUN_SEED_PROFILE = "front"
-#: The graph's conduction velocity (m/s) the junction is written with.
-_PURKINJE_CV = 3.33
 
 _SEED_PROFILES = ("flat", "front", "curvedFront", "exact")
 _CONVECTIONS = ("linearUpwind", "upwind")
@@ -168,7 +170,7 @@ def _conormal_stabilisation_axis(name: str) -> AxisContract:
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         return AxisResult(patches=(AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_COEFFS + ("eikonalConormalStabilisation",), value=value,
+            document=MYOCARDIUM_PROPERTIES, key_path=("eikonalConormalStabilisation",), value=value,
             value_kind="boolean",
         ),))
 
@@ -176,7 +178,7 @@ def _conormal_stabilisation_axis(name: str) -> AxisContract:
         name=name, value_kind="boolean", unit=None, resolve=resolve,
         description=(
             "The conormal magnitude as the implicit diffusion coefficient (Allrun -conormalStabilisation): "
-            "eikonalSolverCoeffs.eikonalConormalStabilisation. Unset, the key is the case's own (absent)."
+            "myocardiumProperties' eikonalConormalStabilisation. Unset, the case's own."
         ),
     )
 
@@ -195,11 +197,11 @@ def _pe_axis(name: str) -> AxisContract:
 
 
 def _case_scalar(staged_case_root: Path, key_path: tuple[str, ...]) -> float:
-    found = case_value(staged_case_root, ELECTRO_PROPERTIES, key_path)
+    found = case_value(staged_case_root, MYOCARDIUM_PROPERTIES, key_path)
     value = getattr(found, "value", found)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
         raise TutorialRecordError(
-            f"{ELECTRO_PROPERTIES} holds no positive number {'.'.join(key_path)} to derive c0 from (found {found!r})",
+            f"{MYOCARDIUM_PROPERTIES} holds no positive number {'.'.join(key_path)} to derive c0 from (found {found!r})",
             code="axis_rule",
         )
     return float(value)
@@ -207,37 +209,32 @@ def _case_scalar(staged_case_root: Path, key_path: tuple[str, ...]) -> float:
 
 def _verifier_patch(key: str, value: Any, kind: str = "scalar") -> AxisPatch:
     return AxisPatch(
-        document=ELECTRO_PROPERTIES, key_path=_VERIFIER + (key,), value=value, value_kind=kind, yields=True,
+        document=MYOCARDIUM_PROPERTIES, key_path=_VERIFIER + (key,), value=value, value_kind=kind, yields=True,
     )
 
 
-def _junction_patches(radius: float, profile: str) -> tuple[AxisPatch, ...]:
-    """The graph and coupler dictionaries the ``Allrun`` writes for a ball a coupler seeds."""
-    def entry(path: tuple[str, ...], value: Any, kind: str) -> AxisPatch:
-        return AxisPatch(document=ELECTRO_PROPERTIES, key_path=path, value=value, value_kind=kind, yields=True)
+def _junction(radius: float, profile: str) -> tuple[AxisPatch, ...]:
+    """The coupler of the ball a coupler seeds, as the ``Allrun`` writes it (``local/coupling``)."""
+    return tuple(
+        AxisPatch(document=CONDUCTION_SYSTEM_PROPERTIES, key_path=_COUPLER + (key,), value=value, value_kind=kind, yields=True)
+        for key, value, kind in (("pvjRadius", radius, "scalar"), ("seedProfile", profile, "enum"))
+    )
 
-    graph = (
-        ("conductionSystemSolver", "eikonalSolver1D", "enum"), ("graphFile", "purkinjeGraph", "word"),
-        ("purkinjeCV", {"value": _PURKINJE_CV, "dimensions": [0, 1, -1, 0, 0, 0, 0]}, "dimensioned_scalar"),
-        ("chi", 14000, "scalar"), ("cm", 0.01, "scalar"), ("vm1DRest", -0.084, "scalar"),
-        ("rootStimulus.node", 0, "integer"), ("rootStimulus.startTime", 0.0, "scalar"),
-        ("outputVariables.export", ["activationTime"], "word_list"), ("outputVariables.debug", [], "word_list"),
-    )
-    return (
-        entry(_NETWORK + ("conductionSystemDomain",), "purkinjeGraphModel", "enum"),
-        *(entry(_GRAPH_MODEL + tuple(key.split(".")), value, kind) for key, value, kind in graph),
-        entry(_COUPLER + ("electroDomainCoupler",), "eikonalPvjCoupler", "enum"),
-        entry(_COUPLER + ("conductionNetworkDomain",), "purkinjeNetwork", "word"),
-        entry(_COUPLER + ("pvjRadius",), radius, "scalar"),
-        entry(_COUPLER + ("seedProfile",), profile, "enum"),
-        entry(_COUPLER + ("couplingMode",), "unidirectional", "enum"),
-    )
+
+def _verifier_seeds(stated: Mapping[str, Any]) -> bool:
+    """Whether the verifier holds the ball, with no graph: for ``seedProfile`` exact, or ``axes`` other than 1 1 1,
+    which make ellipsoids the coupler cannot seed."""
+    return stated.get("seedProfile") == "exact" or any(item != 1 for item in stated.get("axes", _ALLRUN_AXES))
+
+
+def _variant_links(stated: Mapping[str, Any]) -> dict[str, str]:
+    return {ELECTRO_PROPERTIES: _NO_GRAPH if _verifier_seeds(stated) else _GRAPH}
 
 
 def _radial_allrun() -> Derivation:
     """What the ``Allrun`` writes whatever its options, from ``PeL``, ``ballRatio``, ``axes`` and ``seedProfile``,
-    stated or its defaults: ``c0`` from ``PeL``, the verifier's problem, which the case's dictionaries lack, and, for a
-    ball a coupler seeds, the graph's junction."""
+    stated or its defaults: ``c0`` from ``PeL``, the verifier's problem, which the case's dictionaries lack, and the
+    root with the graph and its coupler's ball, or, when the verifier holds the ball, the root without."""
 
     def derive(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
         pe = stated.get("PeL", _ALLRUN_PE)
@@ -254,13 +251,13 @@ def _radial_allrun() -> Derivation:
                 )
         profile = profile or _ALLRUN_SEED_PROFILE
         # m = sigma/(chi Cm) with the case's chi and Cm, and Pe = c0 L/sqrt(m)
-        chi_cm = _case_scalar(staged_case_root, _COEFFS + ("chi",)) * _case_scalar(staged_case_root, _COEFFS + ("cm",))
+        chi_cm = _case_scalar(staged_case_root, ("chi",)) * _case_scalar(staged_case_root, ("cm",))
         m = _SIGMA / chi_cm
         c0 = pe * math.sqrt(m) / _WALL_THICKNESS
         terminal_time = 2 * _WALL_THICKNESS / (c0 * math.sqrt(m))
         patches = (
             AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=_COEFFS + ("c0",),
+                document=MYOCARDIUM_PROPERTIES, key_path=("c0",),
                 value={"value": c0, "dimensions": [0, 0, -0.5, 0, 0, 0, 0]}, value_kind="dimensioned_scalar",
                 yields=True,
             ),
@@ -268,9 +265,9 @@ def _radial_allrun() -> Derivation:
             _verifier_patch("terminalTime", terminal_time), _verifier_patch("sigma", _SIGMA),
             _verifier_patch("axes", list(axes), "vector3"), _verifier_patch("angle", _ANGLE),
         )
-        if profile == "exact" or not isotropic:
+        if _verifier_seeds(stated):
             return patches + (_verifier_patch("seedProfile", profile, "enum"),)
-        return patches + _junction_patches(ball_ratio * _WALL_THICKNESS, profile)
+        return patches + _junction(ball_ratio * _WALL_THICKNESS, profile)
 
     return Derivation(
         name="radialAllrun", derive=derive,
@@ -279,18 +276,19 @@ def _radial_allrun() -> Derivation:
             f"defaults ({_ALLRUN_PE}, {_ALLRUN_BALL_RATIO:g}, {list(_ALLRUN_AXES)}, {_ALLRUN_SEED_PROFILE}): "
             "c0 = PeL sqrt(m)/L with m = sigma/(chi Cm) of the case, the verifier's wallThickness, ballRatio, "
             "terminalTime = 2 L/(c0 sqrt(m)), sigma, axes and angle and, for the ball a coupler seeds (axes 1 1 1, "
-            "seedProfile flat, front or curvedFront), the graph model and eikonalPvjCoupler with pvjRadius = "
-            "ballRatio L; for seedProfile exact, or axes other than 1 1 1 (seedProfile flat unless stated, flat or "
-            "exact only), the verifier holds the ball with that seedProfile and no graph or coupler is written. A "
-            "study's own value replaces each."
+            f"seedProfile flat, front or curvedFront), {_GRAPH} with the coupler's pvjRadius = ballRatio L and "
+            "seedProfile; for seedProfile exact, or axes other than 1 1 1 (seedProfile flat unless stated, flat or "
+            f"exact only), {_NO_GRAPH} and the verifier holds the ball with that seedProfile. A study's own value "
+            "replaces each patch."
         ),
     )
 
 
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): "eikonalSolver",
-        electro_slot("eikonalSolverCoeffs.verificationModel.type"): "manufacturedRadialEikonalVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "eikonal",
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): "manufacturedRadialEikonalVerifier",
     },
     regression=True,
 )
@@ -299,6 +297,7 @@ RECORD = TutorialRecord(
     name="manufacturedEikonal1D3DSphere",
     native_case_relpath="manufacturedSolutions/eikonal/coupled1D3DSphere",
     signature=SIGNATURE,
+    variant_links=_variant_links,
     axes=(
         _cells_across_wall_axis("numberCells"),
         gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
@@ -341,11 +340,12 @@ RECORD = TutorialRecord(
         ),
         WorkflowStep(
             # The verifier's conductivity at the cell centres.
-            step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=(ELECTRO_PROPERTIES,),
+            step_id="setManufacturedFields", command=("setManufacturedFields",), consumes=_READS,
             produces=("0/Conductivity",),
         ),
         solve_step(
-            (WITH_DEFAULT_VALUES, "postProcessing/radial_errors.dat"), consumes=("0/activationTime", "0/Conductivity"),
+            (*with_default_values(*EIKONAL_FILES), "postProcessing/radial_errors.dat"), reads=_READS,
+            consumes=("0/activationTime", "0/Conductivity"),
         ),
     ),
 )

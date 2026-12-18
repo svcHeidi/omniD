@@ -1,5 +1,5 @@
 """What the ``sphericalShell`` manufactured-solution records share: the cubed sphere's cell count and the verifier that
-follows it, the time controls, the sealed-wall gradient, the ECG domain ``Allrun -ecg`` makes live, and the meshing routes.
+follows it, the time controls, the sealed-wall gradient, the ECG ``Allrun -ecg`` links in, and the meshing routes.
 
 ``scripts/check-case-writes.py`` scans this package: nothing here writes a case.
 """
@@ -35,10 +35,6 @@ _ALLRUN_STEP_AT_TEN = 0.00892857
 _WALL_GRADIENTS = ("sealed", "stock")
 _SEALED = "sealedWallLeastSquares"
 _STOCK = "leastSquares"
-
-#: The case variable holding the ECG domains, which ``Allrun -ecg`` makes the ``ecgDomains`` block.
-_ECG_VARIABLE = "_ecgDomains"
-
 
 def mesh_steps(*physical_volumes: str) -> tuple[WorkflowStep, ...]:
     """The two meshing routes of the shell cases: ``blockMesh`` (hex), and ``gmsh``, ``gmshToFoam`` and ``checkMesh``
@@ -76,10 +72,10 @@ def shell_number_cells_axis(name: str) -> AxisContract:
     )
 
 
-def verifier_n(verification_model: tuple[str, ...]) -> Derivation:
+def verifier_n(document: str, verification_model: tuple[str, ...] = ("verificationModel",)) -> Derivation:
     """The ``N`` the verifier names its output after and counts the shell by (``verification_model`` is the key path of
-    its ``verificationModel`` block): the one ``N`` a study states, as ``Allrun -N`` writes it to ``local/verification``
-    beside the mesh's own."""
+    its ``verificationModel`` block in ``document``): the one ``N`` a study states, as ``Allrun -N`` writes it to
+    ``local/verification`` beside the mesh's own."""
 
     def derive(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
         del staged_case_root  # this derivation reads nothing from the staged case
@@ -87,7 +83,7 @@ def verifier_n(verification_model: tuple[str, ...]) -> Derivation:
         if n is None:
             return ()
         return (AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=verification_model + ("N",), value=n, value_kind="integer", yields=True,
+            document=document, key_path=verification_model + ("N",), value=n, value_kind="integer", yields=True,
         ),)
 
     return Derivation(
@@ -152,54 +148,19 @@ def wall_gradient_axis(name: str) -> AxisContract:
     )
 
 
-def _leaves(block: Any, path: tuple[str, ...] = ()) -> list[tuple[tuple[str, ...], Any]]:
-    """The ``(key path, value)`` of every entry of ``block`` that is no dictionary, an include directive aside."""
-    leaves: list[tuple[tuple[str, ...], Any]] = []
-    for key in block.keys():
-        if key is None or str(key).startswith("#"):
-            continue
-        if hasattr(block[key], "keys"):
-            leaves += _leaves(block[key], path + (str(key),))
-        else:
-            leaves.append((path + (str(key),), block[key]))
-    return leaves
-
-
-def _value_kind(value: Any) -> str:
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, (int, float)):
-        return "scalar"
-    return "scalar_list" if isinstance(value, list) else "word"
-
-
-def ecg_axis(name: str) -> AxisContract:
-    """``Allrun -ecg``: the case keeps its ECG domains in ``_ecgDomains``, which runs no ECG until
-    ``ecgDomains { $:_ecgDomains; }`` makes them the block ``cardiacFoam`` reads. The axis writes each entry of the
-    variable under ``ecgDomains``, as a value a study (or the ``template`` axis) replaces."""
+def ecg_axis(name: str, *, with_ecg: str) -> AxisContract:
+    """``Allrun -ecg``: whether the record links electroProperties to its ``with_ecg`` variant, whose ``ecg yes``
+    reads the case's ecgProperties, or to ``noECG``, the case's default."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        if not value:
-            return AxisResult()
-        domains = case_value(staged_case_root, ELECTRO_PROPERTIES, (_ECG_VARIABLE,))
-        if not hasattr(domains, "keys"):
-            raise TutorialRecordError(
-                f"ecg axis {name!r}: {ELECTRO_PROPERTIES} holds no {_ECG_VARIABLE} block of ECG domains", code="axis_rule",
-            )
-        return AxisResult(patches=tuple(
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=("ecgDomains",) + path, value=entry, value_kind=_value_kind(entry),
-                yields=True,
-            )
-            for path, entry in _leaves(domains)
-        ))
+        del value, staged_case_root  # the record's variant_links reads the value
+        return AxisResult()
 
     return AxisContract(
         name=name, value_kind="boolean", unit=None, resolve=resolve,
         description=(
-            f"Whether the ECG runs (Allrun -ecg): true makes the case's {_ECG_VARIABLE} the ECG domains, writing each of "
-            f"its entries under ecgDomains in {ELECTRO_PROPERTIES}; a study's own value for one replaces it. false "
-            "leaves the case with no ECG."
+            f"Whether the ECG runs (Allrun -ecg): true links {ELECTRO_PROPERTIES} to electroProperties.{with_ecg}, "
+            "which reads the case's ecgProperties; false to electroProperties.noECG, the case's default."
         ),
     )
 

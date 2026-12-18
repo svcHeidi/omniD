@@ -508,7 +508,8 @@ class Derivation:
     """Values a record derives from what a study states, as its native script derives them when it is not given them.
 
     ``derive(stated, staged_case_root)`` receives every value the study states, by slot (``document::key``) for a
-    patch and by name for an axis, and the staged case it may read; it returns the patches it derives, each one
+    patch and by name for an axis, the route the record runs under its selector's name, and the staged case it may
+    read; it returns the patches it derives, each one
     ``yields``, so a study key on the same slot replaces it.
     """
 
@@ -529,25 +530,31 @@ class Derivation:
 _SELECTION_VALUE = (str, int, bool)
 
 
-class _Absent:
-    """The type of :data:`ABSENT`; one instance, kept by copy and pickle."""
+class _Presence:
+    """The type of :data:`ABSENT` and :data:`PRESENT`; one instance each, kept by copy and pickle."""
 
-    __slots__ = ()
+    __slots__ = ("name",)
+
+    def __init__(self, name: str) -> None:
+        self.name = name
 
     def __repr__(self) -> str:
-        return "ABSENT"
+        return self.name
 
     def __reduce__(self) -> str:
-        return "ABSENT"
+        return self.name
 
 
 #: A case signature value matching a key the case does not set: the stack's config-value reader finds no value there
 #: in a document the case holds. A missing document is no absence.
-ABSENT = _Absent()
+ABSENT = _Presence("ABSENT")
+#: A case signature value matching a key the case sets, whatever it sets there: what tells a case from a sibling
+#: that lacks the key when its value is a parameter.
+PRESENT = _Presence("PRESENT")
 
 
 def _selection_json(value: Any) -> Any:
-    return "absent" if value is ABSENT else value
+    return value.name.lower() if isinstance(value, _Presence) else value
 
 
 @dataclass(frozen=True)
@@ -556,7 +563,8 @@ class CaseSignature:
 
     ``selections`` maps a study-key slot (``document:dotted.key``) to the value the case's file makes there, as the
     file spells it, or a tuple of values any of which matches (a selection the record's own axes switch). A value may be
-    :data:`ABSENT`, which matches a key the case does not set.
+    :data:`ABSENT`, which matches a key the case does not set, or :data:`PRESENT`, which matches one it sets to
+    anything.
     ``regression`` asks that the case carry the stack's regression script (the ``case.regression_test`` role).
     ``documents`` names case-relative files the case must hold, by presence only: what tells a case from its siblings
     when no value does, such as a dictionary only that case's workflow reads. A document a selection already reads is
@@ -582,11 +590,11 @@ class CaseSignature:
                 raise TutorialRecordError(str(exc)) from exc
             values = tuple(value) if isinstance(value, (tuple, list)) else (value,)
             if not values or not all(
-                item is ABSENT or (isinstance(item, _SELECTION_VALUE) and item != "") for item in values
+                isinstance(item, _Presence) or (isinstance(item, _SELECTION_VALUE) and item != "") for item in values
             ):
                 raise TutorialRecordError(
                     f"case signature slot {slot!r} needs one or more non-empty word, integer or boolean values, "
-                    f"or ABSENT, not {value!r}"
+                    f"ABSENT or PRESENT, not {value!r}"
                 )
             normalised[slot] = values
         object.__setattr__(self, "selections", normalised)
@@ -677,6 +685,11 @@ class TutorialRecord:
     derivations: tuple[Derivation, ...] = ()
     #: What the case physically is; ``None`` takes ``native_case_relpath`` as given.
     signature: CaseSignature | None = None
+    #: For a case that keeps a document's options as files beside it and the
+    #: document as a link to one: given the study's axis values by name, every
+    #: such document (case-relative) and the file beside it that this run
+    #: reads, the default when the study names none. Staging makes the links.
+    variant_links: Callable[[Mapping[str, Any]], Mapping[str, str]] | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -1197,6 +1210,7 @@ def resolve_case_patches(
     staged_case_root: Path,
     direct_key_validator: DirectKeyValidator,
     workflow_step_ids: Sequence[str] | None = None,
+    route: Mapping[str, Any] | None = None,
     notes: "list[StrictDiagnostic] | None" = None,
     derive: bool = True,
 ) -> tuple[
@@ -1371,6 +1385,7 @@ def resolve_case_patches(
         if not sourced.patch.yields and not sourced.patch.removes
     }
     stated.update({name: value for _source, name, _sorted, value in axis_entries})
+    stated.update(route or {})
     for derivation in record.derivations if derive else ():
         before_digest = _case_root_digest(staged_case_root)
         try:

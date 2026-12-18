@@ -11,12 +11,16 @@ from omnidriver.core.tutorial_records import (
     AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
-from .case_outputs import ELECTRO_PROPERTIES, WITH_DEFAULT_VALUES, electro_slot
+from .case_outputs import (
+    ECG_PROPERTIES, ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES,
+    TORSO_PROPERTIES, electro_slot, with_default_values,
+)
 from .manufactured_shell_axes import mesh_steps, shell_number_cells_axis, variants
 from .manufactured_solution_axes import (
     GMSH_TEMPLATE_KEY, MESH_DICT_KEY, case_value, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
 from .routes import block_mesh_step, build_lead_fields_step, gmsh_route, set_manufactured_fields_step, solve_step
+from .variant_axis import variant
 
 _BLOCK_MESH_DICT = "system/blockMeshDict"
 _LAYERED_BLOCK_MESH_DICT = "system/blockMeshDict.layered"
@@ -27,46 +31,39 @@ _LAYERED_CONDUCTIVITY_DICT = "system/setTorsoOrganConductivityFieldDict.layered"
 _SLAB_TEMPLATE = "three_domain_box.geo.template"
 _LAYERED_TEMPLATE = "layered_box.geo.template"
 _TET_MESH = "box.msh"
-
 #: What ``Allrun`` meshes at when given no ``-N`` or ``-seed``.
 _ALLRUN_N = 10
 _ALLRUN_SEED = 1
-
-#: ``Allrun -problem layered``: the torso's two layer cellZones, and the surface current it passes when given no -alpha.
-_LAYER_ZONES = ["torsoInner", "torsoOuter"]
+#: The surface current ``torsoProperties.layered`` holds, which ``Allrun -problem layered`` passes when given no -alpha.
 _ALLRUN_ALPHA = 0.01
+
 _PROBLEMS = ("slab", "layered", "wallCurrent")
-
-#: The case variable the ECG domain's verificationModel expands (``{ $:_leadFieldVerifier; }``), into which the
-#: Allrun includes its reference (``local/reference``).
-_VERIFIER = ("_leadFieldVerifier",)
-_SURFACE_CURRENTS = ("torso", "surfaceCurrentPatches")
-
+#: The verification model of the case's one ECG domain.
+_VERIFIER = ("ECG", "verificationModel")
+_SURFACE_CURRENTS = ("surfaceCurrentPatches",)
 #: The torso layer interfaces in ``system/blockMeshDict.layered``, and the cells across each torso layer it holds:
 #: the layer from ``a`` to ``b`` of each.
 _INTERFACES = ("xLeft", "xRight")
 _LAYER_CELLS = (("nOuterLeft", -1.0, "xLeft"), ("nInnerLeft", "xLeft", 0.0), ("nInnerRight", 1.0, "xRight"),
                 ("nOuterRight", "xRight", 2.0))
-
-#: ``Allrun -conductivity``: anisotropic is the set the case writes; the others are its ``_conductivities``.
+#: ``Allrun -conductivity`` and ``-myocardium``: the case keeps ``myocardiumProperties.<myocardium>.<conductivity>``
+#: and ``ionicProperties.<myocardium>``; the tracked links name the defaults.
 _CONDUCTIVITY_SETS = ("anisotropic", "isotropic", "unequal")
-#: Each entry a set fills, and the member of ``_conductivities.<set>`` it takes.
-_HEART_CONDUCTIVITIES = (
-    (("monodomainSolverCoeffs", "conductivity"), "_monodomainG"),
-    (("bidomainSolverCoeffs", "conductivityIntracellular"), "_bidomainGi"),
-    (("bidomainSolverCoeffs", "conductivityExtracellular"), "_bidomainGe"),
-)
-_ECG_CONDUCTIVITIES = (("conductivityIntracellular", "_monodomainGi"), ("conductivityExtracellular", "_monodomainGe"))
-#: What an ECG domain holds for a monodomain heart only: the C++ refuses each with a bidomain one.
-_MONODOMAIN_ECG_KEYS = ("conductivitySource", "conductivityIntracellular", "conductivityExtracellular")
 _MYOCARDIA = ("monodomain", "bidomain")
 
 
-def _ecg_domains(staged_case_root: Path) -> dict[str, Any]:
-    domains = case_value(staged_case_root, ELECTRO_PROPERTIES, ("ecgDomains",))
-    if not hasattr(domains, "keys"):
-        return {}
-    return {str(name): domains[name] for name in domains.keys() if name is not None and hasattr(domains[name], "keys")}
+def _variant_links(stated: Mapping[str, Any]) -> dict[str, str]:
+    """The Allrun's three links: the heart of -myocardium and -conductivity, its cell model, and the torso of
+    -problem, which for layered with a zero -alpha is the one without surface currents."""
+    myocardium = stated.get("myocardium", "monodomain")
+    torso = "slab"
+    if stated.get("problem") == "layered":
+        torso = "layeredInsulated" if stated.get("alpha") == 0 else "layered"
+    return {
+        **variant(MYOCARDIUM_PROPERTIES, f"{myocardium}.{stated.get('conductivity', 'anisotropic')}"),
+        **variant(IONIC_PROPERTIES, myocardium),
+        **variant(TORSO_PROPERTIES, torso),
+    }
 
 
 def _interfaces(staged_case_root: Path) -> dict[str, float]:
@@ -81,30 +78,25 @@ def _interfaces(staged_case_root: Path) -> dict[str, float]:
 
 
 def problem_axis(name: str) -> AxisContract:
-    """``Allrun -problem``: the verifier's reference. layered also meshes and zones the layered torso from the
-    ``.layered`` dictionaries and template, gives the torso the two layer cellZones and the verifier the layer
-    interfaces of ``system/blockMeshDict.layered``."""
+    """``Allrun -problem``: the verifier's reference, and the torso of the problem. layered also meshes and zones the
+    layered torso from the ``.layered`` dictionaries and template and gives the verifier the layer interfaces of
+    ``system/blockMeshDict.layered``; the record links ``torsoProperties.layered`` (its two layer cellZones and
+    surface currents)."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         if value not in _PROBLEMS:
             raise TutorialRecordError(f"problem axis {name!r}: {value!r} is not one of {list(_PROBLEMS)}", code="axis_rule")
-        reference = AxisPatch(document=ELECTRO_PROPERTIES, key_path=_VERIFIER + ("reference",), value=value, value_kind="word")
+        reference = AxisPatch(document=ECG_PROPERTIES, key_path=_VERIFIER + ("reference",), value=value, value_kind="word")
         if value != "layered":
             return AxisResult(patches=(reference,))
         interfaces = _interfaces(staged_case_root)
-        verifier = case_value(staged_case_root, ELECTRO_PROPERTIES, _VERIFIER)
-        if not hasattr(verifier, "keys"):
-            raise TutorialRecordError(f"{ELECTRO_PROPERTIES} holds no {_VERIFIER[0]} block to set the reference in", code="axis_rule")
-        # The case writer adds no key the case lacks, and layerInterfaces is the Allrun's (local/reference), so the
-        # block is written whole: its own entries, the reference and the interfaces. Its #includeIfPresent goes.
-        layered = {
-            **{str(key): verifier[key] for key in verifier.keys() if key is not None and not str(key).startswith("#")},
-            "reference": "layered", "layerInterfaces": [interfaces[name] for name in _INTERFACES],
-        }
         return AxisResult(
             patches=(
-                AxisPatch(document=ELECTRO_PROPERTIES, key_path=_VERIFIER, value=layered, value_kind="mapping"),
-                AxisPatch(document=ELECTRO_PROPERTIES, key_path=("torso", "cellZones"), value=_LAYER_ZONES, value_kind="word_list"),
+                reference,
+                AxisPatch(
+                    document=ECG_PROPERTIES, key_path=_VERIFIER + ("layerInterfaces",),
+                    value=[interfaces[name] for name in _INTERFACES], value_kind="scalar_list",
+                ),
             ),
             command_arguments={
                 "mesh": MESH_DICT_KEY + (_LAYERED_BLOCK_MESH_DICT,),
@@ -120,113 +112,71 @@ def problem_axis(name: str) -> AxisContract:
             f"The exact passive solution, one of {list(_PROBLEMS)} (Allrun -problem), set as the verifier's reference. "
             "slab is the case's own; wallCurrent gives Vm a wall slope. layered splits each torso slab in two layers "
             "at the interfaces of system/blockMeshDict.layered, meshed and zoned from the .layered dictionaries "
-            f"(hex) or {_LAYERED_TEMPLATE} (tet), with torso.cellZones {_LAYER_ZONES} and the verifier's "
-            "layerInterfaces."
+            f"(hex) or {_LAYERED_TEMPLATE} (tet), with torsoProperties.layered and the verifier's layerInterfaces."
         ),
     )
 
 
 def alpha_axis(name: str) -> AxisContract:
-    """``Allrun -alpha``: the surface current of the layered problem, -alpha on xMin and alpha on xMax; 0 leaves the
-    outer boundary insulated."""
+    """``Allrun -alpha``: the surface current of the layered problem, -alpha on xMin and alpha on xMax; for 0 the
+    record links ``torsoProperties.layeredInsulated``, which holds none."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         del staged_case_root  # this axis reads nothing from the staged case
         if value == 0:
             return AxisResult()
         return AxisResult(patches=(AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_SURFACE_CURRENTS, value={"xMin": -value, "xMax": value},
+            document=TORSO_PROPERTIES, key_path=_SURFACE_CURRENTS, value={"xMin": -value, "xMax": value},
             value_kind="mapping",
         ),))
 
     return AxisContract(
         name=name, value_kind="scalar", unit=None, resolve=resolve,
         description=(
-            "The surface current of problem layered (Allrun -alpha): torso.surfaceCurrentPatches xMin -alpha and "
-            f"xMax alpha; 0 leaves the outer boundary insulated. Unset, layered passes {_ALLRUN_ALPHA:g}."
+            "The surface current of problem layered (Allrun -alpha): torsoProperties' surfaceCurrentPatches xMin "
+            f"-alpha and xMax alpha; 0 links torsoProperties.layeredInsulated, which has none. Unset, {_ALLRUN_ALPHA:g}, "
+            "torsoProperties.layered's own."
         ),
     )
 
 
 def myocardium_axis(name: str) -> AxisContract:
-    """``Allrun -myocardium``: the myocardium solver; a bidomain heart lends the ECG domain its own Gi and Ge, so the
-    conductivities a monodomain heart's ECG domain holds are removed."""
+    """``Allrun -myocardium``: the myocardium model, whose ``myocardiumProperties.<myocardium>.<conductivity>`` and
+    cell model ``ionicProperties.<myocardium>`` the record links."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
         if value not in _MYOCARDIA:
             raise TutorialRecordError(f"myocardium axis {name!r}: {value!r} is not one of {list(_MYOCARDIA)}", code="axis_rule")
-        patches = (AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=("myocardiumSolver",), value=f"{value}Solver", value_kind="enum",
-        ),)
-        if value == "bidomain":
-            patches += tuple(
-                AxisPatch(
-                    document=ELECTRO_PROPERTIES, key_path=("ecgDomains", domain, key), value=None,
-                    value_kind="word", removes=True,
-                )
-                for domain, entry in _ecg_domains(staged_case_root).items()
-                for key in _MONODOMAIN_ECG_KEYS if key in entry
-            )
-        return AxisResult(patches=patches)
+        return AxisResult()
 
     return AxisContract(
         name=name, value_kind="enum", unit=None, resolve=resolve,
         description=(
-            f"The myocardium, one of {list(_MYOCARDIA)} (Allrun -myocardium): myocardiumSolver <value>Solver. "
-            f"bidomain removes {', '.join(_MONODOMAIN_ECG_KEYS)} from the ECG domains, which a bidomain heart's own "
-            "Gi and Ge replace."
+            f"The myocardium, one of {list(_MYOCARDIA)} (Allrun -myocardium): myocardiumProperties.<myocardium>."
+            "<conductivity> and ionicProperties.<myocardium>. A bidomain heart lends the ECG its own Gi and Ge."
         ),
     )
 
 
 def conductivity_axis(name: str) -> AxisContract:
-    """``Allrun -conductivity``: the heart conductivity set. anisotropic is the case's own; another set's values are
-    read from the case's ``_conductivities.<set>`` and written into the monodomain and bidomain blocks and the ECG
-    domains that hold Gi and Ge."""
+    """``Allrun -conductivity``: the heart conductivity set, whose
+    ``myocardiumProperties.<myocardium>.<conductivity>`` the record links."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
+        del staged_case_root  # this axis reads nothing from the staged case
         if value not in _CONDUCTIVITY_SETS:
             raise TutorialRecordError(
                 f"conductivity axis {name!r}: {value!r} is not one of {list(_CONDUCTIVITY_SETS)}", code="axis_rule",
             )
-        if value == "anisotropic":
-            return AxisResult()
-        chosen = case_value(staged_case_root, ELECTRO_PROPERTIES, ("_conductivities", value))
-        if not hasattr(chosen, "keys"):
-            raise TutorialRecordError(
-                f"conductivity axis {name!r}: {ELECTRO_PROPERTIES} holds no _conductivities.{value}", code="axis_rule",
-            )
-
-        def tensor(member: str, like: tuple[str, ...]) -> dict[str, Any]:
-            if member not in chosen:
-                raise TutorialRecordError(
-                    f"conductivity axis {name!r}: _conductivities.{value} holds no {member}", code="axis_rule",
-                )
-            written = case_value(staged_case_root, ELECTRO_PROPERTIES, like)
-            return {"value": [float(item) for item in chosen[member]], "dimensions": list(written.dimensions)}
-
-        patches = tuple(
-            AxisPatch(document=ELECTRO_PROPERTIES, key_path=key_path, value=tensor(member, key_path), value_kind="dimensioned_tensor")
-            for key_path, member in _HEART_CONDUCTIVITIES
-        )
-        # A bidomain heart's removal of the ECG domain's Gi and Ge wins over the set's values.
-        patches += tuple(
-            AxisPatch(
-                document=ELECTRO_PROPERTIES, key_path=("ecgDomains", domain, key),
-                value=tensor(member, ("ecgDomains", domain, key)), value_kind="dimensioned_tensor", yields=True,
-            )
-            for domain, entry in _ecg_domains(staged_case_root).items()
-            for key, member in _ECG_CONDUCTIVITIES if key in entry
-        )
-        return AxisResult(patches=patches)
+        return AxisResult()
 
     return AxisContract(
         name=name, value_kind="enum", unit=None, resolve=resolve,
         description=(
-            f"The heart conductivity set, one of {list(_CONDUCTIVITY_SETS)} (Allrun -conductivity). anisotropic, the "
-            "case's own: diagonal, different along x, y and z. isotropic and unequal are the case's "
-            "_conductivities.<set>: the monodomain conductivity, the bidomain Gi and Ge, and the Gi and Ge of the "
-            "ECG domains of a monodomain heart."
+            f"The heart conductivity set, one of {list(_CONDUCTIVITY_SETS)} (Allrun -conductivity), "
+            "myocardiumProperties.<myocardium>.<conductivity>. anisotropic, the case's default: diagonal, different "
+            "along x, y and z."
         ),
     )
 
@@ -239,11 +189,6 @@ def _layered_allrun(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[
             raise TutorialRecordError("alpha applies to problem layered only, as Allrun -alpha does", code="axis_rule")
         return ()
     patches: tuple[AxisPatch, ...] = ()
-    if alpha is None:
-        patches += (AxisPatch(
-            document=ELECTRO_PROPERTIES, key_path=_SURFACE_CURRENTS, value={"xMin": -_ALLRUN_ALPHA, "xMax": _ALLRUN_ALPHA},
-            value_kind="mapping", yields=True,
-        ),)
     n = stated.get("numberCells")
     if n is not None:
         at = _interfaces(staged_case_root)
@@ -263,30 +208,34 @@ def _layered_allrun(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[
 LAYERED_ALLRUN = Derivation(
     name="layeredAllrun", derive=_layered_allrun,
     description=(
-        f"What Allrun -problem layered derives: the surface currents xMin -{_ALLRUN_ALPHA:g} and xMax {_ALLRUN_ALPHA:g} "
-        "when alpha is unstated, and, when numberCells is stated, the whole cells across each torso layer of "
+        "What Allrun -problem layered derives: when numberCells is stated, the whole cells across each torso layer of "
         "system/blockMeshDict.layered (a number of cells that is not whole is refused). alpha with another problem "
         "is refused, as the Allrun refuses it."
     ),
 )
 
+#: The files a lead-field run reads.
+_READS = (*REACTION_DIFFUSION_FILES, TORSO_PROPERTIES, ECG_PROPERTIES)
 #: The verifier's per-sample errors and its summary, named after the ECG domain (``leadFieldECGVerifierBase``).
 _VERIFIER_OUTPUTS = ("postProcessing/manufacturedLeadFieldECG_*.dat", "postProcessing/manufacturedLeadFieldECGSummary_*.dat")
+_SOLVE = solve_step((*with_default_values(*_READS), *_VERIFIER_OUTPUTS), reads=_READS)
 
-_SOLVE = solve_step((WITH_DEFAULT_VALUES, *_VERIFIER_OUTPUTS))
-
-#: The box is told from the shell by its monodomain tissue verifier; the myocardium is the ``myocardium`` axis's.
+#: The box is told from the shell by its FDA tissue verifier; the myocardium is the ``myocardium`` axis's.
 SIGNATURE = CaseSignature(
     selections={
-        electro_slot("myocardiumSolver"): ("monodomainSolver", "bidomainSolver"),
-        electro_slot("torsoCoupling"): "leadField",
-        electro_slot("monodomainSolverCoeffs.verificationModel.type"): "manufacturedFDAMonodomainVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "torsoCoupling"): "leadField",
+        electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): _MYOCARDIA,
+        electro_slot(MYOCARDIUM_PROPERTIES, "verificationModel.type"): (
+            "manufacturedFDAMonodomainVerifier", "manufacturedFDABidomainVerifier",
+        ),
     },
     regression=True,
 )
 
 RECORD = TutorialRecord(
     name="manufacturedLeadFieldECG",
+    variant_links=_variant_links,
     native_case_relpath="manufacturedSolutions/leadFieldECG",
     signature=SIGNATURE,
     axes=(
@@ -314,7 +263,7 @@ RECORD = TutorialRecord(
             step_id="setConductivity", command=("setTorsoOrganConductivityField",),
             consumes=(_CONDUCTIVITY_DICT, _LAYERED_CONDUCTIVITY_DICT), produces=("0", "0/bodyAndOrgansConductivity"),
         ),
-        build_lead_fields_step(),
+        build_lead_fields_step(_READS),
         _SOLVE,
     ),
     workflow_variants={
@@ -328,8 +277,9 @@ RECORD = TutorialRecord(
 
 SHELL_SIGNATURE = CaseSignature(
     selections={
-        electro_slot("torsoCoupling"): "leadField",
-        electro_slot("ecgDomains.ECG.verificationModel.type"): "manufacturedShellLeadFieldECGVerifier",
+        electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "torsoCoupling"): "leadField",
+        electro_slot(ECG_PROPERTIES, "ECG.verificationModel.type"): "manufacturedShellLeadFieldECGVerifier",
     },
     regression=True,
 )
@@ -347,9 +297,9 @@ SHELL_RECORD = TutorialRecord(
         *mesh_steps("bloodPool", "myocardium", "bath"),
         # The shell lead-field verifier's Gi, Ge and torso conductivity at the cell centres.
         set_manufactured_fields_step(
-            "0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity",
+            "0/ConductivityIntracellular", "0/ConductivityExtracellular", "0/bodyAndOrgansConductivity", reads=_READS,
         ),
-        build_lead_fields_step(),
+        build_lead_fields_step(_READS),
         _SOLVE,
     ),
     workflow_variants=variants("buildLeadFields", "solve"),

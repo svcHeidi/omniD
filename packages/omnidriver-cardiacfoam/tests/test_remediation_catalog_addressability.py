@@ -4,12 +4,10 @@ catalog, so a hint never points an agent at a key the driver cannot set."""
 from __future__ import annotations
 
 from omnidriver.core.runtime.remediation import STATIC_REMEDIATION_HINTS, RemediationHint
-from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_PROPERTY_ENTRY_GROUPS
+from omnidriver.core.contracts.catalogue_paths import slot_key
+from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
 from omnidriver.cardiacfoam.common_dict_entries import PHYSICS_PROPERTY_ENTRIES
 from omnidriver.openfoam.control_dict import CONTROL_DICT_ENTRIES
-
-_PREFIX = "$ELECTRO_MODEL_COEFFS."
-
 
 def _addressable_leaves() -> set[str]:
     leaves: set[str] = set()
@@ -17,10 +15,9 @@ def _addressable_leaves() -> set[str]:
         leaves.add(e.driver_path)
     for e in PHYSICS_PROPERTY_ENTRIES:
         leaves.add(e.driver_path)
-    for group in ELECTRO_PROPERTY_ENTRY_GROUPS.values():
+    for group in ELECTRO_ENTRY_GROUPS.values():
         for e in group:
-            dp = e.driver_path
-            leaves.add(dp[len(_PREFIX):] if dp.startswith(_PREFIX) else dp)
+            leaves.add(slot_key(e.driver_path))
     return leaves
 
 

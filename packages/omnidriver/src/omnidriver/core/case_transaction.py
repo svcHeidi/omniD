@@ -4,12 +4,14 @@ The only module that writes a framework-authored case input; it moves bytes and 
 A case is a scratch copy a plan re-stages whole, so a commit a kill cut short is not journaled: a marker
 file beside the case's inputs says an edit began and did not end, and the next run of that case is refused
 until a plan restages it. Not guaranteed: several files becoming visible together to an outside reader, or control over
-writers outside the framework. A symlinked write target is refused outright.
+writers outside the framework. A write through a symlink is refused, except through a link to a file in its own
+directory (the option of a document a case keeps beside it), whose file is written.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import signal
 import sys
 from contextlib import ExitStack, contextmanager
@@ -54,9 +56,13 @@ def _resolve_target(case_root: Path, rendered_path: str) -> Path:
     root = Path(case_root).resolve()
     candidate = Path(case_root) / rendered_path
     if candidate.is_symlink():
-        raise CaseTransactionError(
-            f"{rendered_path!r} is a symlink; refusing to write through it"
-        )
+        name = os.readlink(candidate)
+        sibling = candidate.parent / name
+        if "/" in name or not sibling.is_file() or sibling.is_symlink():
+            raise CaseTransactionError(
+                f"{rendered_path!r} is a symlink to no file in its own directory; refusing to write through it"
+            )
+        candidate = sibling
     resolved = candidate.resolve()
     try:
         resolved.relative_to(root)

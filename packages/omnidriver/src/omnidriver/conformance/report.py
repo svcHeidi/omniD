@@ -49,7 +49,10 @@ def _regression(
     case = staged_case_path(native_case, repository, staging_root=work, flat=work / native_case.name)
     copy_repository_scripts(repository, native_case, staging_root=work)
     try:
-        _stage(record, cases_root=cases_root, staged_case_root=case, driver_context=driver_context, inputs=inputs)
+        _stage(
+            record, cases_root=cases_root, staged_case_root=case, driver_context=driver_context, study_by_source={},
+            inputs=inputs,
+        )
     except (TutorialRecordError, OSError) as exc:
         return {"status": "failed", "detail": f"the case could not be staged: {exc}", "case": str(case)}
     extra = driver_context.stack.call("get_regression_environment", native_case=native_case)

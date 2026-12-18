@@ -11,6 +11,7 @@ import pytest
 from foamlib import FoamFile
 
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
+from omnidriver.cardiacfoam.electro_files import read_electro_case
 from omnidriver.cardiacfoam.record_key_validation import record_key_validator
 from omnidriver.core.plugin_interface import KeyPartition, load_plugin_context
 from omnidriver.core.runtime.record_surface import ANY_KEY, record_key_partition
@@ -25,13 +26,14 @@ def _catalogue(case=CASE):
     return context.stack.call("get_record_key_catalog", case, driver_context=context)
 
 
-def test_the_coeffs_token_is_the_cases_own_solver_scope():
+def test_a_file_scope_token_is_stripped_and_only_the_files_the_case_holds_are_listed():
     keys = {(e["document"], e["key"]) for e in _catalogue()}
     assert not [k for k in keys if "$" in k[1]]
-    assert ("constant/electroProperties", "singleCellSolverCoeffs.tissue") in keys
-    assert ("constant/electroProperties", "myocardiumSolver") in keys
+    assert ("constant/ionicProperties", "tissue") in keys
+    assert ("constant/electroProperties", "electroModel") in keys
     assert ("constant/physicsProperties", "type") in keys
-    assert not [k for k in keys if k[1].startswith(("monodomainSolverCoeffs.", "bidomainSolverCoeffs."))]
+    held = {"constant/electroProperties", "constant/ionicProperties", "constant/physicsProperties"}
+    assert {document for document, _ in keys if document.startswith("constant/")} == held
 
 
 def test_every_system_document_of_the_case_is_listed_open_and_nothing_else_is():
@@ -57,7 +59,7 @@ def test_every_listed_key_the_case_holds_is_accepted_by_the_validator_with_its_k
             value = " ".join(str(word) for word in value)  # a scheme phrase is written as text; foamlib reads its words
         assert record_key_validator(entry["document"], key_path, value) == (entry["value_kind"], True), entry
         checked.append(entry["key"])
-    assert "singleCellSolverCoeffs.tissue" in checked and "myocardiumSolver" in checked
+    assert "tissue" in checked and "electroModel" in checked
 
 
 def test_the_catalogued_control_dict_keys_are_listed_with_their_bounds_beside_the_open_row():
@@ -87,27 +89,19 @@ def test_a_pre_pacing_file_the_case_holds_is_listed_by_the_keys_a_study_may_set(
     assert not [key for key in keys if "$" in key]
 
 
-def test_describe_rules_out_only_the_keys_the_cases_own_solver_excludes():
+def test_a_single_cell_case_rules_out_the_tissue_keys_and_says_why_once():
     plugin = CardiacFoamPlugin()
     listed = plugin.get_record_key_catalog(CASE, driver_context=None)
     partition = plugin.partition_record_keys(KeyPartition(active=listed), CASE)
-    assert partition.ruled_out, "a single-cell case rules out the keys of the other solvers"
-    assert ("constant/electroProperties", "singleCellSolverCoeffs.tissue") in {
-        (e["document"], e["key"]) for e in partition.active
-    }
-    def solvers(relation, item):
-        named = item.get(relation, {}).get("myocardiumSolver")
-        return None if named is None else [named] if isinstance(named, str) else named
-
-    for item in partition.ruled_out:
-        applicable, forbidden = solvers("applicable_when", item), solvers("forbidden_when", item)
-        assert (applicable is not None and "singleCellSolver" not in applicable) or "singleCellSolver" in (forbidden or []), item["key"]
-    # The other documents' keys stay active, with the case's value added.
-    assert [e for e in listed if e["document"] != "constant/electroProperties"] == [
+    assert partition.ruled_out, "a single-cell case rules out the keys only a tissue model reads"
+    assert ("constant/ionicProperties", "tissue") in {(e["document"], e["key"]) for e in partition.active}
+    # A document with no key ruled out or switched on by a block keeps its listing, with the case's value added.
+    judged = {e["document"] for e in partition.ruled_out} | {e["document"] for g in partition.reachable for e in g.keys}
+    assert [e for e in listed if e["document"] not in judged] == [
         {name: field for name, field in e.items() if name != "value"}
-        for e in partition.active if e["document"] != "constant/electroProperties"
+        for e in partition.active if e["document"] not in judged
     ]
-    assert len(partition.ruled_out_why) == 1 and "myocardiumSolver" in partition.ruled_out_why[0]
+    assert len(partition.ruled_out_why) == 1 and "electroModel" in partition.ruled_out_why[0]
     assert "catalog" not in partition.ruled_out_why[0] and "<record>" not in partition.ruled_out_why[0]
 
 
@@ -123,14 +117,15 @@ def _partition(case=SINGLE_CELL):
 
 def test_single_cell_lists_its_own_keys_active_and_its_features_reachable():
     partition = _partition()
-    active = {e["key"]: e for e in partition.active if e["document"] == "constant/electroProperties"}
-    assert active["singleCellSolverCoeffs.ionicModel"]["value"] == "TWorld"
-    assert active["singleCellSolverCoeffs.activeTensionModel"]["value"] == "LandNiedererTWorld"
-    assert active["singleCellSolverCoeffs.outputVariables.ionic.export"]["value"] == ["Vm", "cai"]
-    features = tuple(f"singleCellSolverCoeffs.{block}." for block in ("conductionNetworkDomains", "ecgDomains", "domainCouplings"))
-    assert not [key for key in active if key.startswith(features)]
+    active = {(e["document"], e["key"]): e for e in partition.active}
+    assert active[("constant/ionicProperties", "ionicModel")]["value"] == "TWorld"
+    assert active[("constant/activeTensionProperties", "activeTensionModel")]["value"] == "LandNiedererTWorld"
+    assert active[("constant/ionicProperties", "outputVariables.export")]["value"] == ["Vm", "cai"]
+    assert active[("constant/electroProperties", "activeTension")]["value"] is True
+    features = ("ionicModels.", "ionicHeterogeneity.", "ionicConstantOverrides.")
+    assert not [key for document, key in active if document == "constant/ionicProperties" and key.startswith(features)]
     names = {group.name for group in partition.reachable}
-    assert {"block:conductionNetworkDomains", "block:ecgDomains"} <= names
+    assert {"block:ionicModels", "block:ionicHeterogeneity", "block:ionicConstantOverrides"} <= names
     assert not [key for group in partition.reachable for key in group.enabled_by if key.startswith("$")]
 
 
@@ -166,17 +161,22 @@ def test_pre_pacing_is_judged_by_the_solver_of_its_case(tmp_path, folder, read):
         assert not active and "tolerance" in ruled_out
 
 
-def test_no_key_a_study_could_switch_on_is_ruled_out():
-    from omnidriver.cardiacfoam.record_key_validation import _ELECTRO_ENTRIES_BY_PATH
-    from omnidriver.cardiacfoam.validation import electro_rule_context
+@pytest.mark.parametrize("folder", [SINGLE_CELL, CASE], ids=["singleCell", "restitutionCurves_s1s2Protocol"])
+def test_only_a_key_the_cases_own_model_excludes_is_ruled_out(folder):
+    """No key a study could switch on: the one evaluator of the catalogue's relations finds an unmet model selector."""
+    from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
+    from omnidriver.cardiacfoam.record_key_validation import ELECTRO_ENTRIES_BY_PATH
     from omnidriver.openfoam.case_rules import judge_entry
 
-    context = electro_rule_context(SINGLE_CELL / "constant" / "electroProperties")
-    partition = _partition()
+    case = read_electro_case(folder)
+    partition = _partition(folder)
     assert partition.ruled_out
     for item in partition.ruled_out:
-        judged = judge_entry(_ELECTRO_ENTRIES_BY_PATH[item["driver_path"]], context, entries=_ELECTRO_ENTRIES_BY_PATH.values())
-        assert "myocardiumSolver" in judged.unmet, item["key"]
+        name = item["document"].rsplit("/", 1)[-1]
+        judged = judge_entry(
+            ELECTRO_ENTRIES_BY_PATH[item["driver_path"]], case.context(name), entries=ELECTRO_ENTRY_GROUPS[name],
+        )
+        assert {"electroModel", "myocardiumModel"} & set(judged.unmet), item["key"]
 
 
 @pytest.mark.parametrize("case", [SINGLE_CELL, CASE], ids=["singleCell", "restitutionCurves_s1s2Protocol"])
@@ -243,4 +243,4 @@ def test_each_reachable_catalog_call_of_a_case_folder_runs_as_given(capsys):
 def test_an_unknown_group_is_refused_by_name(capsys):
     status, printed = _cli(capsys, "catalog", "--group", "block:noSuchBlock")
     assert status == 1
-    assert "block:noSuchBlock" in printed["error"] and "block:ecgDomains" in printed["error"]
+    assert "block:noSuchBlock" in printed["error"] and "block:ionicModels" in printed["error"]

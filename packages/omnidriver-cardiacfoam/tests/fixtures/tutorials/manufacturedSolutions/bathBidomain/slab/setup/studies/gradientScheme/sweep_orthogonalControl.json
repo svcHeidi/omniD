@@ -1,0 +1,20 @@
+{
+  "base": {
+    "entry": "manufacturedBathBidomain",
+    "cases_root": "tutorials",
+    "parallel": true,
+    "mesh": "tet",
+    "system/controlDict:endTime": 0.02,
+    "system/controlDict:writeInterval": 0.02,
+    "system/fvSchemes:laplacianSchemes.default": "Gauss linear orthogonal",
+    "system/fvSchemes:snGradSchemes.default": "orthogonal"
+  },
+  "sweep": {
+    "mode": "zip",
+    "independent": {
+      "tetNumberCells": [20],
+      "system/controlDict:deltaT": [0.00224215],
+      "caseId": ["orthogonal_tet_N20"]
+    }
+  }
+}
