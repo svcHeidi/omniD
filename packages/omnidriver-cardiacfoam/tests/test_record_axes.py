@@ -2,8 +2,9 @@
 record's fixture case. A study option mirrors an option of the native ``Allrun``, so each row states what that
 ``Allrun`` makes of the same options (a value read back from the staged case on disk, a command of the planned
 workflow, a mesh's cell counts) and what it refuses; the numbers the ``Allrun`` computes are written from its own
-formulas. Records that take a mesh are previewed by ``test_idealized_heart_records``, and the files an option only
-links are ``test_record_variants``'. Nothing runs a solver."""
+formulas. Every axis of every record says, as ``describe`` shows it, what it sets. Records that take a mesh are
+previewed by ``test_idealized_heart_records``, and the files an option only links are ``test_record_variants``'.
+Nothing runs a solver."""
 from __future__ import annotations
 
 import re
@@ -155,20 +156,28 @@ BOX = [
 ]
 
 BOX_REFUSALS = [
-    *[_refusal(record, {"dimension": "4D"}, "'4D' is not one of") for record in (BIDOMAIN, BATH, PSEUDO_ECG, EIKONAL_ECG)],
+    *[
+        _refusal(record, {"dimension": "4D"}, "'dimension': '4D' is not one of")
+        for record in (BIDOMAIN, BATH, PSEUDO_ECG, EIKONAL_ECG)
+    ],
     _refusal(PSEUDO_ECG, {"dimension": "2D"}, "3D only"),  # -field anisotropic is 3D only
     _refusal(PSEUDO_ECG, {"field": "rotated"}, "rotated.*anisotropic.*fda"),
     *_not_one_of(EIKONAL_ECG, template="square"),
     _refusal(EIKONAL_ECG, {"electrodes": "three"}, "ecgProperties.three"),
     _refusal(EIKONAL_ECG, {"conductivity": "weird"}, "myocardiumProperties.weird"),
     _refusal("ionicHeterogeneity", {"variant": "bogus"}, "ionicProperties.bogus"),
-    _refusal(EIKONAL_ECG, {**TET, "dimension": "3D"}, "does not run"),
+    # The eikonal solver has no dimension key: -dim only picks blockMesh's dictionary, which a tet route never reads.
+    *[
+        _refusal(EIKONAL_ECG, {"mesh": route, "dimension": "3D"}, f"'dimension'.*step 'mesh'.*'{EIKONAL_ECG}' does not run")
+        for route in ("tet", "tet-errorLocalisation")
+    ],
     *[  # -mesh tet is 3D only
         _refusal(record, {**TET, "dimension": "2D", **study}, "(?i)tet.*3D|3D.*tet")
         for record, study in ((BIDOMAIN, {}), (BATH, {}), (PSEUDO_ECG, {"field": "fda"}))
     ],
     # -N and -seed are positive integers; -seed and the tet -N belong to gmsh, which only the tet route runs.
     _refusal(BIDOMAIN, {"numberCells": 0}, "must be more than 0"),
+    _refusal(BIDOMAIN, {**TET, "tetNumberCells": 0}, "must be more than 0"),
     _refusal(BIDOMAIN, {**TET, "tetNumberCells": -3}, "must be more than 0"),
     _refusal(BIDOMAIN, {**TET, "tetNumberCells": True}, "must be an integer"),
     _refusal(BIDOMAIN, {**TET, "seed": 0}, "must be more than 0"),
@@ -543,11 +552,13 @@ def _commands(report) -> dict[str, list[str]]:
 
 
 def _split(command: list[str]) -> tuple[list[str], dict[str, float]]:
-    """A command's words and its ``-setnumber`` constants, which gmsh reads as a set, as numbers."""
+    """A command's words and its ``-setnumber`` constants, which gmsh reads as a set, as numbers; a constant set twice
+    is refused, since only the last would count."""
     words, constants, rest = [], {}, iter(command)
     for word in rest:
         if word == "-setnumber":
             name = next(rest)
+            assert name not in constants, f"-setnumber {name} twice in {command}"
             constants[name] = float(next(rest))
         else:
             words.append(word)
@@ -611,17 +622,30 @@ def test_a_study_the_allrun_refuses_is_refused_before_anything_runs(record, stud
         _plan(record, study, tmp_path)
 
 
-TET_RECORDS = sorted(
-    name for name, record in TUTORIAL_RECORDS.items() if not record.inputs and "tet" in record.workflow_variants
-)
+#: Each record that plans and meshes with gmsh, and the study that selects its gmsh route.
+GMSH_ROUTES = {
+    name: {record.variant_selector: "tet"} if "tet" in record.workflow_variants else {}
+    for name, record in TUTORIAL_RECORDS.items()
+    if not record.inputs and any(step.step_id == "gmsh" for step in record.workflow_steps)
+}
+ZONE_FILES = {f"constant/polyMesh/{name}" for name in ("cellZones", "faceZones", "pointZones")}
 
 
-@pytest.mark.parametrize("record", TET_RECORDS)
-def test_the_tet_route_meshes_into_the_file_gmsh_to_foam_reads(record, tmp_path):
-    report, _case = _plan(record, {TUTORIAL_RECORDS[record].variant_selector: "tet"}, tmp_path)
+@pytest.mark.parametrize("record", sorted(GMSH_ROUTES))
+def test_the_gmsh_route_meshes_into_the_file_gmsh_to_foam_reads_which_writes_the_zones(record, tmp_path):
+    """A real gmshToFoam writes three zone files and a cell set per Physical Volume beyond the hex six (see
+    docs/solver-learning/cardiacfoam.md), so a later step may consume them."""
+    report, _case = _plan(record, GMSH_ROUTES[record], tmp_path)
 
     commands = _commands(report)
-    assert commands["gmshToFoam"] == ["gmshToFoam", commands["gmsh"][commands["gmsh"].index("-o") + 1]]
+    msh = commands["gmsh"][commands["gmsh"].index("-o") + 1]
+    assert commands["gmshToFoam"] == ["gmshToFoam", msh]
+    steps = {step["id"]: step for step in report.workflow_dag["steps"]}
+    paths = {artifact.artifact_id: artifact.path_pattern for artifact in report.expected_artifacts}
+    produced = {step: {paths[artifact] for artifact in steps[step]["produces"]} for step in ("gmsh", "gmshToFoam")}
+    assert msh in produced["gmsh"] and msh in steps["gmshToFoam"]["consumes"]
+    assert ZONE_FILES <= produced["gmshToFoam"]
+    assert any(path.startswith("constant/polyMesh/sets/") for path in produced["gmshToFoam"])
 
 
 @pytest.mark.parametrize(("old", "new", "pattern"), [
@@ -637,6 +661,19 @@ def test_a_native_stimulus_the_protocol_cannot_read_a_box_and_interval_from_is_r
 
     with pytest.raises(TutorialRecordError, match=pattern):
         _plan(CABLE, {"s1s2SpatialProtocol": {"n_s1": 5, "n_s2": 0, "end_time_buffer_s": 1.5}}, tmp_path, cases_root=cases)
+
+
+def test_a_cable_whose_vertices_are_not_written_out_refuses_dx_naming_what_it_cannot_read(tmp_path):
+    """``dx`` divides the extent the vertices span; vertices an ``#include`` brings in are not read."""
+    cases, relpath = tmp_path / "cases", TUTORIAL_RECORDS[CABLE].native_case_relpath
+    shutil.copytree(TUTORIALS / relpath, cases / relpath, symlinks=True)
+    mesh = cases / relpath / MESH
+    vertices = re.search(r"^vertices\s*\(.*?^\);\n", mesh.read_text(), re.MULTILINE | re.DOTALL).group(0)
+    (mesh.parent / "cableVertices").write_text(vertices)
+    mesh.write_text(mesh.read_text().replace(vertices, '#include "cableVertices"\n'))
+
+    with pytest.raises(TutorialRecordError, match="no parseable vertices/scale"):
+        _plan(CABLE, {"dx": 1e-4}, tmp_path, cases_root=cases)
 
 
 def test_an_ionic_model_the_case_cannot_take_is_refused_with_the_menu_of_the_models_it_takes(tmp_path):
@@ -673,6 +710,15 @@ def test_every_axis_of_every_record_that_plans_is_named_by_a_row():
     wanted = {(name, axis.name) for name, record in PLANNED.items() for axis in record.axes}
 
     assert wanted - named - LINKS_ONLY == set()
+
+
+def test_every_axis_of_every_record_says_in_describe_what_it_sets_and_the_niederer_lengths_are_metres():
+    described = {name: {axis.name: axis.to_json() for axis in record.axes} for name, record in TUTORIAL_RECORDS.items()}
+
+    assert [(name, axis) for name, axes in described.items() for axis, shown in axes.items()
+            if not shown["description"].strip()] == []
+    for axis in ("dx", "tetDx"):
+        assert (described[NIEDERER][axis]["unit"], described[NIEDERER][axis]["exclusive_minimum"]) == ("m", 0)
 
 
 def test_every_derivation_of_every_record_that_plans_is_read_back_or_refused_by_a_row():

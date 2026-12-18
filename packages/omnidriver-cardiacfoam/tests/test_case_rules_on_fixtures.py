@@ -1,8 +1,10 @@
 """Every rule cardiacFOAM's plugin judges a case by, met through ``plan --strict`` on a record's native case kept as a
 fixture (``fixtures/tutorials``): a study, or a one-key edit of a copied fixture when no study can reach the broken
-state, and the refusal names the document, the key and the rule. A rule a mesh decides is judged on the staged case
-once the slab mesh blockMesh would make (``fixtures/slab_mesh``) sits in it, by the stack's ``validate_run_semantics``,
-the check every plan, step and run passes. Nothing runs a solver."""
+state, and the refusal names the document, the key and the rule. An edit a record's signature would not take, or a
+case whose record takes a mesh, is judged by the case's own rules (``case_diagnostics``). Where a case reads a file
+its Allrun writes, or one it does not keep, another fixture case's file stands in. A rule a mesh decides is judged on
+the staged case once the slab mesh blockMesh would make (``fixtures/slab_mesh``) sits in it, by the stack's
+``validate_run_semantics``, the check every plan, step and run passes. Nothing runs a solver."""
 from __future__ import annotations
 
 import math
@@ -20,11 +22,13 @@ from omnidriver.core.tutorial_records import TutorialRecordError
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TUTORIALS = FIXTURES / "tutorials"
-ELECTRO, MYO, IONIC, CONDUCTION, ECG = (
-    f"constant/{name}Properties" for name in ("electro", "myocardium", "ionic", "conductionSystem", "ecg")
+ELECTRO, MYO, IONIC, CONDUCTION, ECG, ACTIVE_TENSION, PRE_PACING = (
+    f"constant/{name}Properties"
+    for name in ("electro", "myocardium", "ionic", "conductionSystem", "ecg", "activeTension", "prePacing")
 )
 CONTROL = "system/controlDict"
 NET = f"{CONDUCTION}:purkinjeNetwork."
+OTHER = f"{CONDUCTION}:otherNetwork."
 COUPLING = NET + "coupling."
 TEMPLATES = f"{ECG}:ECG.personalizedTemplates."
 AXIS = f"{IONIC}:ionicHeterogeneity.gradientAxes.apicobasal."
@@ -226,19 +230,70 @@ def test_a_study_that_breaks_a_rule_is_refused_naming_document_key_and_rule(reco
     ("niederer2011", GRADIENT),
     # beta carries no native constraint: validateGradientAxisConfig checks only scalingMin, scalingMax and variables.
     ("niederer2011", {**GRADIENT, AXIS + "beta": -1}),
+    # Transmural regions and a gradient axis compose in one cell model.
+    ("niederer2011", {**GRADIENT, f"{IONIC}:ionicHeterogeneity.mode": "namedRegions", f"{IONIC}:ionicHeterogeneity.field": "t"}),
     ("purkinjeRestitution2DAntegrade", {COUPLING + "pvjDelay": 0.005}),
     ("purkinjeRestitution2DMonodomain", {COUPLING + "pvjDelay": 0}),
     ("purkinjeRestitution2DMonodomain", {NET + "rootStimulus.node": 376}),
+    # A batched active-tension model always steps with explicit Euler (batchedActiveTensionModel::advanceSubstep), so
+    # no batchedIntegrator is asked of it, whatever the batched cell model beside it integrates with.
+    *[
+        ("singleCell", {
+            f"{ACTIVE_TENSION}:activeTensionModel": model, f"{ACTIVE_TENSION}:outputVariables.export": [],
+            "ionicModel": cell, f"{IONIC}:batchedIntegrator": "rushLarsen", f"{IONIC}:outputVariables.export": ["Vm"],
+        })
+        for model, cell in (
+            ("LandNiedererBatched", "TNNPcompactBatched"), ("LandNiedererTWorldBatched", "TWorldcompactBatched"),
+            ("NashPanfilovBatched", "TWorldcompactBatched"),
+        )
+    ],
+    # Every name of OpenFOAM's Foam::Time::writeControlNames.
+    *[
+        ("singleCell", {f"{CONTROL}:writeControl": control})
+        for control in ("none", "timeStep", "runTime", "adjustable", "adjustableRunTime", "clockTime", "cpuTime")
+    ],
 ])
 def test_the_same_case_with_its_companion_key_plans_clean(record, study, tmp_path):
     report, _ = _plan(record, tmp_path, study)
     assert report.status == "ok" and _clean(report) == []
 
 
-def test_a_networks_requirements_are_its_own_and_never_a_siblings(tmp_path):
-    found = _refused("purkinjeRestitution2DMonodomain", tmp_path, {f"{CONDUCTION}:otherNetwork.coupling.type": "reactionDiffusionPvjCoupler"}).diagnostics
-    _assert_names(found, CONDUCTION, "otherNetwork.coupling.couplingMode", "is required")
+def _assert_network_judged(found, field: str, fragment: str | None) -> None:
+    """``field`` of the second network is refused with ``fragment``, or not named when ``fragment`` is ``None``, and
+    nothing of the case's own network is."""
+    if fragment is None:
+        assert not [d for d in found if d.field == field]
+    else:
+        _assert_names(found, CONDUCTION, field, fragment)
     assert not [d.field for d in found if d.field.startswith("purkinjeNetwork.")]
+
+
+@pytest.mark.parametrize(("study", "field", "fragment"), [
+    ({OTHER + "coupling.type": "reactionDiffusionPvjCoupler"}, "otherNetwork.coupling.couplingMode", "is required"),
+    ({OTHER + "conductionSystemSolver": "eikonalSolver1D"}, "otherNetwork.purkinjeCV", "is required when <network>.conductionSystemSolver=eikonalSolver1D"),
+    # An eikonal network integrates no cell model.
+    ({OTHER + "conductionSystemSolver": "eikonalSolver1D"}, "otherNetwork.ionic.ionicModel", None),
+])
+def test_a_networks_requirements_are_its_own_and_never_a_siblings(study, field, fragment, tmp_path):
+    _assert_network_judged(_refused("purkinjeRestitution2DMonodomain", tmp_path, study).diagnostics, field, fragment)
+
+
+@pytest.mark.parametrize(("study", "field", "fragment"), [
+    ({OTHER + "chi": 1.0}, "otherNetwork.ionic.ionicModel", "is required when <network>.conductionSystemSolver in (monodomain1DSolver)"),
+    (
+        {OTHER + "coupling.type": "eikonalMonodomainPvjCoupler"}, "otherNetwork.coupling.type",
+        "'eikonalMonodomainPvjCoupler' is incompatible with myocardiumModel=monodomain + conductionSystemSolver=monodomain1DSolver",
+    ),
+    (
+        {OTHER + "coupling.couplingMode": "unidirectional"}, "otherNetwork.coupling.type",
+        "is required: myocardiumModel=monodomain + conductionSystemSolver=monodomain1DSolver; expected reactionDiffusionPvjCoupler",
+    ),
+    ({OTHER + "coupling.type": "reactionDiffusionPvjCoupler"}, "otherNetwork.coupling.type", None),
+])
+def test_a_network_that_names_no_solver_runs_the_default_whatever_its_sibling_runs(study, field, fragment, tmp_path):
+    """The antegrade case's network runs restitutionEikonalSolver1D; a second network that names no solver runs
+    monodomain1DSolver, and is judged by it alone."""
+    _assert_network_judged(_refused("purkinjeRestitution2DAntegrade", tmp_path, study).diagnostics, field, fragment)
 
 
 EDIT_REFUSALS = [
@@ -267,6 +322,14 @@ EDIT_REFUSALS = [
         "purkinjeRestitution2DMonodomain", CONDUCTION, "solver   RKF45;", "", {},
         CONDUCTION, "purkinjeNetwork.ionic.solver", "is required when <network>.ionic.ionicModel in (",
     ),
+    (
+        "purkinjeRestitution2DMonodomain", CONDUCTION, "ionicModel             BuenoOrovio;", "", {},
+        CONDUCTION, "purkinjeNetwork.ionic.ionicModel", "is required when <network>.conductionSystemSolver in (monodomain1DSolver)",
+    ),
+    (
+        "purkinjeRestitution2DMonodomain", IONIC, "cellZone      atria;", "", {},
+        IONIC, "ionicModels.atria.cellZone", "one of ionicModels.atria.cellZone, ionicModels.atria.field is required.",
+    ),
     ("singleCell", CONTROL, "endTime        2;", "", {}, CONTROL, "endTime", "endTime is required when stopAt=endTime."),
     ("singleCell", CONTROL, "writeInterval   100000000;", "", {}, CONTROL, "writeInterval", "one of writeFrequency, writeInterval is required."),
     # A Purkinje graph the solver stops on, and the coupling that reads it.
@@ -284,6 +347,10 @@ EDIT_REFUSALS = [
         {**NODES011, COUPLING + "pvjCouplingScheme": "implicit"},
         GRAPH, "pvjResistances", "the implicit scheme (pvjMapper::depositImplicitCoupling) stops on any other length",
     ),
+    (
+        "purkinjeRestitution2DAntegrade", "constant/purkinjeGraph", "(2 3 4);", "(2 3 4);\npvjResistances (150);", {},
+        "constant/purkinjeGraph", "pvjResistances", "eikonalMonodomainPvjCoupler reads one per junction, past the list's end",
+    ),
 ]
 
 
@@ -293,6 +360,19 @@ def test_a_case_edited_to_break_a_rule_is_refused_naming_document_key_and_rule(
 ):
     cases_root = _edited(tmp_path, _case_of(record), (document, old, new))
     _assert_names(_refused(record, tmp_path, study, cases_root).diagnostics, source, field, fragment)
+
+
+@pytest.mark.parametrize(("record", "edit", "study"), [
+    # A batched cell model builds no ODE solver, so the network's cell model asks for none.
+    ("purkinjeRestitution2DMonodomain", (CONDUCTION, "solver   RKF45;", ""), {NET + "ionic.ionicModel": "StewartcompactBatched"}),
+    # phiERefPoint is asked of a bidomain myocardium only under a verifier that reads it.
+    ("niederer2011Bidomain", (f"{MYO}.equal", "phiERefPoint", "//"), {}),
+    # eikonalMonodomainPvjCoupler reads one resistance per junction and leaves the rest.
+    ("purkinjeRestitution2DAntegrade", ("constant/purkinjeGraph", "(2 3 4);", "(2 3 4);\npvjResistances (150 150 150 150);"), {}),
+])
+def test_a_case_edited_within_the_rules_plans_clean(record, edit, study, tmp_path):
+    report, _ = _plan(record, tmp_path, study, _edited(tmp_path, _case_of(record), edit))
+    assert report.status == "ok" and _clean(report) == []
 
 
 def test_an_empty_external_stimulus_block_still_needs_its_corners(tmp_path):
@@ -315,6 +395,18 @@ CASE_ONLY = [
         ELECTRO, "torsoCoupling", "torsoCoupling is required when electroModel=electrophysiology.",
     ),
     (
+        "benchmarks/NiedererEtAl2011verification/monodomain", MYO, "myocardiumModel     monodomain;", "",
+        MYO, "myocardiumModel", "myocardiumModel is required.",
+    ),
+    (
+        "benchmarks/NiedererEtAl2011verification/monodomain", IONIC, "ionicModel    TNNPcompactBatched;", "",
+        IONIC, "ionicModel", "ionicModel is required when $ionicModels_present=False.",
+    ),
+    (
+        "manufacturedSolutions/monodomain/cube", MYO, "manufacturedAnisotropicMonodomainVerifier;", "manufacturedFDAMonodomainVerifier;",
+        ECG, "ECG.verificationModel.anisotropic", "anisotropic must match the tissue verifier",
+    ),
+    (
         "electrophysiologyProtocols/purkinjeRestitution2D/antegrade", CONDUCTION, "couplingMode            bidirectional;", "",
         CONDUCTION, "purkinjeNetwork.coupling.couplingMode", "purkinjeNetwork.coupling.couplingMode is required.",
     ),
@@ -331,6 +423,10 @@ CASE_ONLY = [
         "constant/prePacingProperties", "singleCellIonicModel", "singleCellIonicModel is 'NoSuchModel', not one of the values",
     ),
     (
+        "idealizedHeart/electroHeart/monodomain", "constant/prePacingProperties", "tolerance   1e-4;", "tolerance   1e-4;\nbatchedIntegrator rk4;",
+        "constant/prePacingProperties", "batchedIntegrator", "batchedIntegrator is 'rk4', not one of the values",
+    ),
+    (
         "idealizedHeart/electroHeart/monodomain", "constant/prePacingProperties", "    nstim2          0;\n}", "    nstim2          0;\n",
         "constant/prePacingProperties", "", "cannot be read: parsing failed",
     ),
@@ -343,10 +439,102 @@ def test_a_rule_only_the_case_itself_can_meet_is_named(case, document, old, new,
     _assert_names(case_diagnostics(cases_root / case), source, field, fragment)
 
 
+ELECTRO_HEART = "idealizedHeart/electroHeart/monodomain"
+
+
+def test_a_pre_pacing_region_is_judged_like_the_root(tmp_path):
+    region = (
+        "regions { epicardialCells { singleCellIonicModel NoSuchModel; maxBeats 5;"
+        " singleCellStimulus { stim_start 20; stim_period_S1 1000; } } }"
+    )
+    cases_root = _edited(tmp_path, ELECTRO_HEART, (PRE_PACING, "tolerance   1e-4;", f"tolerance   1e-4;\n{region}"))
+    found = {d.field: d.message for d in case_diagnostics(cases_root / ELECTRO_HEART) if d.source == PRE_PACING}
+    stimulus = "regions.epicardialCells.singleCellStimulus."
+    assert sorted(found) == [
+        "regions.epicardialCells.singleCellIonicModel", stimulus + "stim_amplitude", stimulus + "stim_duration",
+    ]
+    assert found["regions.epicardialCells.singleCellIonicModel"].startswith(
+        "regions.epicardialCells.singleCellIonicModel is 'NoSuchModel', not one of the values",
+    )
+    for key in ("stim_amplitude", "stim_duration"):
+        assert found[stimulus + key] == (
+            f"{stimulus}{key} is required when regions.<region_name>.$singleCellStimulus_present=True."
+        )
+
+
+def test_a_single_cell_reads_no_pre_pacing_and_is_not_judged_by_it(tmp_path):
+    cases_root = _edited(tmp_path, _case_of("singleCell"))
+    native = (TUTORIALS / ELECTRO_HEART / PRE_PACING).read_text()
+    (cases_root / _case_of("singleCell") / PRE_PACING).write_text(
+        native.replace("tolerance   1e-4;", "tolerance   1e-4;\nsingleCellIonicModel NoSuchModel;", 1),
+    )
+    assert case_diagnostics(cases_root / _case_of("singleCell")) == ()
+
+
+def test_a_bidomain_myocardium_couples_to_a_monodomain_network(tmp_path):
+    case = _case_of("purkinjeRestitution2DMonodomain")
+    cases_root = _edited(tmp_path, case, (MYO, "myocardiumModel     monodomain;", "myocardiumModel     bidomain;"))
+    assert not [d for d in case_diagnostics(cases_root / case) if d.field == "purkinjeNetwork.coupling.type"]
+
+
+# The eikonal heart's ECG with a complete template block: its myocardiumProperties holds the ionicHeterogeneity the
+# templates are weighted with.
+EIKONAL_HEART = "idealizedHeart/electroHeart/eikonal"
+SOLVER_LINE = "    ecgSolver eikonalECG;\n"
+TEMPLATE_BLOCK = SOLVER_LINE + (
+    "    personalizedTemplates\n    {\n        nBeats 10;\n        duration 0.6;\n        dt 1e-4;\n"
+    "        ionicModelConfig\n        {\n            ionicModel TWorldcompactBatched;\n"
+    "            singleCellStimulus { stim_start 20; stim_period_S1 1000; stim_duration 1; stim_amplitude 60; nstim2 0; }\n"
+    "        }\n    }\n"
+)
+TEMPLATE_KEYS = (
+    "ionicModelConfig.ionicModel", "duration", "dt", *(
+        f"ionicModelConfig.singleCellStimulus.{key}"
+        for key in ("stim_start", "stim_period_S1", "stim_duration", "stim_amplitude")
+    ),
+)
+
+
+@pytest.mark.parametrize(("old", "new", "field", "fragment"), [
+    (None, None, None, None),
+    ("nBeats 10;", "", "nBeats", "is required when <domain>.personalizedTemplates.$regionStates_present=False."),
+    # Region states seeded from a file stand in for the beats that pace them.
+    ("nBeats 10;", "regionStates system/setIonicRestartStateDict;", None, None),
+    (
+        "TWorldcompactBatched", "BuenoOrovio",
+        "ionicModelConfig.solver", "is required when <domain>.personalizedTemplates.ionicModelConfig.ionicModel in (",
+    ),
+    ("TWorldcompactBatched", "BuenoOroviocompactBatched", None, None),
+])
+def test_a_template_block_needs_what_its_generator_reads(old, new, field, fragment, tmp_path):
+    block = TEMPLATE_BLOCK if old is None else TEMPLATE_BLOCK.replace(old, new, 1)
+    cases_root = _edited(tmp_path, EIKONAL_HEART, (ECG, SOLVER_LINE, block))
+    found = case_diagnostics(cases_root / EIKONAL_HEART)
+    assert [d.field for d in found] == ([f"ECG.personalizedTemplates.{field}"] if field else [])
+    if field:
+        _assert_names(found, ECG, f"ECG.personalizedTemplates.{field}", fragment)
+
+
+def test_a_template_block_asks_its_keys_of_its_own_ecg_domain_only(tmp_path):
+    cases_root = _edited(tmp_path, EIKONAL_HEART)
+    path = cases_root / EIKONAL_HEART / ECG
+    text = path.read_text()
+    native = re.search(r"^ECG\n\{.*?^\}\n", text, flags=re.S | re.M).group(0)
+    templated = native.replace(SOLVER_LINE, SOLVER_LINE + "    personalizedTemplates { nBeats 3; }\n", 1)
+    path.write_text(text.replace(native, templated + "\nvest" + native.removeprefix("ECG"), 1))
+    found = case_diagnostics(cases_root / EIKONAL_HEART)
+    assert sorted(d.field for d in found) == sorted(f"ECG.personalizedTemplates.{key}" for key in TEMPLATE_KEYS)
+
+
 @pytest.mark.parametrize(("record", "edit", "study", "code", "source", "field", "fragment"), [
     (
         "niederer2011", (MYO, "solutionAlgorithm    implicit;", "solutionAlgorithm    implicit;\ntorsoCoupling none;"), {},
         "electro_key_misplaced", MYO, "torsoCoupling", "the catalogue places it in electroProperties",
+    ),
+    # An eikonal myocardium reads no cell model, so myocardiumProperties is no owner of its keys.
+    (
+        "niederer2011Eikonal", (MYO, "myocardiumModel     eikonal;", "myocardiumModel     eikonal;\nionicModel TNNP;"), {},
+        "electro_key_misplaced", MYO, "ionicModel", "the catalogue places it in ionicProperties",
     ),
     (
         "niederer2011", None, {f"{MYO}:tissue": "mCells"},
@@ -367,6 +555,17 @@ def test_a_note_or_warning_never_fails_the_plan_and_names_what_it_is_about(recor
     assert report.status == "ok" and _clean(report) == []
     noted = [d for d in report.plugin_diagnostics if d.code == code]
     assert [(d.source, d.field or None) for d in noted] == [(source, field)] and fragment in noted[0].message
+
+
+def test_an_eikonal_case_holding_ionic_properties_is_told_the_file_is_not_read(tmp_path):
+    case = _case_of("niederer2011Eikonal")
+    cases_root = _edited(tmp_path, case)
+    shutil.copy(TUTORIALS / _case_of("niederer2011") / IONIC, cases_root / case / IONIC)
+    report, _ = _plan("niederer2011Eikonal", tmp_path, cases_root=cases_root)
+    assert report.status == "ok" and _clean(report) == []
+    noted = [d for d in report.plugin_diagnostics if d.code == "electro_file_not_read"]
+    assert [(d.source, d.level) for d in noted] == [(IONIC, "info")]
+    assert "myocardiumModel eikonal integrates no cell model" in noted[0].message
 
 
 def test_a_network_solver_no_rule_covers_is_said_to_be_of_unknown_compatibility(tmp_path):
@@ -428,6 +627,25 @@ def test_a_graph_the_solver_reads_plans_clean(edits, tmp_path):
     cases_root = _edited(tmp_path, _case_of("manufacturedMonodomain1D3D"), *edits)
     report, _ = _plan("manufacturedMonodomain1D3D", tmp_path, NODES011, cases_root)
     assert report.status == "ok" and _clean(report) == []
+
+
+def test_an_absent_rpvj_waits_for_the_graph_the_allrun_writes(tmp_path):
+    """The shell's Allrun writes constant/purkinjeGraph, whose pvjResistances may stand in for rPvj."""
+    case = "manufacturedSolutions/monodomain/coupled1D3DShell"
+    cases_root = _edited(tmp_path, case, (CONDUCTION, "rPvj 1.0;", ""))
+    assert [d for d in case_diagnostics(cases_root / case) if d.level != "info"] == []
+
+
+@pytest.mark.parametrize(("coupler", "refused"), [("eikonalPvjCoupler", False), ("eikonalMonodomainPvjCoupler", True)])
+def test_a_short_resistance_list_is_refused_only_where_the_coupler_reads_it(coupler, refused, tmp_path):
+    """The eikonal sphere's Allrun writes its graph; the cube's eleven-node one stands in, holding one resistance for
+    its two junctions. eikonalPvjCoupler seeds the myocardium and reads no resistance."""
+    case = _case_of("manufacturedEikonal1D3DSphere")
+    cases_root = _edited(tmp_path, case, (CONDUCTION, "eikonalPvjCoupler;", f"{coupler};"))
+    graph = (TUTORIALS / _case_of("manufacturedMonodomain1D3D") / GRAPH).read_text()
+    (cases_root / case / "constant/purkinjeGraph").write_text(graph + "pvjResistances (150);\n")
+    found = [d.field for d in case_diagnostics(cases_root / case) if d.code in ("conduction_graph_invalid", "missing_rpvj")]
+    assert found == (["pvjResistances"] if refused else [])
 
 
 # The explicit junction term against the time step, and the junctions against the mesh. The purkinjeRestitution2D
@@ -577,7 +795,9 @@ def test_junctions_in_other_units_than_the_mesh_are_refused(tmp_path):
     )
 
 
-@pytest.mark.parametrize(("radius", "beyond", "refused"), [(None, 4e-4, False), (None, 8e-4, True), (1e-3, 8e-4, False)])
+@pytest.mark.parametrize(("radius", "beyond", "refused"), [
+    (None, 4e-4, False), (None, 8e-4, True), (1e-3, 8e-4, False), (1e-3, 1.2e-3, True),
+])
 def test_a_junction_beyond_the_pvj_radius_of_the_mesh_is_refused(radius, beyond, refused, tmp_path):
     study = {} if radius is None else {COUPLING + "pvjRadius": radius}
     _, found = _meshed("purkinjeRestitution2DMonodomain", tmp_path, study, (6, 6), (3, 3), (12 + beyond / CELL, 6))

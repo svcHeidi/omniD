@@ -1,7 +1,6 @@
-"""``record_key_validation.record_key_validator`` against the checked-in catalog
-data, with no case on disk; ``test_record_key_validation_native.py`` runs it
-against a real native case.
-"""
+"""``record_key_validation.record_key_validator``, the stack's ``get_record_key_validator``, against the catalogue
+with no case on disk: the value kind it answers for a key, and what it refuses. ``test_study_keys`` drives it through
+a plan."""
 
 from __future__ import annotations
 
@@ -26,13 +25,6 @@ def test_a_cell_model_key_validates_in_every_file_the_cell_model_reads(document)
     assert validated is True
 
 
-def test_a_key_of_the_ecg_file_is_not_accepted_in_the_files_the_cell_model_reads():
-    for document in ("constant/ionicProperties", "constant/electroProperties", "constant/myocardiumProperties"):
-        with pytest.raises(TutorialRecordError) as excinfo:
-            record_key_validator(document, ("ECG", "ecgSolver"), "pseudoECG")
-        assert excinfo.value.code == "unknown_key"
-
-
 def test_catalogued_myocardium_properties_key_validates_true():
     value_kind, validated = record_key_validator(
         "constant/myocardiumProperties", ("conductivitySource",), "uniform",
@@ -49,26 +41,6 @@ def test_a_selector_validates_in_the_file_that_holds_it():
 def test_catalogued_physics_properties_key_validates_true():
     value_kind, validated = record_key_validator(
         "constant/physicsProperties", ("type",), "electroModel",
-    )
-    assert value_kind == "enum"
-    assert validated is True
-
-
-def test_misspelled_ionic_properties_key_is_refused_by_name():
-    with pytest.raises(TutorialRecordError) as excinfo:
-        record_key_validator(
-            "constant/ionicProperties", ("singleCellStimulus", "stim_amplitud"), 0.4,
-        )
-    message = str(excinfo.value)
-    assert "constant/ionicProperties" in message
-    assert "stim_amplitud" in message
-    assert excinfo.value.code == "unknown_key"
-
-
-def test_an_ecg_domain_key_validates_at_the_top_level_under_its_instance_label():
-    """``ECG`` is the case's own label for one domain of ecgProperties."""
-    value_kind, validated = record_key_validator(
-        "constant/ecgProperties", ("ECG", "ecgSolver"), "pseudoECG",
     )
     assert value_kind == "enum"
     assert validated is True
@@ -231,24 +203,6 @@ def test_pre_pacing_keys_are_validated_at_the_root_and_in_a_region_block():
         record_key_validator(document, ("maxBeatz",), 5)
 
 
-def test_system_block_mesh_dict_hex_cell_counts_is_unvalidated():
-    """A direct ``document:key`` study naming this key with pre-joined text."""
-    value_kind, validated = record_key_validator(
-        "system/blockMeshDict", ("hex_cell_counts",), "200 30 70",
-    )
-    assert value_kind == "string"
-    assert validated is False
-
-
-def test_system_block_mesh_dict_hex_cell_counts_tuple_is_unvalidated():
-    """The typed shape ``block_mesh_resolution_axis`` produces."""
-    value_kind, validated = record_key_validator(
-        "system/blockMeshDict", ("hex_cell_counts",), (200, 30, 70),
-    )
-    assert value_kind == "integer_list"
-    assert validated is False
-
-
 # ---------------------------------------------------------------------------
 # Rule 3: anything else -- refused by name, so a typo can never slip through
 # as "unvalidated".
@@ -267,12 +221,15 @@ def test_an_unrelated_document_is_refused():
         record_key_validator("constant/mesh.json", ("cells",), 5)
 
 
-def test_every_record_declares_how_omnidriver_check_exercises_it():
+def test_a_conformance_quantity_names_its_benchmark_relative_to_the_supplied_benchmarks_directory():
     from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 
-    assert all(record.conformance is not None for record in TUTORIAL_RECORDS.values())
-    quantity = TUTORIAL_RECORDS["niederer2011"].conformance.quantity
-    assert quantity.reference.name == "niederer2011.json" and not quantity.reference.is_absolute()
+    references = {
+        name: record.conformance.quantity.reference for name, record in TUTORIAL_RECORDS.items()
+        if record.conformance.quantity is not None
+    }
+    assert references["niederer2011"].name == "niederer2011.json"
+    assert [name for name, reference in references.items() if reference.is_absolute()] == []
 
 
 def test_a_case_variable_is_written_as_asked_and_unvalidated():

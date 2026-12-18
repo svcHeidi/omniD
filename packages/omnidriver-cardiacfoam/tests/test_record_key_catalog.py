@@ -89,24 +89,12 @@ def test_a_pre_pacing_file_the_case_holds_is_listed_by_the_keys_a_study_may_set(
     assert not [key for key in keys if "$" in key]
 
 
-def test_describe_rules_out_only_the_keys_the_cases_own_model_excludes():
+def test_a_single_cell_case_rules_out_the_tissue_keys_and_says_why_once():
     plugin = CardiacFoamPlugin()
     listed = plugin.get_record_key_catalog(CASE, driver_context=None)
     partition = plugin.partition_record_keys(KeyPartition(active=listed), CASE)
     assert partition.ruled_out, "a single-cell case rules out the keys only a tissue model reads"
     assert ("constant/ionicProperties", "tissue") in {(e["document"], e["key"]) for e in partition.active}
-    selectors = read_electro_case(CASE).selectors
-
-    def values(relation, item, selector):
-        named = item.get(relation, {}).get(selector)
-        return None if named is None else [named] if isinstance(named, str) else named
-
-    def excludes(item, selector):
-        applicable, forbidden = values("applicable_when", item, selector), values("forbidden_when", item, selector)
-        return (applicable is not None and selectors.get(selector) not in applicable) or selectors.get(selector) in (forbidden or [])
-
-    for item in partition.ruled_out:
-        assert any(excludes(item, selector) for selector in ("electroModel", "myocardiumModel")), item["key"]
     # A document with no key ruled out or switched on by a block keeps its listing, with the case's value added.
     judged = {e["document"] for e in partition.ruled_out} | {e["document"] for g in partition.reachable for e in g.keys}
     assert [e for e in listed if e["document"] not in judged] == [
@@ -173,13 +161,15 @@ def test_pre_pacing_is_judged_by_the_solver_of_its_case(tmp_path, folder, read):
         assert not active and "tolerance" in ruled_out
 
 
-def test_no_key_a_study_could_switch_on_is_ruled_out():
+@pytest.mark.parametrize("folder", [SINGLE_CELL, CASE], ids=["singleCell", "restitutionCurves_s1s2Protocol"])
+def test_only_a_key_the_cases_own_model_excludes_is_ruled_out(folder):
+    """No key a study could switch on: the one evaluator of the catalogue's relations finds an unmet model selector."""
     from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
     from omnidriver.cardiacfoam.record_key_validation import ELECTRO_ENTRIES_BY_PATH
     from omnidriver.openfoam.case_rules import judge_entry
 
-    case = read_electro_case(SINGLE_CELL)
-    partition = _partition()
+    case = read_electro_case(folder)
+    partition = _partition(folder)
     assert partition.ruled_out
     for item in partition.ruled_out:
         name = item["document"].rsplit("/", 1)[-1]
