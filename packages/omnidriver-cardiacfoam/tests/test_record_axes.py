@@ -584,6 +584,8 @@ def _read(case: Path, slot: str):
     found = case_value(case, document, _path(key))
     if isinstance(found, tuple):  # a scheme: words and numbers
         return " ".join(map(str, found))
+    if hasattr(found, "tolist"):  # a list of numbers, which a newer foamlib reads as an array
+        return found.tolist()
     return (found.value, list(found.dimensions)) if hasattr(found, "dimensions") else found
 
 
