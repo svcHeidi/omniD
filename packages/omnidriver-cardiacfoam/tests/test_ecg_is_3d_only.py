@@ -1,22 +1,18 @@
-"""The ECG runs in 3D only: a 1D or 2D run removes the top-level ``ecgDomains`` block, so neither a record's step nor
-the predictor may expect an ECG file from it. ``manufacturedSolutions/monodomain/cube``'s electroProperties is the dictionary
-of cardiacFOAM's monodomain manufactured-solution cube tutorial, verbatim."""
+"""The ECG runs in 3D only: below 3D the Allrun links the root without it, so neither a record's step nor the plan's
+predicted artifacts may expect an ECG file from that run. Planned on the fixture of cardiacFOAM's monodomain
+manufactured-solution cube."""
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
 
-from omnidriver.cardiacfoam.artifacts_predictor import predict_cardiac_artifacts
-from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
-from omnidriver.core.plugin_interface import driver_context as _driver_context
-from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
-from omnidriver.openfoam.mutators import remove_foam_dict
+from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
+from omnidriver.core.plugin_interface import load_plugin_context
+from omnidriver.core.strict_planning import strict_plan
 
-_CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:ecg_is_3d_only")
-_ELECTRO = Path(__file__).parent / "fixtures" / "tutorials" / "manufacturedSolutions" / "monodomain" / "cube" / "constant" / "electroProperties"
+TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 
 
 def _is_ecg(path: str) -> bool:
@@ -25,16 +21,18 @@ def _is_ecg(path: str) -> bool:
 
 @pytest.mark.parametrize("record_name", ["manufacturedMonodomainPseudoECG", "manufacturedEikonalECG"])
 def test_no_step_declares_an_ecg_file(record_name):
-    record = _CTX.stack.call("get_tutorial_records")[record_name]
+    record = TUTORIAL_RECORDS[record_name]
     assert not [path for step in record.workflow_steps for path in step.produces if _is_ecg(path)]
 
 
-def test_the_ecg_is_predicted_only_while_the_case_has_it(tmp_path):
-    (tmp_path / "constant").mkdir()
-    properties = tmp_path / "constant" / "electroProperties"
-    shutil.copy(_ELECTRO, properties)
-    assert [a.path_pattern for a in predict_cardiac_artifacts(tmp_path, None) if _is_ecg(a.path_pattern)] == [
-        "postProcessing/pseudoECG.dat",
-    ]
-    remove_foam_dict(properties, "ecgDomains")
-    assert not [a.path_pattern for a in predict_cardiac_artifacts(tmp_path, None) if _is_ecg(a.path_pattern)]
+@pytest.mark.parametrize(("study", "predicted"), [
+    ({}, ["postProcessing/pseudoECG.dat"]),
+    # The anisotropic field is 3D only too, so a 2D run takes the FDA one.
+    ({"dimension": "2D", "field": "fda"}, []),
+])
+def test_the_ecg_file_is_predicted_only_for_a_run_that_has_the_ecg(study, predicted, tmp_path):
+    report = strict_plan(
+        "manufacturedMonodomainPseudoECG", overrides={"cases_root": str(TUTORIALS), **study},
+        scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
+    )
+    assert [a.path_pattern for a in report.expected_artifacts if _is_ecg(a.path_pattern)] == predicted

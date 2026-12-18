@@ -87,8 +87,11 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
     # selections, the documents it names and the regression script.
     niederer = cases_root / "benchmarks" / "NiedererEtAl2011verification" / "monodomain"
     _write(niederer / "constant" / "electroProperties", _foam_dictionary(
-        "myocardiumSolver monodomainSolver;\n"
-        "monodomainSolverCoeffs\n{\n    ionicModel TNNPcompactBatched;\n    batchedIntegrator rushLarsen;\n}\n"
+        "electroModel electrophysiology;\ntorsoCoupling none;\nconductionSystem no;\necg no;\n"
+    ))
+    _write(niederer / "constant" / "myocardiumProperties", _foam_dictionary("myocardiumModel monodomain;\n"))
+    _write(niederer / "constant" / "ionicProperties", _foam_dictionary(
+        "ionicModel TNNPcompactBatched;\nbatchedIntegrator rushLarsen;\n"
     ))
     _write(niederer / "regression" / "regressionTest.sh", "#!/bin/sh\n")
     slab = cases_root / "idealizedHeart" / "humanSlab"

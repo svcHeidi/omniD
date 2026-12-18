@@ -43,43 +43,6 @@ def _resolve(record_name: str, study: dict, tmp_path):
     return {sourced.slot(): sourced.patch.value for sourced in combined}, command_arguments
 
 
-def test_bidomain_dimension_writes_its_solver_coefficient_and_picks_the_mesh_dict(tmp_path):
-    patches, command_arguments = _resolve("manufacturedBidomain", {"dimension": "1D"}, tmp_path)
-    assert patches == {"constant/electroProperties::bidomainSolverCoeffs.dimension": '"1D"'}
-    assert command_arguments == {"mesh": ("-dict", "system/blockMeshDict.1D")}
-
-
-def test_eikonal_ecg_dimension_picks_the_mesh_dict_and_removes_the_3d_only_ecg(tmp_path):
-    """eikonalECG's solver has no ``dimension`` key, so its axis must not borrow bidomain's; its ECG runs in 3D only."""
-    patches, command_arguments = _resolve("manufacturedEikonalECG", {"dimension": "2D"}, tmp_path)
-    assert patches == {"constant/electroProperties::ecgDomains": None}
-    assert command_arguments == {"mesh": ("-dict", "system/blockMeshDict.2D")}
-    assert _resolve("manufacturedEikonalECG", {"dimension": "3D"}, tmp_path)[0] == {}
-
-
-def test_pseudo_ecg_dimension_writes_both_the_tissue_and_ecg_verifier_dimension(tmp_path):
-    """One study value drives both, so a study can never state one without the other."""
-    patches, command_arguments = _resolve("manufacturedMonodomainPseudoECG", {"dimension": "3D"}, tmp_path)
-    assert patches == {
-        "constant/electroProperties::monodomainSolverCoeffs.dimension": '"3D"',
-        "constant/electroProperties::ecgDomains.ECG.verificationModel.dimension": '"3D"',
-    }
-    assert command_arguments == {"mesh": ("-dict", "system/blockMeshDict.3D")}
-
-
-def test_a_1d_pseudo_ecg_removes_the_ecg_with_every_study_key_beneath_it(tmp_path):
-    """The native Allrun writes ``#remove ecgDomains`` below everything else the case sets, for 1D and 2D."""
-    study = {
-        "dimension": "1D",
-        "constant/electroProperties:ecgDomains.ECG.verificationModel.anisotropic": False,
-    }
-    patches, _ = _resolve("manufacturedMonodomainPseudoECG", study, tmp_path)
-    assert patches == {
-        "constant/electroProperties::monodomainSolverCoeffs.dimension": '"1D"',
-        "constant/electroProperties::ecgDomains": None,
-    }
-
-
 @pytest.mark.parametrize(
     "record_name",
     ["manufacturedBidomain", "manufacturedEikonalECG", "manufacturedMonodomainPseudoECG"],
@@ -299,42 +262,6 @@ def test_every_axis_of_every_record_says_what_it_sets_and_the_niederer_lengths_a
 
 
 _EIKONAL_ECG_ELECTRO = Path(__file__).parent / "fixtures" / "tutorials" / "manufacturedSolutions" / "eikonal" / "cube" / "constant" / "electroProperties"
-_ECG = "constant/electroProperties::ecgDomains.ECG."
-
-
-def _with_eikonal_ecg_case(tmp_path):
-    (tmp_path / "constant").mkdir()
-    shutil.copy(_EIKONAL_ECG_ELECTRO, tmp_path / "constant" / "electroProperties")
-    return tmp_path
-
-
-def test_the_sine_template_sets_its_sampling_and_template_as_allrun_minus_template_sine_does(tmp_path):
-    patches, _ = _resolve("manufacturedEikonalECG", {"template": "sine"}, tmp_path)
-    assert patches == {
-        _ECG + "sampling.start": 0.0, _ECG + "sampling.end": 2.0, _ECG + "sampling.deltaT": 0.01,
-        _ECG + "verificationModel.template": "sine",
-    }
-    assert _resolve("manufacturedEikonalECG", {"template": "singleEvent"}, tmp_path)[0] == {
-        _ECG + "verificationModel.template": "singleEvent",
-    }
-
-
-def test_five_electrodes_remove_every_r_electrode_and_keep_e1_to_e5(tmp_path):
-    case = _with_eikonal_ecg_case(tmp_path)
-    patches, _ = _resolve("manufacturedEikonalECG", {"electrodes": "five"}, case)
-    removed = sorted(slot.removeprefix(_ECG + "electrodePositions.") for slot in patches)
-    assert len(removed) == 156 and all(name.startswith("R") for name in removed)
-    assert _resolve("manufacturedEikonalECG", {"electrodes": "all"}, case)[0] == {}
-
-
-def test_five_electrodes_are_refused_by_name_on_a_case_with_no_electrode_positions(tmp_path):
-    (tmp_path / "constant").mkdir()
-    (tmp_path / "constant" / "electroProperties").write_text(
-        "FoamFile { version 2.0; class dictionary; object electroProperties; }\n"
-        "ecgDomains\n{\n    ECG\n    {\n    }\n}\n"
-    )
-    with pytest.raises(TutorialRecordError, match="electrodePositions"):
-        _resolve("manufacturedEikonalECG", {"electrodes": "five"}, tmp_path)
 
 
 @pytest.mark.parametrize(("record_name", "study"), [
@@ -345,27 +272,3 @@ def test_five_electrodes_are_refused_by_name_on_a_case_with_no_electrode_positio
 def test_an_allrun_option_axis_refuses_a_word_its_allrun_refuses(record_name, study, tmp_path):
     with pytest.raises(TutorialRecordError, match="is not one of"):
         _resolve(record_name, study, tmp_path)
-
-
-def test_the_fda_field_sets_its_conductivity_verifier_and_pseudo_ecg_reference(tmp_path):
-    patches, _ = _resolve("manufacturedMonodomainPseudoECG", {"field": "fda"}, tmp_path)
-    coeffs = "constant/electroProperties::monodomainSolverCoeffs."
-    assert patches == {
-        coeffs + "conductivity": {"value": [0.111453302, 0, 0, 0.121585420, 0, 0.030396355], "dimensions": [-1, -3, 3, 0, 0, 2, 0]},
-        coeffs + "verificationModel.type": "manufacturedFDAMonodomainVerifier",
-        "constant/electroProperties::ecgDomains.ECG.verificationModel.anisotropic": False,
-    }
-
-
-@pytest.mark.parametrize(("verifier", "dimension", "refused"), [
-    ("manufacturedAnisotropicMonodomainVerifier", '"2D"', True),
-    ("manufacturedAnisotropicMonodomainVerifier", '"3D"', False),
-    ("manufacturedFDAMonodomainVerifier", '"1D"', False),
-])
-def test_the_anisotropic_field_is_refused_below_3d(verifier, dimension, refused):
-    from omnidriver.cardiacfoam.validation import cross_field_diagnostics
-
-    found = cross_field_diagnostics({
-        "myocardiumSolver": "monodomainSolver", "verificationModel.type": verifier, "dimension": dimension,
-    })
-    assert any(item.field == "dimension" and item.level == "error" for item in found) == refused

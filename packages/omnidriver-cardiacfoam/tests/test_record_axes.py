@@ -684,3 +684,16 @@ def test_every_derivation_of_every_record_that_plans_is_read_back_or_refused_by_
         (name, derivation) for name, derivation in wanted
         if (name, DERIVED[derivation]) not in read and not (DERIVED[derivation] is None and name in refused)
     } == set()
+
+
+def test_a_case_with_no_chi_refuses_the_derivation_that_needs_it_by_name(tmp_path):
+    cases_root = tmp_path / "tutorials"
+    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
+    sphere = cases_root / TUTORIAL_RECORDS["manufacturedEikonal1D3DSphere"].native_case_relpath
+    myocardium = sphere / "constant" / "myocardiumProperties"
+    chi = "chi                 [ 0 -1 0 0 0 0 0 ] 140000;"
+    assert chi in myocardium.read_text()
+    myocardium.write_text(myocardium.read_text().replace(chi, ""))
+
+    with pytest.raises(TutorialRecordError, match=r"radialAllrun.*chi"):
+        _plan("manufacturedEikonal1D3DSphere", {}, tmp_path, cases_root=cases_root)

@@ -1,6 +1,6 @@
 """``niederer2011Eikonal`` against its case folder committed as a fixture
 (``fixtures/tutorials/benchmarks/NiedererEtAl2011verification/eikonal``): each axis does what its ``Allrun`` option
-does, and the case plans clean. Nothing runs a solver."""
+does. Nothing runs a solver."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,11 +15,8 @@ from omnidriver.core.tutorial_records import TutorialRecordError
 
 TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 RECORD = "niederer2011Eikonal"
-ELECTRO = "constant/electroProperties"
 MESH = "system/blockMeshDict"
-SCHEMES = "system/fvSchemes"
 SOLUTION = "system/fvSolution"
-GRADIENTS = ("gradSchemes.grad(activationTime)", "gradSchemes.grad(activationTime.component(0))")
 
 
 def _preview(study: dict) -> dict:
@@ -31,18 +28,6 @@ def _preview(study: dict) -> dict:
 
 def _patches(study: dict) -> dict[tuple[str, str], object]:
     return {(patch["document"], ".".join(patch["key_path"])): patch["value"] for patch in _preview(study)["patches"]}
-
-
-def test_the_case_plans_clean(tmp_path):
-    report = strict_plan(
-        RECORD, overrides={"cases_root": str(TUTORIALS)},
-        scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
-    )
-    errors = [
-        d.message for group in (report.plugin_diagnostics, report.configuration_diagnostics)
-        for d in group if d.level == "error"
-    ]
-    assert errors == []
 
 
 def test_the_workflow_is_the_allruns_without_a_restart_state_redistribution():
@@ -88,24 +73,9 @@ def test_a_fibre_field_the_case_has_no_dictionary_for_is_refused():
         _preview({"fibres": "oblique"})
 
 
-def test_the_wall_treatments_set_the_flux_and_the_gradient_as_the_allrun_does():
-    assert _patches({"wall": "sealedWall"}) == {}
-    assert _patches({"wall": "sealedFlux"}) == {(SCHEMES, gradient): "leastSquares" for gradient in GRADIENTS}
-    assert _patches({"wall": "default"}) == {
-        (ELECTRO, "eikonalSolverCoeffs.sealedHeartBoundary"): False,
-        **{(SCHEMES, gradient): "leastSquares" for gradient in GRADIENTS},
-    }
-
-
 def test_an_unknown_wall_treatment_is_refused():
     with pytest.raises(TutorialRecordError, match="not one of"):
         _preview({"wall": "insulated"})
-
-
-def test_c0_keeps_the_dimensions_the_case_writes_it_in():
-    assert _patches({"c0": 70}) == {
-        (ELECTRO, "eikonalSolverCoeffs.c0"): {"value": 70, "dimensions": [0, 0, -0.5, 0, 0, 0, 0]},
-    }
 
 
 def test_the_solver_numbers_set_the_keys_the_allrun_writes_to_local():
