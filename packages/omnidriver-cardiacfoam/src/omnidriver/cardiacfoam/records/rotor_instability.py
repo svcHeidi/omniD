@@ -19,6 +19,7 @@ _ROTOR_POINTS_FUNCTION = "rotorpoints"
 SIGNATURE = CaseSignature(
     selections={
         electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "conductionSystem"): False,
         electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
         electro_slot(IONIC_PROPERTIES, "ionicModel"): "BuenoOrovio",
         electro_slot(MYOCARDIUM_PROPERTIES, "solutionAlgorithm"): "explicit",

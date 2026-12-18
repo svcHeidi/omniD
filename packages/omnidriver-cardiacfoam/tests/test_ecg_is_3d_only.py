@@ -1,5 +1,5 @@
 """The ECG runs in 3D only: a 1D or 2D run removes the top-level ``ecgDomains`` block, so neither a record's step nor
-the predictor may expect an ECG file from it. ``fixtures/case_signature/cube/electroProperties`` is the dictionary
+the predictor may expect an ECG file from it. ``manufacturedSolutions/monodomain/cube``'s electroProperties is the dictionary
 of cardiacFOAM's monodomain manufactured-solution cube tutorial, verbatim."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
 from omnidriver.openfoam.mutators import remove_foam_dict
 
 _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:ecg_is_3d_only")
-_ELECTRO = Path(__file__).parent / "fixtures" / "case_signature" / "cube" / "electroProperties"
+_ELECTRO = Path(__file__).parent / "fixtures" / "tutorials" / "manufacturedSolutions" / "monodomain" / "cube" / "constant" / "electroProperties"
 
 
 def _is_ecg(path: str) -> bool:

@@ -309,7 +309,7 @@ def test_ecg_anisotropic_yes_rejected_when_tissue_verifier_is_not_anisotropic():
     assert any("must match the tissue verifier" in d.message for d in diagnostics)
 
 
-_CUBE = Path(__file__).parent / "fixtures" / "case_signature" / "cube"
+_CUBE = Path(__file__).parent / "fixtures" / "tutorials" / "manufacturedSolutions" / "monodomain" / "cube" / "constant"
 
 
 def _cube_case(tmp_path, *, anisotropic: str) -> Path:

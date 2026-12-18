@@ -1,0 +1,17 @@
+{
+  "base": {
+    "entry": "manufacturedBidomain",
+    "cases_root": "tutorials",
+    "parallel": true,
+    "mesh": "tet"
+  },
+  "sweep": {
+    "mode": "zip",
+    "independent": {
+      "system/fvSchemes:gradSchemes.default": ["leastSquares", "leastSquares", "Gauss linear", "Gauss linear"],
+      "system/fvSolution:solvers.\"phiE|phiEFinal|phiI|phiIFinal\".tolerance": [1e-06, 1e-15, 1e-06, 1e-15],
+      "tetNumberCells": [40, 40, 40, 40],
+      "caseId": ["leastSquares_tol1e-6_tet_N40", "leastSquares_tol1e-15_tet_N40", "GaussLinear_tol1e-6_tet_N40", "GaussLinear_tol1e-15_tet_N40"]
+    }
+  }
+}

@@ -870,7 +870,7 @@ _FIXTURES = Path(__file__).parent / "fixtures"
 
 # Each turns ``conductionSystem`` on in its root and declares a network in conductionSystemProperties.
 _PURKINJE_TUTORIAL_CONSTANTS = (
-    pytest.param(_FIXTURES / "case_signature" / "coupled1D3DCube", id="coupled1D3DCube"),
+    pytest.param(_FIXTURES / "tutorials" / "manufacturedSolutions" / "monodomain" / "coupled1D3DCube" / "constant", id="coupled1D3DCube"),
     pytest.param(
         _FIXTURES / "tutorials" / "electrophysiologyProtocols" / "purkinjeRestitution2D" / "antegrade" / "constant",
         id="purkinjeRestitution2D",

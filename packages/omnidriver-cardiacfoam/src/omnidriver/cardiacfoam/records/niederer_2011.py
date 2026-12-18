@@ -311,6 +311,7 @@ def _fv_solution_axis(
 EIKONAL_SIGNATURE = CaseSignature(
     selections={
         electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
+        electro_slot(ELECTRO_PROPERTIES, "conductionSystem"): False,
         electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "eikonal",
         electro_slot(MYOCARDIUM_PROPERTIES, "conductivitySource"): "field",
         electro_slot(MYOCARDIUM_PROPERTIES, "eikonalAdvectionDiffusionApproach"): True,

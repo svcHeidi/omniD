@@ -298,7 +298,7 @@ def test_every_axis_of_every_record_says_what_it_sets_and_the_niederer_lengths_a
         assert (niederer[name]["unit"], niederer[name]["exclusive_minimum"]) == ("m", 0)
 
 
-_EIKONAL_ECG_ELECTRO = Path(__file__).parent / "fixtures" / "eikonal_ecg" / "electroProperties"
+_EIKONAL_ECG_ELECTRO = Path(__file__).parent / "fixtures" / "tutorials" / "manufacturedSolutions" / "eikonal" / "cube" / "constant" / "electroProperties"
 _ECG = "constant/electroProperties::ecgDomains.ECG."
 
 
