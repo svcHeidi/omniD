@@ -1,6 +1,5 @@
-"""The records over ``purkinjeRestitution2D``, one per variant, against the case folder committed as a fixture
-(its ``constant/`` and ``system/``): each plans clean and stages its variant's dictionaries under the names the
-solver reads. Nothing runs a solver."""
+"""The records over ``purkinjeRestitution2D``, one per sibling case folder committed as a fixture: each plans
+clean and stages its own folder's dictionaries. Nothing runs a solver."""
 from __future__ import annotations
 
 import re
@@ -21,6 +20,11 @@ PURKINJE_RECORDS = {
     "monodomain": "purkinjeRestitution2DMonodomain",
 }
 
+_STAGED_DOCUMENTS = (
+    "constant/electroProperties", "constant/myocardiumProperties", "constant/ionicProperties",
+    "constant/conductionSystemProperties", "system/controlDict",
+)
+
 
 def _plan(record: str, tmp_path, study: dict | None = None):
     return strict_plan(
@@ -30,10 +34,10 @@ def _plan(record: str, tmp_path, study: dict | None = None):
 
 
 @pytest.mark.parametrize("variant, record", sorted(PURKINJE_RECORDS.items()))
-def test_a_purkinje_record_stages_its_variants_dictionaries_under_the_names_the_solver_reads(variant, record, tmp_path):
+def test_a_purkinje_record_stages_its_own_case_folders_dictionaries(variant, record, tmp_path):
     case_root = Path(_plan(record, tmp_path).launch["case_root"])
-    for document in ("constant/electroProperties", "system/controlDict"):
-        assert (case_root / document).read_text() == (PURKINJE_2D / f"{document}.{variant}").read_text()
+    for document in _STAGED_DOCUMENTS:
+        assert (case_root / document).read_text() == (PURKINJE_2D / variant / document).read_text()
 
 
 def test_the_monodomain_variant_alone_can_advance_the_network_without_the_tissue():
@@ -43,7 +47,7 @@ def test_the_monodomain_variant_alone_can_advance_the_network_without_the_tissue
     }
     assert record.default_variant == "coupled"
     [graph_only] = [step for step in record.workflow_steps if step.step_id == "solveGraphOnly"]
-    assert graph_only.command == ("runPurkinjeGraph", "-conductionDomain", "purkinjeNetwork")
+    assert graph_only.command == ("runPurkinjeGraph", "-network", "purkinjeNetwork")
     for other in ("antegrade", "retrograde"):
         assert not TUTORIAL_RECORDS[PURKINJE_RECORDS[other]].workflow_variants
 

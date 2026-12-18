@@ -15,15 +15,16 @@ _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source=
 
 def _cardiac_case(root: Path) -> Path:
     (root / "constant").mkdir(parents=True)
-    (root / "constant" / "electroProperties").write_text(
-        "myocardiumSolver monodomainSolver;\n"
-    )
+    (root / "constant" / "electroProperties").write_text("electroModel electrophysiology;\n")
+    (root / "constant" / "myocardiumProperties").write_text("myocardiumModel monodomain;\n")
+    (root / "constant" / "ionicProperties").write_text("ionicModel TNNP;\n")
     return root
 
 
 def test_cardiac_plugin_exposes_its_fixed_fields(tmp_path: Path) -> None:
     resolved = _CTX.stack.call("resolve_case_models", _cardiac_case(tmp_path))
-    assert resolved["solver"] == "monodomainSolver"
+    assert resolved["solver"] == "monodomain"
+    assert resolved["ionic_model"] == "TNNP"
     electro = _CTX.stack.call("get_samplable_fields", resolved)["region0"]
     assert "Vm" in electro
     assert "activationTime" in electro

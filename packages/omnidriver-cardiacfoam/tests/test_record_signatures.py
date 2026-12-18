@@ -15,16 +15,16 @@ import pytest
 from omnidriver.core.case_signature import resolve_record_case
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.repository import Repository
-from omnidriver.core.tutorial_records import TutorialRecordError, resolve_record_inputs
+from omnidriver.core.tutorial_records import TutorialRecordError
 
 from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 
 _TUTORIALS = Path(__file__).parent / "fixtures" / "tutorials"
 
-#: The records whose case folder the fixtures hold.
+#: The records whose case folder the fixtures hold with the dictionaries its signature reads.
 _FIXTURED = {
     name: record for name, record in TUTORIAL_RECORDS.items()
-    if record.native_case_relpath and (_TUTORIALS / record.native_case_relpath / "constant").is_dir()
+    if record.native_case_relpath and (_TUTORIALS / record.native_case_relpath / "constant" / "electroProperties").is_file()
 }
 
 
@@ -57,18 +57,10 @@ def test_a_record_finds_its_own_case_among_the_moved_siblings(name, moved_root):
     assert found.native_case_relpath == where[record.native_case_relpath]
 
 
-def test_the_variant_inputs_of_a_moved_case_follow_it(moved_root):
-    root, where = moved_root
-    record = TUTORIAL_RECORDS["purkinjeRestitution2DRetrograde"]
-    found, _ = resolve_record_case(record, root, driver_context=load_plugin_context("cardiacfoam"))
-    (resolved,) = resolve_record_inputs(found, None, cases_root=root)
-    assert resolved.path == root / where[record.native_case_relpath]
-
-
-def test_a_purkinje_variant_is_found_only_where_its_own_dictionary_is(tmp_path):
+def test_a_purkinje_variant_is_found_only_where_its_own_case_is(tmp_path):
     case = tmp_path / "somewhere"
     shutil.copytree(_TUTORIALS / "electrophysiologyProtocols" / "purkinjeRestitution2D", case)
-    (case / "constant" / "electroProperties.retrograde").unlink()
+    shutil.rmtree(case / "retrograde")
     context = load_plugin_context("cardiacfoam")
     for name in ("purkinjeRestitution2DAntegrade", "purkinjeRestitution2DMonodomain"):
         _, resolution = resolve_record_case(TUTORIAL_RECORDS[name], tmp_path, driver_context=context)
@@ -78,25 +70,25 @@ def test_a_purkinje_variant_is_found_only_where_its_own_dictionary_is(tmp_path):
     assert refused.value.code == "record_case_not_found"
 
 
-#: cardiacFOAM's ``constant/electroProperties`` of eikonal cases selecting the cable's solver, verbatim: the
-#: ``configurationChecks/variants`` ``eikonalECG`` and ``eikonalPurkinje``, and ``manufacturedSolutions/eikonal/cube``.
+#: cardiacFOAM's electro files of eikonal cases selecting the cable's solver, verbatim: the ``configurationChecks/variants``
+#: ``eikonalECG`` and ``eikonalPurkinje``, and ``manufacturedSolutions/eikonal/cube``.
+_FIXTURES = Path(__file__).parent / "fixtures"
 _EIKONAL_SIBLINGS = {
-    "eikonalECG": Path(__file__).parent / "fixtures" / "case_signature" / "eikonalECG" / "electroProperties",
-    "eikonalPurkinje": Path(__file__).parent / "fixtures" / "case_signature" / "eikonalPurkinje" / "electroProperties",
-    "eikonalCube": Path(__file__).parent / "fixtures" / "eikonal_ecg" / "electroProperties",
+    "eikonalECG": _FIXTURES / "case_signature" / "eikonalECG",
+    "eikonalPurkinje": _FIXTURES / "case_signature" / "eikonalPurkinje",
+    "eikonalCube": _FIXTURES / "eikonal_ecg",
 }
 _CABLE = TUTORIAL_RECORDS["cable1DEikonalCV"]
 
 
-def _eikonal_case(root: Path, relpath: str, electro_properties: Path) -> None:
-    (root / relpath / "constant").mkdir(parents=True)
-    shutil.copy(electro_properties, root / relpath / "constant" / "electroProperties")
+def _eikonal_case(root: Path, relpath: str, electro_files: Path) -> None:
+    shutil.copytree(electro_files, root / relpath / "constant", symlinks=True)
 
 
 def test_the_eikonal_cable_is_told_from_eikonal_cases_selecting_its_solver_by_what_they_add(tmp_path):
     shutil.copytree(_TUTORIALS / _CABLE.native_case_relpath, tmp_path / "moved" / "cable")
-    for name, electro_properties in _EIKONAL_SIBLINGS.items():
-        _eikonal_case(tmp_path, name, electro_properties)
+    for name, electro_files in _EIKONAL_SIBLINGS.items():
+        _eikonal_case(tmp_path, name, electro_files)
     context = load_plugin_context("cardiacfoam")
     found, resolution = resolve_record_case(_CABLE, tmp_path, driver_context=context)
     assert resolution["by"] == "signature" and found.native_case_relpath == "moved/cable"
@@ -108,13 +100,13 @@ def test_a_verified_eikonal_case_at_the_cables_path_differs(tmp_path):
         resolve_record_case(_CABLE, tmp_path, driver_context=load_plugin_context("cardiacfoam"))
     assert refused.value.code == "record_case_differs"
     detail = refused.value.diagnostics[0].detail
-    assert "constant/electroProperties:eikonalSolverCoeffs.verificationModel.type" in detail["differs"]
-    assert detail["declares"]["constant/electroProperties:ecgDomains"] == "present"
+    assert "constant/myocardiumProperties:verificationModel.type" in detail["differs"]
+    assert detail["declares"]["constant/electroProperties:ecg"] == "yes"
 
 
 def test_the_cables_dictionary_among_configuration_checks_is_skipped_only_when_the_repository_says_so(tmp_path):
     shutil.copytree(_TUTORIALS / _CABLE.native_case_relpath, tmp_path / "moved" / "cable")
-    _eikonal_case(tmp_path, "checks/eikonal", _TUTORIALS / _CABLE.native_case_relpath / "constant" / "electroProperties")
+    _eikonal_case(tmp_path, "checks/eikonal", _TUTORIALS / _CABLE.native_case_relpath / "constant")
     context = load_plugin_context("cardiacfoam")
     with pytest.raises(TutorialRecordError) as refused:
         resolve_record_case(_CABLE, tmp_path, driver_context=context)

@@ -1,6 +1,6 @@
-"""The ionic-model axis: a model name gives ``<solver>Coeffs.ionicModel`` plus the catalog's
+"""The ionic-model axis: a model name gives ``ionicProperties``' ``ionicModel`` plus the catalog's
 ``singleCellStimulus.stim_amplitude``, refusing a model with no amplitude or one the catalog
-does not know. It is a builder; each record supplies the document and scope."""
+does not know. It is a builder; each record supplies the file that holds the stimulus."""
 
 from __future__ import annotations
 
@@ -11,18 +11,18 @@ import pytest
 from omnidriver.cardiacfoam.records.ionic_model_axis import ionic_model_axis
 from omnidriver.core.tutorial_records import TutorialRecordError
 
-_DOCUMENT = "constant/electroProperties"
-_SCOPE = ("singleCellSolverCoeffs",)
+_STIMULUS_DOCUMENT = "constant/electroProperties"
+_IONIC_DOCUMENT = "constant/ionicProperties"
 
 
 def _axis():
-    return ionic_model_axis("ionicModel", document=_DOCUMENT, scope=_SCOPE)
+    return ionic_model_axis("ionicModel", stimulus_document=_STIMULUS_DOCUMENT)
 
 
 def _staged_case(tmp_path: Path) -> Path:
     case_root = tmp_path / "case"
     (case_root / "constant").mkdir(parents=True)
-    (case_root / "constant" / "electroProperties").write_text("myocardiumSolver singleCellSolver;\n")
+    (case_root / "constant" / "electroProperties").write_text("electroModel singleCell;\n")
     return case_root
 
 
@@ -39,11 +39,11 @@ def test_a_known_model_produces_ionic_model_and_stim_amplitude_patches(tmp_path)
     result = axis.resolve("TWorld", case_root)
 
     by_key_path = {patch.key_path: patch for patch in result.patches}
-    assert by_key_path[("singleCellSolverCoeffs", "ionicModel")].value == "TWorld"
-    assert by_key_path[("singleCellSolverCoeffs", "ionicModel")].document == _DOCUMENT
-    stim = by_key_path[("singleCellSolverCoeffs", "singleCellStimulus", "stim_amplitude")]
+    assert by_key_path[("ionicModel",)].value == "TWorld"
+    assert by_key_path[("ionicModel",)].document == _IONIC_DOCUMENT
+    stim = by_key_path[("singleCellStimulus", "stim_amplitude")]
     assert stim.value == 60.0
-    assert stim.document == _DOCUMENT
+    assert stim.document == _STIMULUS_DOCUMENT
 
 
 def test_bueno_orovio_confirms_the_native_amplitude(tmp_path):
@@ -53,7 +53,7 @@ def test_bueno_orovio_confirms_the_native_amplitude(tmp_path):
     result = axis.resolve("BuenoOrovio", case_root)
 
     by_key_path = {patch.key_path: patch for patch in result.patches}
-    stim = by_key_path[("singleCellSolverCoeffs", "singleCellStimulus", "stim_amplitude")]
+    stim = by_key_path[("singleCellStimulus", "stim_amplitude")]
     assert stim.value == 0.4
 
 

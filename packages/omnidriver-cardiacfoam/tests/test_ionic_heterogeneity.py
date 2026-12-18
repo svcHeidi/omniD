@@ -90,23 +90,26 @@ def test_manufactured_models_do_not_support_gradient_axis_heterogeneity():
 
 # dict_entries
 
+_TOP = "$IONIC.ionicHeterogeneity."
+_BLOCK = "$IONIC.ionicModels.<block>.ionicHeterogeneity."
+_GRADIENT_AXES = "gradientAxes.<axis_name>."
+
+
+def _ionic_entries(prefix):
+    from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
+    return [e for e in ELECTRO_ENTRY_GROUPS["ionicProperties"] if e.driver_path.startswith(prefix)]
+
+
 def _het_entries():
-    from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_PROPERTY_ENTRY_GROUPS
-    return ELECTRO_PROPERTY_ENTRY_GROUPS["ionic_heterogeneity"]
+    return _ionic_entries(_TOP)
 
 
 def _transmural_entries():
-    return [
-        e for e in _het_entries()
-        if not e.driver_path.startswith("$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.gradientAxes.")
-    ]
+    return [e for e in _het_entries() if not e.driver_path.startswith(_TOP + _GRADIENT_AXES)]
 
 
 def _gradient_axes_entries():
-    return [
-        e for e in _het_entries()
-        if e.driver_path.startswith("$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.gradientAxes.")
-    ]
+    return [e for e in _het_entries() if e.driver_path.startswith(_TOP + _GRADIENT_AXES)]
 
 
 def test_all_thirteen_heterogeneity_entries_exist():
@@ -124,24 +127,29 @@ def test_all_thirteen_heterogeneity_entries_exist():
         "regions.<region_name>.cellZone",
         "regions.<region_name>.range",
     )
-    expected = {
-        f"$ELECTRO_MODEL_COEFFS.ionicHeterogeneity.{leaf}"
-        for leaf in (*transmural_leaves, *ga_leaves, *region_leaves)
-    }
+    expected = {f"{_TOP}{leaf}" for leaf in (*transmural_leaves, *ga_leaves, *region_leaves)}
     assert paths == expected
 
 
-def test_transmural_entries_gated_to_spatial_solvers():
+def test_each_ionic_models_block_holds_the_same_heterogeneity_entries():
+    by_leaf = {e.driver_path.removeprefix(_TOP): e for e in _het_entries()}
+    in_block = {e.driver_path.removeprefix(_BLOCK): e for e in _ionic_entries(_BLOCK)}
+    assert set(in_block) == set(by_leaf)
+    for leaf, entry in in_block.items():
+        assert entry.required is by_leaf[leaf].required, leaf
+        assert entry.enum_values == by_leaf[leaf].enum_values, leaf
+
+
+def test_transmural_entries_apply_to_a_single_cell_as_well_as_to_tissue():
     for e in _transmural_entries():
-        assert e.applicable_when.get("$ionicHeterogeneity_supported") is True, e.driver_path
+        assert "myocardiumModel" not in e.applicable_when, e.driver_path
+        assert not e.forbidden_when, e.driver_path
 
 
 def test_gradient_axes_entries_gated_to_monodomain_and_bidomain():
-    """Only these reach ``myocardiumDomainInterface::New()``; eikonalSolver returns early and singleCellSolver bypasses it."""
+    """Only these reach ``myocardiumDomainInterface::New()``; the eikonal model reads no ionicProperties and a single cell bypasses it."""
     for e in _gradient_axes_entries():
-        assert e.applicable_when.get("myocardiumSolver") == (
-            "monodomainSolver", "bidomainSolver",
-        ), e.driver_path
+        assert e.applicable_when.get("myocardiumModel") == ("monodomain", "bidomain"), e.driver_path
 
 
 def test_heterogeneity_enum_values():
@@ -160,7 +168,7 @@ def test_gradient_axes_numeric_constraints():
 def test_heterogeneity_entries_are_optional_except_what_a_declared_axis_must_set():
     axis_keys = {"field", "beta", "scalingMin", "scalingMax", "variables"}
     for e in _het_entries():
-        under_axis = ".gradientAxes.<axis_name>." in e.driver_path
+        under_axis = f".{_GRADIENT_AXES}" in e.driver_path
         assert e.required is (under_axis and e.driver_path.rsplit(".", 1)[-1] in axis_keys), e.driver_path
 
 
@@ -173,7 +181,7 @@ def _run(physics: dict) -> dict:
 
 def test_heterogeneity_with_incapable_model_is_error():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "monodomainFDAManufactured",
         "tissue": "manufactured",
         "ionicHeterogeneity.field": "t",
@@ -186,7 +194,7 @@ def test_heterogeneity_with_incapable_model_is_error():
 
 def test_heterogeneity_with_capable_model_no_het_error():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "BuenoOrovio",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.field": "t",
@@ -199,7 +207,7 @@ def test_heterogeneity_with_capable_model_no_het_error():
 
 def test_tissue_incompatible_with_model_is_error():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "AlievPanfilovcompactBatched",   # myocyte-only
         "tissue": "epicardialCells",
     })
@@ -210,7 +218,7 @@ def test_tissue_incompatible_with_model_is_error():
 
 def test_tissue_compatible_with_model_is_silent():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "BuenoOrovio",
         "tissue": "epicardialCells",
     })
@@ -222,7 +230,7 @@ def test_tissue_compatible_with_model_is_silent():
 
 def test_gradient_axes_with_incapable_model_is_error():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "bidomainFDAManufactured",
         "tissue": "myocyte",
         "ionicHeterogeneity.gradientAxes.apicobasal.field": "longitudinal",
@@ -235,7 +243,7 @@ def test_gradient_axes_with_incapable_model_is_error():
 
 def test_gradient_axes_with_capable_model_no_error():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "TNNP",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.gradientAxes.apicobasal.field": "longitudinal",
@@ -252,7 +260,7 @@ def test_gradient_axes_with_capable_model_no_error():
 def test_gradient_axes_negative_beta_is_silent():
     """beta carries no native constraint: ``validateGradientAxisConfig`` checks only scalingMin/scalingMax/variables."""
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "TNNP",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.gradientAxes.apicobasal.field": "longitudinal",
@@ -265,7 +273,7 @@ def test_gradient_axes_negative_beta_is_silent():
 
 def test_gradient_axes_scalingMin_must_not_exceed_scalingMax():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "TNNP",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.gradientAxes.apicobasal.field": "longitudinal",
@@ -280,7 +288,7 @@ def test_gradient_axes_scalingMin_must_not_exceed_scalingMax():
 
 def test_gradient_axes_valid_scaling_range_is_silent():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "TNNP",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.gradientAxes.apicobasal.field": "longitudinal",
@@ -294,7 +302,7 @@ def test_gradient_axes_valid_scaling_range_is_silent():
 
 def test_gradient_axes_empty_variables_is_error():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "TNNP",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.gradientAxes.apicobasal.field": "longitudinal",
@@ -307,7 +315,7 @@ def test_gradient_axes_empty_variables_is_error():
 
 def test_transmural_and_gradient_axes_can_coexist():
     run = _run({
-        "myocardiumSolver": "monodomainSolver",
+        "myocardiumModel": "monodomain",
         "ionicModel": "TNNP",
         "tissue": "epicardialCells",
         "ionicHeterogeneity.field": "t",

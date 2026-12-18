@@ -1,12 +1,13 @@
 """``manufacturedMonodomainPseudoECG`` finds its case by the physics its dictionaries select.
 
-The dictionaries under ``fixtures/case_signature`` are cardiacFOAM's ``constant/electroProperties`` of
+The files under ``fixtures/case_signature`` are the electro dictionaries (and their variant links) of cardiacFOAM's
 ``tutorials/manufacturedSolutions/monodomain/{cube,sphericalShell,coupled1D3DCube}``, verbatim. The trees built from
 them here are the matcher's input: which tutorial is where is the test's choice, not a claim about cardiacFOAM.
 """
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -21,11 +22,14 @@ _FIXTURES = Path(__file__).parent / "fixtures" / "case_signature"
 _HINT = RECORD.native_case_relpath
 
 
-def _case(root: Path, relpath: str, tutorial: str = "cube", *, regression: bool = True, edit=None) -> Path:
+def _case(root: Path, relpath: str, tutorial: str = "cube", *, regression: bool = True, edits=None) -> Path:
+    """The tutorial's constant/ electro files, links kept; ``edits`` maps a file name to a text rewrite of it."""
     case = root / relpath
-    (case / "constant").mkdir(parents=True)
-    text = (_FIXTURES / tutorial / "electroProperties").read_text()
-    (case / "constant" / "electroProperties").write_text(edit(text) if edit else text)
+    case.mkdir(parents=True)
+    shutil.copytree(_FIXTURES / tutorial, case / "constant", symlinks=True)
+    for name, edit in (edits or {}).items():
+        path = case / "constant" / name
+        path.write_text(edit(path.read_text()))
     if regression:
         (case / "regression").mkdir()
         (case / "regression" / "regressionTest.sh").write_text("#!/bin/bash\n")
@@ -63,19 +67,21 @@ def test_a_renamed_cube_is_found_among_its_siblings(tmp_path):
 
 
 def test_a_cube_switched_to_the_fda_field_still_matches(tmp_path):
-    _case(tmp_path, _HINT, edit=lambda text: text.replace(
-        "manufacturedAnisotropicMonodomainVerifier", "manufacturedFDAMonodomainVerifier",
-    ))
+    constant = _case(tmp_path, _HINT) / "constant"
+    (constant / "myocardiumProperties").unlink()
+    (constant / "myocardiumProperties").symlink_to("myocardiumProperties.fda")
     assert _resolve(tmp_path)[1]["by"] == "hint"
 
 
 def test_another_ionic_model_at_the_hint_is_refused(tmp_path):
-    _case(tmp_path, _HINT, edit=lambda text: re.sub(r"ionicModel\s+monodomainFDAManufactured", "ionicModel BuenoOrovio", text))
+    _case(tmp_path, _HINT, edits={
+        "ionicProperties": lambda text: re.sub(r"ionicModel\s+monodomainFDAManufactured", "ionicModel BuenoOrovio", text),
+    })
     refused = _refused(tmp_path)
     assert refused.code == "record_case_differs"
     detail = refused.diagnostics[0].detail
-    assert detail["differs"] == ["constant/electroProperties:monodomainSolverCoeffs.ionicModel"]
-    assert detail["declares"]["constant/electroProperties:monodomainSolverCoeffs.ionicModel"] == "BuenoOrovio"
+    assert detail["differs"] == ["constant/ionicProperties:ionicModel"]
+    assert detail["declares"]["constant/ionicProperties:ionicModel"] == "BuenoOrovio"
 
 
 def test_a_cube_without_its_regression_script_is_refused(tmp_path):
@@ -89,7 +95,7 @@ def test_only_siblings_is_not_found_and_lists_what_they_declare(tmp_path):
     assert refused.code == "record_case_not_found"
     candidates = {item["path"]: item for item in refused.diagnostics[0].detail["candidates"]}
     shell = candidates["manufacturedSolutions/monodomain/sphericalShell"]
-    assert shell["declares"]["constant/electroProperties:monodomainSolverCoeffs.verificationModel.type"] == (
+    assert shell["declares"]["constant/myocardiumProperties:verificationModel.type"] == (
         "manufacturedShellMonodomainVerifier"
     )
 
@@ -109,19 +115,16 @@ def _local(case: Path, **files: str) -> None:
 
 
 def test_the_local_files_allrun_writes_are_read_through_their_includes(tmp_path):
-    # `Allrun -dim 1` writes `#remove ecgDomains` to local/ecg, which removes the ECG the signature selects.
-    _local(_case(tmp_path, _HINT), ecg="#remove ecgDomains\n", verifier="type    manufacturedFDAMonodomainVerifier;\n")
-    detail = _refused(tmp_path).diagnostics[0].detail
-    assert detail["differs"] == [
-        "constant/electroProperties:ecgDomains.ECG.ecgSolver",
-        "constant/electroProperties:ecgDomains.ECG.verificationModel.type",
-    ]
-    assert detail["declares"]["constant/electroProperties:monodomainSolverCoeffs.verificationModel.type"] == (
-        "manufacturedFDAMonodomainVerifier"
+    # The cube's dictionaries include these three, which the signature's slots do not depend on.
+    _local(
+        _case(tmp_path, _HINT), timeCoupling="timeCouplingScheme  godunov;\n", dimension='dimension  "3D";\n',
+        ecgVerification="anisotropic     yes;\n",
     )
+    assert _resolve(tmp_path)[1]["by"] == "hint"
 
 
 def test_a_verifier_a_local_file_selects_decides_the_match(tmp_path):
-    _local(_case(tmp_path, _HINT), verifier="type    manufacturedShellMonodomainVerifier;\n")
+    _local(_case(tmp_path, _HINT), ecgVerification="type    manufacturedFDAMonodomainVerifier;\n")
     detail = _refused(tmp_path).diagnostics[0].detail
-    assert detail["differs"] == ["constant/electroProperties:monodomainSolverCoeffs.verificationModel.type"]
+    assert detail["differs"] == ["constant/ecgProperties:ECG.verificationModel.type"]
+    assert detail["declares"]["constant/ecgProperties:ECG.verificationModel.type"] == "manufacturedFDAMonodomainVerifier"

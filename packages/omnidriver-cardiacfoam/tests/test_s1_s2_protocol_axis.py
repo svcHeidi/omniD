@@ -13,20 +13,17 @@ from omnidriver.cardiacfoam.records.s1_s2_protocol_axis import s1_s2_protocol_ax
 
 _ELECTRO_DOCUMENT = "constant/electroProperties"
 _CONTROL_DICT_DOCUMENT = "system/controlDict"
-_SCOPE = ("singleCellSolverCoeffs",)
 
 
 def _axis():
-    return s1_s2_protocol_axis(
-        "s1s2Protocol", electro_document=_ELECTRO_DOCUMENT, scope=_SCOPE,
-    )
+    return s1_s2_protocol_axis("s1s2Protocol", stimulus_document=_ELECTRO_DOCUMENT)
 
 
 def _staged_case(tmp_path: Path) -> Path:
     case_root = tmp_path / "case"
     (case_root / "constant").mkdir(parents=True)
     (case_root / "system").mkdir(parents=True)
-    (case_root / "constant" / "electroProperties").write_text("myocardiumSolver singleCellSolver;\n")
+    (case_root / "constant" / "electroProperties").write_text("electroModel singleCell;\n")
     (case_root / "system" / "controlDict").write_text("application cardiacFoam;\n")
     return case_root
 
@@ -54,11 +51,11 @@ def test_the_native_default_protocol_reproduces_the_checked_in_case(tmp_path):
     )
 
     by_key_path = {patch.key_path: patch for patch in result.patches}
-    assert by_key_path[("singleCellSolverCoeffs", "singleCellStimulus", "stim_period_S1")].value == 2000
-    assert by_key_path[("singleCellSolverCoeffs", "singleCellStimulus", "nstim1")].value == 10
-    assert by_key_path[("singleCellSolverCoeffs", "singleCellStimulus", "stim_period_S2")].value == 250
-    assert by_key_path[("singleCellSolverCoeffs", "singleCellStimulus", "nstim2")].value == 2
-    write_after_time = by_key_path[("singleCellSolverCoeffs", "writeAfterTime")]
+    assert by_key_path[("singleCellStimulus", "stim_period_S1")].value == 2000
+    assert by_key_path[("singleCellStimulus", "nstim1")].value == 10
+    assert by_key_path[("singleCellStimulus", "stim_period_S2")].value == 250
+    assert by_key_path[("singleCellStimulus", "nstim2")].value == 2
+    write_after_time = by_key_path[("writeAfterTime",)]
     assert write_after_time.value == pytest.approx(16.0)
     assert write_after_time.document == _ELECTRO_DOCUMENT
     end_time = by_key_path[("endTime",)]
@@ -66,7 +63,7 @@ def test_the_native_default_protocol_reproduces_the_checked_in_case(tmp_path):
     assert end_time.document == _CONTROL_DICT_DOCUMENT
 
 
-def test_the_driver_config_protocol_computes_the_old_arithmetic(tmp_path):
+def test_the_driver_config_protocol_derives_the_write_and_end_times(tmp_path):
     """The native ``driver_config.json`` protocol (s1=1000, n_s1=10, n_s2=2), smallest S2 (250)."""
     axis = _axis()
     case_root = _staged_case(tmp_path)
@@ -77,7 +74,7 @@ def test_the_driver_config_protocol_computes_the_old_arithmetic(tmp_path):
     )
 
     by_key_path = {patch.key_path: patch for patch in result.patches}
-    write_after_time = by_key_path[("singleCellSolverCoeffs", "writeAfterTime")].value
+    write_after_time = by_key_path[("writeAfterTime",)].value
     end_time = by_key_path[("endTime",)].value
     assert write_after_time == pytest.approx((1000 * 9) / 1000.0 - 2.0)
     assert end_time == pytest.approx((1000 * 9 + 250 * 2) / 1000.0 + 2.0)

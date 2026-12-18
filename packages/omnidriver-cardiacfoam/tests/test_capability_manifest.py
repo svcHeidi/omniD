@@ -80,7 +80,7 @@ def test_manifest_utilities_are_accepted_by_validator():
 
 def test_samplable_fields_for_tnnp_single_cell():
     manifest = build_capability_manifest(
-        samplable_fields=_resolved(solver="singleCellSolver", ionic_model="TNNP")
+        samplable_fields=_resolved(solver="singleCell", ionic_model="TNNP")
     )
     electro = manifest["samplable_fields"]["region0"]
     assert "membrane_V" in electro
@@ -91,7 +91,7 @@ def test_samplable_fields_for_tnnp_single_cell():
 
 def test_species_labels_are_not_samplable_fields():
     manifest = build_capability_manifest(
-        samplable_fields=_resolved(solver="monodomainSolver", ionic_model="TNNP")
+        samplable_fields=_resolved(solver="monodomain", ionic_model="TNNP")
     )
     electro = manifest["samplable_fields"]["region0"]
     assert "human" not in electro
@@ -100,7 +100,7 @@ def test_species_labels_are_not_samplable_fields():
 
 
 def test_plain_spatial_ep_has_no_solid_region():
-    for solver in ("monodomainSolver", "bidomainSolver", "eikonalSolver"):
+    for solver in ("monodomain", "bidomain", "eikonal"):
         manifest = build_capability_manifest(samplable_fields=_resolved(solver=solver))
         assert manifest["samplable_fields"]["solid"] == []
 
@@ -108,7 +108,7 @@ def test_plain_spatial_ep_has_no_solid_region():
 def test_single_cell_active_tension_does_not_imply_solid_region():
     manifest = build_capability_manifest(
         samplable_fields=_resolved(
-            solver="singleCellSolver", active_tension="LandNiederer"
+            solver="singleCell", active_tension="LandNiederer"
         )
     )
     assert manifest["samplable_fields"]["solid"] == []
@@ -117,7 +117,7 @@ def test_single_cell_active_tension_does_not_imply_solid_region():
 def test_samplable_fields_multi_region_tags_solid():
     manifest = build_capability_manifest(
         samplable_fields=_resolved(
-            solver="monodomainSolver",
+            solver="monodomain",
             ionic_model="TNNP",
             active_tension="LandNiederer",
         )

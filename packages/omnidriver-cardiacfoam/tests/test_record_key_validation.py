@@ -12,39 +12,38 @@ from omnidriver.cardiacfoam.record_key_validation import record_key_validator
 
 
 # ---------------------------------------------------------------------------
-# Rule 1: constant/electroProperties and constant/physicsProperties, checked
+# Rule 1: the cardiacFOAM electro files and constant/physicsProperties, checked
 # against the catalog.
 # ---------------------------------------------------------------------------
 
 
-def test_catalogued_electro_properties_key_validates_true():
-    value_kind, validated = record_key_validator(
-        "constant/electroProperties",
-        ("singleCellSolverCoeffs", "singleCellStimulus", "stim_amplitude"),
-        0.4,
-    )
+@pytest.mark.parametrize(
+    "document", ["constant/ionicProperties", "constant/electroProperties", "constant/myocardiumProperties"],
+)
+def test_a_cell_model_key_validates_in_every_file_the_cell_model_reads(document):
+    value_kind, validated = record_key_validator(document, ("singleCellStimulus", "stim_amplitude"), 0.4)
     assert value_kind == "scalar"
     assert validated is True
 
 
-def test_catalogued_electro_properties_key_via_a_different_solver_coeffs_block():
-    """The <solver>Coeffs segment comes from the catalog's myocardiumSolver enum_values."""
+def test_a_key_of_the_ecg_file_is_not_accepted_in_the_files_the_cell_model_reads():
+    for document in ("constant/ionicProperties", "constant/electroProperties", "constant/myocardiumProperties"):
+        with pytest.raises(TutorialRecordError) as excinfo:
+            record_key_validator(document, ("ECG", "ecgSolver"), "pseudoECG")
+        assert excinfo.value.code == "unknown_key"
+
+
+def test_catalogued_myocardium_properties_key_validates_true():
     value_kind, validated = record_key_validator(
-        "constant/electroProperties",
-        ("monodomainSolverCoeffs", "conductivitySource"),
-        "uniform",
+        "constant/myocardiumProperties", ("conductivitySource",), "uniform",
     )
     assert value_kind == "enum"
     assert validated is True
 
 
-def test_top_level_myocardium_solver_key_validates_true():
-    """A bare top-level key (no <solver>Coeffs scope) matches literally."""
-    value_kind, validated = record_key_validator(
-        "constant/electroProperties", ("myocardiumSolver",), "singleCellSolver",
-    )
-    assert value_kind == "enum"
-    assert validated is True
+def test_a_selector_validates_in_the_file_that_holds_it():
+    assert record_key_validator("constant/electroProperties", ("electroModel",), "singleCell") == ("enum", True)
+    assert record_key_validator("constant/myocardiumProperties", ("myocardiumModel",), "monodomain") == ("enum", True)
 
 
 def test_catalogued_physics_properties_key_validates_true():
@@ -55,44 +54,41 @@ def test_catalogued_physics_properties_key_validates_true():
     assert validated is True
 
 
-def test_misspelled_electro_properties_key_is_refused_by_name():
+def test_misspelled_ionic_properties_key_is_refused_by_name():
     with pytest.raises(TutorialRecordError) as excinfo:
         record_key_validator(
-            "constant/electroProperties",
-            ("singleCellSolverCoeffs", "singleCellStimulus", "stim_amplitud"),
-            0.4,
+            "constant/ionicProperties", ("singleCellStimulus", "stim_amplitud"), 0.4,
         )
     message = str(excinfo.value)
-    assert "constant/electroProperties" in message
+    assert "constant/ionicProperties" in message
     assert "stim_amplitud" in message
     assert excinfo.value.code == "unknown_key"
 
 
 def test_an_ecg_domain_key_validates_at_the_top_level_under_its_instance_label():
-    """``ecgDomains`` is a top-level block; ``ECG`` is the case's own label for one domain."""
+    """``ECG`` is the case's own label for one domain of ecgProperties."""
     value_kind, validated = record_key_validator(
-        "constant/electroProperties", ("ecgDomains", "ECG", "ecgSolver"), "pseudoECG",
+        "constant/ecgProperties", ("ECG", "ecgSolver"), "pseudoECG",
     )
     assert value_kind == "enum"
     assert validated is True
 
 
-def test_an_ecg_domain_key_under_a_solver_coeffs_block_is_refused():
-    """The solver reads ``ecgDomains`` beside ``<solver>Coeffs``, never inside it: a study that writes the key there
+def test_an_ecg_domain_key_nested_under_another_block_is_refused():
+    """The solver reads each domain's entry at the top level of ecgProperties: a study that nests it in a block
     would change nothing."""
     with pytest.raises(TutorialRecordError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", ("monodomainSolverCoeffs", "ecgDomains", "ECG", "ecgSolver"), "pseudoECG",
+            "constant/ecgProperties", ("verificationModel", "ECG", "ecgSolver"), "pseudoECG",
         )
     assert excinfo.value.code == "unknown_key"
 
 
-def test_a_first_segment_not_in_the_solver_vocabulary_is_refused():
-    """Refused, though ``overrides._catalog_entry_for`` would accept it as $ELECTRO_MODEL_COEFFS."""
+def test_a_block_the_file_does_not_declare_around_a_catalogued_key_is_refused():
     with pytest.raises(TutorialRecordError):
         record_key_validator(
-            "constant/electroProperties",
-            ("bogusCoeffs", "singleCellStimulus", "stim_amplitude"),
+            "constant/ionicProperties",
+            ("bogusBlock", "singleCellStimulus", "stim_amplitude"),
             0.4,
         )
 
@@ -100,8 +96,8 @@ def test_a_first_segment_not_in_the_solver_vocabulary_is_refused():
 def test_a_value_of_the_wrong_kind_is_refused():
     with pytest.raises(ValueError) as excinfo:
         record_key_validator(
-            "constant/electroProperties",
-            ("singleCellSolverCoeffs", "singleCellStimulus", "stim_amplitude"),
+            "constant/ionicProperties",
+            ("singleCellStimulus", "stim_amplitude"),
             "not-a-number",
         )
     assert "scalar" in str(excinfo.value)
@@ -110,11 +106,8 @@ def test_a_value_of_the_wrong_kind_is_refused():
 def test_a_dynamic_path_binding_is_checked_against_its_declared_domain():
     """ionicConstantOverrides.<scope> has a closed domain: in-domain validates, out-of-domain refused."""
     value_kind, validated = record_key_validator(
-        "constant/electroProperties",
-        (
-            "monodomainSolverCoeffs", "ionicConstantOverrides", "global",
-            "scale", "gNa",
-        ),
+        "constant/ionicProperties",
+        ("ionicConstantOverrides", "global", "scale", "gNa"),
         1.1,
     )
     assert validated is True
@@ -122,16 +115,10 @@ def test_a_dynamic_path_binding_is_checked_against_its_declared_domain():
 
     with pytest.raises(ValueError):
         record_key_validator(
-            "constant/electroProperties",
-            (
-                "monodomainSolverCoeffs", "ionicConstantOverrides",
-                "not_a_real_scope", "scale", "gNa",
-            ),
+            "constant/ionicProperties",
+            ("ionicConstantOverrides", "not_a_real_scope", "scale", "gNa"),
             1.1,
         )
-
-
-_TORSO = ("torso",)
 
 
 @pytest.mark.parametrize("value", [{"xMax": 0.01}, {"xMin": 0}, {}])
@@ -139,14 +126,14 @@ def test_a_whole_patch_map_validates_member_by_member(value):
     """An empty map is real: ``groundPatches {}`` is the native electrodePair state."""
     for name in ("groundPatches", "surfaceCurrentPatches"):
         assert record_key_validator(
-            "constant/electroProperties", _TORSO + (name,), value,
+            "constant/torsoProperties", (name,), value,
         ) == ("mapping", True)
 
 
 def test_a_patch_map_member_of_the_wrong_kind_is_refused_by_name():
     with pytest.raises(ValueError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", _TORSO + ("groundPatches",), {"xMin": "zero"},
+            "constant/torsoProperties", ("groundPatches",), {"xMin": "zero"},
         )
     assert "groundPatches.xMin" in str(excinfo.value)
 
@@ -154,7 +141,7 @@ def test_a_patch_map_member_of_the_wrong_kind_is_refused_by_name():
 def test_a_map_at_a_key_with_no_catalogued_members_is_refused():
     with pytest.raises(TutorialRecordError) as excinfo:
         record_key_validator(
-            "constant/electroProperties", _TORSO + ("groundPatchez",), {"xMin": 0},
+            "constant/torsoProperties", ("groundPatchez",), {"xMin": 0},
         )
     assert "groundPatchez" in str(excinfo.value)
 
@@ -196,17 +183,17 @@ def test_a_catalogued_control_dict_key_is_validated_by_kind_and_bounds():
     assert record_key_validator("system/controlDict", ("endTime",), 0.2) == ("scalar", True)
 
 
-@pytest.mark.parametrize("key_path", [
-    ("monodomainSolverCoeffs", "chi"),
-    ("monodomainSolverCoeffs", "cm"),
-    ("monodomainSolverCoeffs", "conductionNetworkDomains", "his", "purkinjeGraphModelCoeffs", "chi"),
-    ("monodomainSolverCoeffs", "conductionNetworkDomains", "his", "purkinjeGraphModelCoeffs", "cm"),
+@pytest.mark.parametrize(("document", "key_path"), [
+    ("constant/myocardiumProperties", ("chi",)),
+    ("constant/myocardiumProperties", ("cm",)),
+    ("constant/conductionSystemProperties", ("his", "chi")),
+    ("constant/conductionSystemProperties", ("his", "cm")),
 ])
-def test_surface_to_volume_ratio_and_capacitance_are_positive(key_path):
-    assert record_key_validator("constant/electroProperties", key_path, 0.5) == ("scalar", True)
+def test_surface_to_volume_ratio_and_capacitance_are_positive(document, key_path):
+    assert record_key_validator(document, key_path, 0.5) == ("scalar", True)
     for value in (0, -1):
         with pytest.raises(ValueError, match="must be more than 0") as caught:
-            record_key_validator("constant/electroProperties", key_path, value)
+            record_key_validator(document, key_path, value)
         assert (caught.value.code, caught.value.rule) == ("catalog_rule", {"exclusive_minimum": 0})
 
 
@@ -270,7 +257,7 @@ def test_system_block_mesh_dict_hex_cell_counts_tuple_is_unvalidated():
 
 def test_a_near_miss_document_name_is_refused_not_treated_as_unvalidated():
     with pytest.raises(TutorialRecordError) as excinfo:
-        record_key_validator("constant/electroPropertie", ("myocardiumSolver",), "x")
+        record_key_validator("constant/electroPropertie", ("electroModel",), "x")
     message = str(excinfo.value)
     assert "constant/electroPropertie" in message
 

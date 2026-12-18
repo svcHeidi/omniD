@@ -6,9 +6,18 @@ from __future__ import annotations
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
 
 _CATALOGUE = CardiacFoamPlugin.get_dictionary_catalog()
-_ELECTRO = {entry.driver_path: entry for entry in _CATALOGUE.entries_for("electroProperties")}
-_EM = {entry.driver_path: entry for entry in _CATALOGUE.entries_for("electroMechanicalProperties")}
-_COEFFS = "$ELECTRO_MECHANICAL_COEFFS."
+
+
+def _entries(document: str) -> dict:
+    return {entry.driver_path: entry for entry in _CATALOGUE.entries_for(document)}
+
+
+_MYOCARDIUM = _entries("myocardiumProperties")
+_ACTIVE_TENSION = _entries("activeTensionProperties")
+_ECG = _entries("ecgProperties")
+_CONDUCTION_SYSTEM = _entries("conductionSystemProperties")
+_EM = _entries("electroMechanicalProperties")
+_COEFFS = "$ELECTRO_MECHANICAL."
 
 
 def test_the_electromechanical_model_is_a_required_word():
@@ -28,14 +37,14 @@ def test_the_electromechanical_defaults_are_the_ones_the_cxx_gives():
 
 
 def test_the_spherical_shell_verifiers_are_selectable():
-    menu = _ELECTRO["$ELECTRO_MODEL_COEFFS.verificationModel.type"].enum_values
+    menu = _MYOCARDIUM["verificationModel.type"].enum_values
     assert {
         "manufacturedShellMonodomainVerifier", "manufacturedShellBidomainVerifier", "manufacturedShellEikonalVerifier",
     } <= set(menu)
 
 
 def test_the_active_tension_odesolver_sub_dictionary_is_optional_and_for_the_land_models():
-    kids = {path: entry for path, entry in _ELECTRO.items() if path.startswith("$ELECTRO_MODEL_COEFFS.ODESolver.")}
+    kids = {path: entry for path, entry in _ACTIVE_TENSION.items() if path.startswith("$ACTIVE_TENSION.ODESolver.")}
     assert {path.rsplit(".", 1)[1] for path in kids} == {"solver", "maxSteps", "absTol", "relTol"}
     for entry in kids.values():
         assert not entry.required and not entry.required_when
@@ -43,26 +52,26 @@ def test_the_active_tension_odesolver_sub_dictionary_is_optional_and_for_the_lan
 
 
 def test_the_eikonal_ecg_wave_vector_sits_under_the_ecg_domain():
-    entry = _ELECTRO["ecgDomains.<name>.verificationModel.k"]
+    entry = _ECG["<domain>.verificationModel.k"]
     assert entry.value_kind == "vector3"
     assert entry.applicable_when == {
-        "ecgDomains.<name>.verificationModel.type": ("manufacturedEikonalECGVerifier",)
+        "<domain>.verificationModel.type": ("manufacturedEikonalECGVerifier",)
     }
 
 
 def test_the_purkinje_fibre_radius_is_catalogued_in_metres_and_required_by_a_bidirectional_coupling():
-    """The solver reads it in conductionSystemDomain, and a case sets it in monodomain1D3D."""
-    (entry,) = [entry for entry in CardiacFoamPlugin.get_dictionary_catalog().entries if entry.driver_path.endswith("purkinjeFibreRadius")]
+    """The solver reads it in the network's own entry, beside the coupling that needs it."""
+    entry = _CONDUCTION_SYSTEM["<network>.purkinjeFibreRadius"]
     assert (entry.unit, entry.exclusive_minimum) == ("m", 0)
-    assert entry.required_when == {"$ELECTRO_MODEL_COEFFS.domainCouplings.<name>.couplingMode": "bidirectional"}
+    assert entry.required_when == {"<network>.coupling.couplingMode": "bidirectional"}
 
 
 def test_the_active_tension_templates_are_the_personalized_templates_under_the_templates_signal():
     """sequentialElectroMechanical hands activeTensionTemplates to the same ionicTemplates reader as eikonalECG."""
     signal = _EM[_COEFFS + "activeTensionSignal"]
     assert (signal.enum_values, signal.default) == (("electro", "templates"), "electro")
-    personalized = "ecgDomains.<name>.personalizedTemplates."
-    leaves = {path.removeprefix(personalized) for path in _ELECTRO if path.startswith(personalized)}
+    personalized = "<domain>.personalizedTemplates."
+    leaves = {path.removeprefix(personalized) for path in _ECG if path.startswith(personalized)}
     templates = {path.removeprefix(_COEFFS + "activeTensionTemplates."): entry for path, entry in _EM.items()
                  if path.startswith(_COEFFS + "activeTensionTemplates.")}
     assert set(templates) == leaves

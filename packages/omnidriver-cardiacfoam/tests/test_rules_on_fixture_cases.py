@@ -14,7 +14,8 @@ from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
 
 TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
-COEFFS = "constant/electroProperties:"
+IONIC = "constant/ionicProperties:"
+ACTIVE_TENSION = "constant/activeTensionProperties:"
 
 
 def _plan(record: str, tmp_path, study: dict | None = None):
@@ -33,12 +34,12 @@ def test_a_record_plans_clean(record, tmp_path):
 @pytest.mark.parametrize(("study", "fragments"), [
     # A cross-field rule: a tissue label the ionic model does not accept.
     (
-        {"ionicModel": "AlievPanfilovcompactBatched", COEFFS + "singleCellSolverCoeffs.tissue": "epicardialCells"},
+        {"ionicModel": "AlievPanfilovcompactBatched", IONIC + "tissue": "epicardialCells"},
         ("tissue 'epicardialCells' is not in the compatible tissues for ionicModel 'AlievPanfilovcompactBatched'",),
     ),
     # A value outside the menu the catalogue lists.
     (
-        {COEFFS + "singleCellSolverCoeffs.tissue": "nowhere"},
+        {IONIC + "tissue": "nowhere"},
         ("tissue is 'nowhere', not one of the values",),
     ),
 ])
@@ -53,9 +54,9 @@ def test_a_study_that_breaks_a_rule_is_refused_before_it_runs(study, fragments, 
 
 def test_a_rule_refusal_names_the_key_by_its_dotted_path_in_the_document(tmp_path):
     with pytest.raises(TutorialRecordError) as exc:
-        _plan("singleCell", tmp_path, {COEFFS + "singleCellSolverCoeffs.tissue": "nowhere"})
+        _plan("singleCell", tmp_path, {IONIC + "tissue": "nowhere"})
     assert [(d.source, d.field) for d in exc.value.diagnostics] == [
-        ("constant/electroProperties", "singleCellSolverCoeffs.tissue"),
+        ("constant/ionicProperties", "tissue"),
     ]
 
 
@@ -73,30 +74,32 @@ def test_a_misspelled_key_is_a_warning_and_never_fails_the_plan(tmp_path):
     assert [(d.field, d.level) for d in warnings] == [("writeFrequenc", "warning")]
 
 
-def _single_cell_without_a_solver(tmp_path) -> Path:
+def _single_cell_without_an_electro_model(tmp_path) -> Path:
     cases_root = tmp_path / "tutorials"
     shutil.copytree(TUTORIALS, cases_root)
     ep = cases_root / "electrophysiologyProtocols" / "singleCell" / "constant" / "electroProperties"
-    ep.write_text(ep.read_text().replace("myocardiumSolver ", "myocardiumSolvr ", 1))
+    ep.write_text(ep.read_text().replace("electroModel ", "electroModell ", 1))
     return cases_root
 
 
-def test_a_case_that_names_no_myocardium_solver_is_no_longer_the_records_case(tmp_path):
-    cases_root = _single_cell_without_a_solver(tmp_path)
+def test_a_case_that_names_no_electro_model_is_no_longer_the_records_case(tmp_path):
+    cases_root = _single_cell_without_an_electro_model(tmp_path)
     with pytest.raises(TutorialRecordError) as exc:
         strict_plan(
             "singleCell", overrides={"cases_root": str(cases_root)},
             scratch_root=tmp_path / "scratch", driver_context=load_plugin_context("cardiacfoam"),
         )
     assert exc.value.code == "record_case_differs"
-    assert exc.value.diagnostics[0].detail["differs"] == ["constant/electroProperties:myocardiumSolver"]
+    assert exc.value.diagnostics[0].detail["differs"] == ["constant/electroProperties:electroModel"]
 
 
-def test_a_misspelled_myocardium_solver_is_reported_as_a_missing_solver(tmp_path):
-    case = _single_cell_without_a_solver(tmp_path) / "electrophysiologyProtocols" / "singleCell"
+def test_a_misspelled_electro_model_is_reported_as_a_missing_required_key(tmp_path):
+    case = _single_cell_without_an_electro_model(tmp_path) / "electrophysiologyProtocols" / "singleCell"
     found = case_diagnostics(case)
-    assert [(d.code, d.field) for d in found] == [("missing_solver", "myocardiumSolver")]
-    assert "names no myocardiumSolver whose <solver>Coeffs block it holds: KeyError" in found[0].message
+    assert [(d.code, d.field, d.source) for d in found] == [
+        ("catalog_rule", "electroModel", "constant/electroProperties"),
+    ]
+    assert found[0].message == "electroModel is required."
 
 
 def test_switching_the_ionic_model_refuses_the_keys_it_leaves_stale(tmp_path):
@@ -104,18 +107,18 @@ def test_switching_the_ionic_model_refuses_the_keys_it_leaves_stale(tmp_path):
     with pytest.raises(TutorialRecordError) as exc:
         _plan("singleCell", tmp_path, {"ionicModel": "BuenoOrovio"})
     refused = {d.field: d.message for d in exc.value.diagnostics}
-    assert "'cai'" in refused["singleCellSolverCoeffs.outputVariables.ionic.export"]
-    assert "ionicModel=BuenoOrovio" in refused["singleCellSolverCoeffs.outputVariables.ionic.export"]
-    assert "'LandNiedererTWorld'" in refused["singleCellSolverCoeffs.activeTensionModel"]
-    assert "ionicModel=BuenoOrovio" in refused["singleCellSolverCoeffs.activeTensionModel"]
+    assert "'cai'" in refused["outputVariables.export"]
+    assert "ionicModel=BuenoOrovio" in refused["outputVariables.export"]
+    assert "'LandNiedererTWorld'" in refused["activeTensionModel"]
+    assert "ionicModel=BuenoOrovio" in refused["activeTensionModel"]
 
 
 def test_switching_the_ionic_model_with_its_dependent_keys_plans_clean(tmp_path):
     report = _plan("singleCell", tmp_path, {
         "ionicModel": "BuenoOrovio",
-        COEFFS + "singleCellSolverCoeffs.outputVariables.ionic.export": ["Vm", "jsi", "RATES_u"],
-        COEFFS + "singleCellSolverCoeffs.activeTensionModel": "NashPanfilov",
-        COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.export": [],
+        IONIC + "outputVariables.export": ["Vm", "jsi", "RATES_u"],
+        ACTIVE_TENSION + "activeTensionModel": "NashPanfilov",
+        ACTIVE_TENSION + "outputVariables.export": [],
     })
     assert report.status == "ok", [d.message for d in report.plugin_diagnostics if d.level == "error"]
 
@@ -125,18 +128,18 @@ def test_switching_the_active_tension_model_refuses_the_outputs_it_leaves_stale(
     # active-tension writer matches names exactly, so `ta` names nothing either.
     with pytest.raises(TutorialRecordError) as exc:
         _plan("singleCell", tmp_path, {
-            COEFFS + "singleCellSolverCoeffs.activeTensionModel": "NashPanfilov",
-            COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.debug": ["ta"],
+            ACTIVE_TENSION + "activeTensionModel": "NashPanfilov",
+            ACTIVE_TENSION + "outputVariables.debug": ["ta"],
         })
     refused = {d.field: d.message for d in exc.value.diagnostics}
-    export = refused["singleCellSolverCoeffs.outputVariables.activeTension.export"]
+    export = refused["outputVariables.export"]
     assert "'AV_Ta'" in export and "activeTensionModel=NashPanfilov" in export
-    assert "'ta'" in refused["singleCellSolverCoeffs.outputVariables.activeTension.debug"]
+    assert "'ta'" in refused["outputVariables.debug"]
 
 
 def test_switching_the_active_tension_model_with_its_outputs_plans_clean(tmp_path):
     report = _plan("singleCell", tmp_path, {
-        COEFFS + "singleCellSolverCoeffs.activeTensionModel": "NashPanfilov",
-        COEFFS + "singleCellSolverCoeffs.outputVariables.activeTension.export": ["Ta", "AV_u", "RATES_Ta"],
+        ACTIVE_TENSION + "activeTensionModel": "NashPanfilov",
+        ACTIVE_TENSION + "outputVariables.export": ["Ta", "AV_u", "RATES_Ta"],
     })
     assert report.status == "ok", [d.message for d in report.plugin_diagnostics if d.level == "error"]

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from omnidriver.cardiacfoam.artifacts_predictor import _predict_verification, predict_cardiac_artifacts
+from omnidriver.cardiacfoam.electro_files import ElectroCase, read_electro_case
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime.artifacts import predict_data_artifacts as _predict
 from utility_tree import with_utilities
@@ -44,6 +45,24 @@ def _make_spec(
     )
 
 
+_HEADER = "FoamFile{ version 2.0; format ascii; class dictionary; object x; }\n"
+
+
+def _write(case_root: Path, *, region: str | None = None, **files: str) -> Path:
+    """Write each ``name=text`` into ``constant/`` (or ``constant/<region>/``): the electro files a case declares."""
+    constant = case_root / "constant" / region if region else case_root / "constant"
+    constant.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (constant / name).write_text(_HEADER + text)
+    return case_root
+
+
+def _ionic_text(ionic_model: str, *, tissue: str | None = None, export_list: tuple[str, ...] | None = None) -> str:
+    tissue_line = "" if tissue is None else f"tissue {tissue};\n"
+    export = "" if export_list is None else f"outputVariables {{ export ({' '.join(export_list)}); }}\n"
+    return f"ionicModel {ionic_model};\n{tissue_line}{export}"
+
+
 def _write_single_cell_electro_properties(
     case_root: Path,
     *,
@@ -51,22 +70,11 @@ def _write_single_cell_electro_properties(
     tissue: str = "myocyte",
     export_list: tuple[str, ...] | None = None,
 ) -> None:
-    """Synthesize the minimum-viable single-cell electroProperties."""
-    constant = case_root / "constant"
-    constant.mkdir(parents=True, exist_ok=True)
-    exported = (
-        "" if export_list is None
-        else f"    outputVariables {{ ionic {{ export ({' '.join(export_list)}); }} }}\n"
-    )
-    (constant / "electroProperties").write_text(
-        "myocardiumSolver singleCellSolver;\n"
-        "singleCellSolverCoeffs\n"
-        "{\n"
-        f"    ionicModel    {ionic_model};\n"
-        f"    tissue        {tissue};\n"
-        "    solutionAlgorithm explicit;\n"
-        + exported
-        + "}\n"
+    """Synthesize the minimum-viable single-cell case: the root and ionicProperties."""
+    _write(
+        case_root,
+        electroProperties="electroModel singleCell;\nactiveTension no;\n",
+        ionicProperties=_ionic_text(ionic_model, tissue=tissue, export_list=export_list),
     )
 
 
@@ -179,45 +187,38 @@ class TestPredictorMergesStaticOverride(unittest.TestCase):
             self.assertEqual(by_id[colliding_id].path_pattern, "custom/path")
 
 
+def _root_text(*, ecg: bool = False, conduction_system: bool = False) -> str:
+    return (
+        "electroModel electrophysiology;\ntorsoCoupling none;\n"
+        f"conductionSystem {'yes' if conduction_system else 'no'};\necg {'yes' if ecg else 'no'};\n"
+    )
+
+
 def _write_pde_electro_properties(
     case_root: Path,
     *,
-    solver: str,
+    model: str,
     ionic_model: str = "TNNP",
     export_list: tuple[str, ...] | None = None,
+    region: str | None = None,
+    **files: str,
 ) -> None:
-    """Synthesize a monodomain/bidomain electroProperties shell."""
-    (case_root / "constant").mkdir(parents=True, exist_ok=True)
-    body = (
-        f"myocardiumSolver  {solver};\n"
-        f"{solver}Coeffs\n"
-        "{\n"
-        f"    ionicModel    {ionic_model};\n"
-        "    solutionAlgorithm implicit;\n"
-    )
-    if export_list is not None:
-        body += (
-            "    outputVariables\n"
-            "    {\n"
-            "        ionic\n"
-            "        {\n"
-            f"            export ({' '.join(export_list)});\n"
-            "        }\n"
-            "    }\n"
-        )
-    body += "}\n"
-    (case_root / "constant" / "electroProperties").write_text(body)
+    """Synthesize a monodomain/bidomain case: the root, myocardiumProperties and ionicProperties. ``files`` replace
+    or add a file by name."""
+    _write(case_root, region=region, **{
+        "electroProperties": _root_text(),
+        "myocardiumProperties": f"myocardiumModel {model};\nsolutionAlgorithm implicit;\n",
+        "ionicProperties": _ionic_text(ionic_model, export_list=export_list),
+        **files,
+    })
 
 
 def _write_eikonal_electro_properties(case_root: Path) -> None:
-    """Eikonal cases do not declare an ionicModel (constraint enforced by dict_entries.py); the predictor must not require one."""
-    (case_root / "constant").mkdir(parents=True, exist_ok=True)
-    (case_root / "constant" / "electroProperties").write_text(
-        "myocardiumSolver eikonalSolver;\n"
-        "eikonalSolverCoeffs\n"
-        "{\n"
-        "    conductivity (1 0 0  0 1 0  0 0 1);\n"
-        "}\n"
+    """An eikonal tissue reads no ionicProperties; the predictor must not require one."""
+    _write(
+        case_root,
+        electroProperties=_root_text(),
+        myocardiumProperties="myocardiumModel eikonal;\nconductivity (1 0 0  0 1 0  0 0 1);\n",
     )
 
 
@@ -227,7 +228,7 @@ class TestPredictorMonodomain(unittest.TestCase):
             case_root = Path(temp) / "case"
             case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="monodomainSolver", ionic_model="TNNP", export_list=("V", "Ca_i")
+                case_root, model="monodomain", ionic_model="TNNP", export_list=("V", "Ca_i")
             )
             spec = _make_spec(case_root)
 
@@ -245,7 +246,7 @@ class TestPredictorMonodomain(unittest.TestCase):
             case_root = Path(temp) / "case"
             case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="monodomainSolver", ionic_model="AlievPanfilov"
+                case_root, model="monodomain", ionic_model="AlievPanfilov"
             )
             spec = _make_spec(case_root)
             artifacts = predict_data_artifacts(case_root, spec)
@@ -262,7 +263,7 @@ class TestPredictorBidomain(unittest.TestCase):
             case_root = Path(temp) / "case"
             case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="bidomainSolver", ionic_model="TNNP", export_list=("V", "Ca_i")
+                case_root, model="bidomain", ionic_model="TNNP", export_list=("V", "Ca_i")
             )
             spec = _make_spec(case_root)
             artifacts = predict_data_artifacts(case_root, spec)
@@ -302,7 +303,7 @@ class TestPredictorExportListFiltering(unittest.TestCase):
             case_root.mkdir()
             _write_pde_electro_properties(
                 case_root,
-                solver="monodomainSolver",
+                model="monodomain",
                 ionic_model="monodomainFDAManufactured",
                 export_list=("u1", "u2", "u3"),
             )
@@ -321,7 +322,7 @@ class TestPredictorExportListFiltering(unittest.TestCase):
             case_root.mkdir()
             _write_pde_electro_properties(
                 case_root,
-                solver="bidomainSolver",
+                model="bidomain",
                 ionic_model="TNNP",
                 export_list=("V", "Ca_i"),
             )
@@ -338,20 +339,8 @@ class TestPredictorExportListFiltering(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
-            (case_root / "constant").mkdir()
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver singleCellSolver;\n"
-                "singleCellSolverCoeffs\n"
-                "{\n"
-                "    ionicModel    AlievPanfilov;\n"
-                "    outputVariables\n"
-                "    {\n"
-                "        ionic\n"
-                "        {\n"
-                "            export (Vm u notAState);\n"
-                "        }\n"
-                "    }\n"
-                "}\n"
+            _write_single_cell_electro_properties(
+                case_root, ionic_model="AlievPanfilov", export_list=("Vm", "u", "notAState")
             )
             spec = _make_spec(case_root)
             artifacts = predict_data_artifacts(case_root, spec)
@@ -374,18 +363,18 @@ class TestPredictorExportListFiltering(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
-            _write_pde_electro_properties(case_root, solver="monodomainSolver", ionic_model="TNNP")
+            _write_pde_electro_properties(case_root, model="monodomain", ionic_model="TNNP")
             ids = {a.artifact_id for a in predict_data_artifacts(case_root, _make_spec(case_root))}
             self.assertEqual(ids, {"monodomain_vm_series"})
 
     def test_explicitly_empty_export_list_predicts_zero_ionic_exports(self) -> None:
-        """``outputVariables.ionic.export ( );`` is a real, deliberate declaration -- the solver will write no ionic fields at all."""
+        """``outputVariables.export ( );`` of ionicProperties is a real, deliberate declaration -- the solver will write no ionic fields at all."""
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
             _write_pde_electro_properties(
                 case_root,
-                solver="monodomainSolver",
+                model="monodomain",
                 ionic_model="TNNP",
                 export_list=(),
             )
@@ -410,7 +399,7 @@ class TestPredictorManufacturedFdaRoundTrip(unittest.TestCase):
             case_root.mkdir()
             _write_pde_electro_properties(
                 case_root,
-                solver="monodomainSolver",
+                model="monodomain",
                 ionic_model="monodomainFDAManufactured",
             )
             error_norm = DataArtifact(
@@ -434,7 +423,7 @@ class TestPredictorManufacturedFdaRoundTrip(unittest.TestCase):
 
 class TestPredictorGracefulFallback(unittest.TestCase):
     def test_missing_electro_properties_returns_only_static(self) -> None:
-        """Before a run mutates the case, electroProperties may not yet exist (or live under setup/)."""
+        """Before a run mutates the case, its electro files may not yet exist (or live under setup/)."""
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
@@ -454,11 +443,7 @@ class TestPredictorGracefulFallback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
-            (case_root / "constant").mkdir()
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver totallyMadeUpSolver;\n"
-                "totallyMadeUpSolverCoeffs { }\n"
-            )
+            _write_pde_electro_properties(case_root, model="totallyMadeUp")
             spec = _make_spec(case_root)
 
             artifacts = predict_data_artifacts(case_root, spec)
@@ -466,77 +451,65 @@ class TestPredictorGracefulFallback(unittest.TestCase):
 
 
 class TestPredictorECG(unittest.TestCase):
-    """When ecgDomains is declared in electroProperties, the predictor must add an ECG time-series artifact pointing at the writer's output file (`postProcessing/{pseudoECG,torsoECG}.dat`)."""
+    """With ``ecg`` on, the predictor adds an ECG time-series artifact pointing at the writer's output file (`postProcessing/{pseudoECG,torsoECG}.dat`) for each ``ecgSolver`` ecgProperties names."""
 
-    def test_pseudo_ecg_is_predicted_when_block_present(self) -> None:
+    def _predict(self, case_root: Path, ecg_solver: str) -> tuple[DataArtifact, ...]:
+        _write_pde_electro_properties(
+            case_root, model="bidomain", electroProperties=_root_text(ecg=True),
+            ecgProperties=f"myECG\n{{\n    ecgSolver {ecg_solver};\n}}\n",
+        )
+        return predict_data_artifacts(case_root, _make_spec(case_root))
+
+    def test_pseudo_ecg_is_predicted_when_ecg_is_on(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            case_root = Path(temp) / "case"
-            case_root.mkdir()
-            (case_root / "constant").mkdir(parents=True, exist_ok=True)
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver bidomainSolver;\n"
-                "bidomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "}\n"
-                "ecgDomains\n{\n"
-                "    myECG\n    {\n"
-                "        ecgSolver pseudoECG;\n"
-                "    }\n"
-                "}\n"
-            )
-            spec = _make_spec(case_root)
-            artifacts = predict_data_artifacts(case_root, spec)
-            ids = {a.artifact_id for a in artifacts}
-            self.assertIn("ecg_pseudo_ecg", ids)
+            artifacts = self._predict(Path(temp), "pseudoECG")
+            self.assertIn("ecg_pseudo_ecg", {a.artifact_id for a in artifacts})
             ecg = next(a for a in artifacts if a.artifact_id == "ecg_pseudo_ecg")
             self.assertEqual(ecg.path_pattern, "postProcessing/pseudoECG.dat")
             self.assertEqual(ecg.format, "csv_probe")
 
-    def test_torso_ecg_is_predicted_when_block_present(self) -> None:
+    def test_torso_ecg_is_predicted_when_ecg_is_on(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            case_root = Path(temp) / "case"
-            case_root.mkdir()
-            (case_root / "constant").mkdir(parents=True, exist_ok=True)
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver bidomainSolver;\n"
-                "bidomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "}\n"
-                "ecgDomains\n{\n"
-                "    myECG\n    {\n"
-                "        ecgSolver torsoECG;\n"
-                "    }\n"
-                "}\n"
-            )
-            spec = _make_spec(case_root)
-            artifacts = predict_data_artifacts(case_root, spec)
-            ids = {a.artifact_id for a in artifacts}
-            self.assertIn("ecg_torso_ecg", ids)
+            self.assertIn("ecg_torso_ecg", {a.artifact_id for a in self._predict(Path(temp), "torsoECG")})
 
-    def test_no_ecg_when_block_absent(self) -> None:
+    def test_each_ecg_solver_the_file_names_is_predicted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            case_root = Path(temp)
+            _write_pde_electro_properties(
+                case_root, model="bidomain", electroProperties=_root_text(ecg=True),
+                ecgProperties="a { ecgSolver pseudoECG; }\nb { ecgSolver torsoECG; }\n",
+            )
+            ids = {a.artifact_id for a in predict_data_artifacts(case_root, _make_spec(case_root))}
+            self.assertLessEqual({"ecg_pseudo_ecg", "ecg_torso_ecg"}, ids)
+
+    def test_no_ecg_when_ecg_is_off(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
-            case_root.mkdir()
-            _write_pde_electro_properties(
-                case_root, solver="bidomainSolver", ionic_model="TNNP",
-            )
-            spec = _make_spec(case_root)
-            artifacts = predict_data_artifacts(case_root, spec)
-            ids = {a.artifact_id for a in artifacts}
+            _write_pde_electro_properties(case_root, model="bidomain", ionic_model="TNNP")
+            ids = {a.artifact_id for a in predict_data_artifacts(case_root, _make_spec(case_root))}
             self.assertNotIn("ecg_pseudo_ecg", ids)
             self.assertNotIn("ecg_torso_ecg", ids)
 
-
-class TestPredictorPurkinje(unittest.TestCase):
-    """The conduction network's outputs are predicted from the block the solver reads, inside ``<solver>Coeffs``; the
-    case files that declare one are the tutorials' own, in ``test_a_tutorials_conduction_network_is_predicted``."""
-
-    def test_no_purkinje_when_block_absent(self) -> None:
+    def test_an_ecgProperties_the_root_does_not_enable_is_not_read(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
-            case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="monodomainSolver", ionic_model="TNNP",
+                case_root, model="bidomain", ecgProperties="myECG\n{\n    ecgSolver pseudoECG;\n}\n",
+            )
+            ids = {a.artifact_id for a in predict_data_artifacts(case_root, _make_spec(case_root))}
+            self.assertNotIn("ecg_pseudo_ecg", ids)
+
+
+class TestPredictorPurkinje(unittest.TestCase):
+    """The conduction network's outputs are predicted when the root turns ``conductionSystem`` on and
+    conductionSystemProperties holds a network; the case files that do are the tutorials' own, in
+    ``test_a_tutorials_conduction_network_is_predicted``."""
+
+    def test_no_purkinje_when_conduction_system_is_off(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            case_root = Path(temp) / "case"
+            _write_pde_electro_properties(
+                case_root, model="monodomain", ionic_model="TNNP",
             )
             spec = _make_spec(case_root)
             artifacts = predict_data_artifacts(case_root, spec)
@@ -544,23 +517,29 @@ class TestPredictorPurkinje(unittest.TestCase):
             self.assertNotIn("purkinje_network_time_series", ids)
             self.assertNotIn("purkinje_network_vtk_series", ids)
 
-
-class TestPredictorVerification(unittest.TestCase):
-    """When verificationModel.type is declared, predict the verifier's error-summary .dat output."""
-
-    def test_manufactured_monodomain_pseudo_ecg_verifier_is_predicted(self) -> None:
+    def test_a_conductionSystemProperties_the_root_does_not_enable_is_not_read(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
-            case_root.mkdir()
-            (case_root / "constant").mkdir(parents=True, exist_ok=True)
-            (case_root / "constant" / "electroProperties").write_text(
-                "myocardiumSolver monodomainSolver;\n"
-                "monodomainSolverCoeffs\n{\n"
-                "    ionicModel monodomainFDAManufactured;\n"
-                "    verificationModel\n    {\n"
-                "        type manufacturedFDAMonodomainVerifier;\n"
-                "    }\n"
-                "}\n"
+            _write_pde_electro_properties(
+                case_root, model="monodomain",
+                conductionSystemProperties="net\n{\n    graphFile g;\n    chi 1;\n    cm 1;\n}\n",
+            )
+            ids = {a.artifact_id for a in predict_data_artifacts(case_root, _make_spec(case_root))}
+            self.assertNotIn("purkinje_network_time_series", ids)
+
+
+class TestPredictorVerification(unittest.TestCase):
+    """When myocardiumProperties declares a ``verificationModel.type``, predict the verifier's error-summary .dat output."""
+
+    def test_manufactured_monodomain_verifier_is_predicted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            case_root = Path(temp) / "case"
+            _write_pde_electro_properties(
+                case_root, model="monodomain", ionic_model="monodomainFDAManufactured",
+                myocardiumProperties=(
+                    "myocardiumModel monodomain;\n"
+                    "verificationModel\n{\n    type manufacturedFDAMonodomainVerifier;\n}\n"
+                ),
             )
             spec = _make_spec(case_root)
             artifacts = predict_data_artifacts(case_root, spec)
@@ -580,9 +559,8 @@ class TestPredictorVerification(unittest.TestCase):
     def test_no_verification_when_block_absent(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
-            case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="monodomainSolver", ionic_model="TNNP",
+                case_root, model="monodomain", ionic_model="TNNP",
             )
             spec = _make_spec(case_root)
             ids = {a.artifact_id for a in predict_data_artifacts(case_root, spec)}
@@ -601,7 +579,7 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
             case_root.mkdir()
             _write_pde_electro_properties(
                 case_root,
-                solver="monodomainSolver",
+                model="monodomain",
                 ionic_model="TNNP",
             )
             spec = _make_spec(case_root)
@@ -643,7 +621,7 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
             case_root = Path(temp) / "case"
             case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="monodomainSolver", ionic_model="TNNP",
+                case_root, model="monodomain", ionic_model="TNNP",
             )
             base = _make_spec(case_root)
             spec_with_dag = TutorialSpec(
@@ -677,7 +655,7 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
             case_root = Path(temp) / "case"
             case_root.mkdir()
             _write_pde_electro_properties(
-                case_root, solver="monodomainSolver", ionic_model="TNNP",
+                case_root, model="monodomain", ionic_model="TNNP",
             )
             spec = _make_spec(case_root)  # _make_spec gives no workflow_dag
             artifacts = predict_data_artifacts(case_root, spec)
@@ -691,7 +669,7 @@ class TestPredictorComposesUtilityProduces(unittest.TestCase):
 
 
 class TestPredictorFollowsTheSolverTheWorkflowRuns(unittest.TestCase):
-    """A workflow that runs no solver predicts none of a solver's outputs, whatever solver its ``electroProperties`` names."""
+    """A workflow that runs no solver predicts none of a solver's outputs, whatever solver its electro files name."""
 
     def _spec_running(self, case_root: Path, *commands: str | tuple[str, ...]) -> TutorialSpec:
         base = _make_spec(case_root)
@@ -708,7 +686,7 @@ class TestPredictorFollowsTheSolverTheWorkflowRuns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
-            _write_pde_electro_properties(case_root, solver="singleCellSolver", ionic_model="BuenoOrovio")
+            _write_single_cell_electro_properties(case_root, ionic_model="BuenoOrovio")
             spec = self._spec_running(case_root, "ionicHeterogeneityProbe")
             self.assertEqual(predict_cardiac_artifacts(case_root, spec), ())
 
@@ -716,7 +694,7 @@ class TestPredictorFollowsTheSolverTheWorkflowRuns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
-            _write_pde_electro_properties(case_root, solver="singleCellSolver", ionic_model="BuenoOrovio")
+            _write_single_cell_electro_properties(case_root, ionic_model="BuenoOrovio")
             spec = self._spec_running(case_root, "cardiacFoam")
             self.assertIn("single_cell_trace", {a.artifact_id for a in predict_cardiac_artifacts(case_root, spec)})
 
@@ -725,7 +703,7 @@ class TestPredictorFollowsTheSolverTheWorkflowRuns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             case_root = Path(temp) / "case"
             case_root.mkdir()
-            _write_pde_electro_properties(case_root, solver="monodomainSolver", ionic_model="TNNP")
+            _write_pde_electro_properties(case_root, model="monodomain", ionic_model="TNNP")
             spec = self._spec_running(
                 case_root, ("decomposePar", "-force"), ("mpirun", "-np", "6", "cardiacFoam", "-parallel"), "reconstructPar",
             )
@@ -733,23 +711,28 @@ class TestPredictorFollowsTheSolverTheWorkflowRuns(unittest.TestCase):
 
 
 class TestPredictorActiveTension(unittest.TestCase):
-    """_predict_active_tension fires for singleCellSolver+AT cases and is suppressed when no activeTensionModel entry is present."""
+    """_predict_active_tension fires for single-cell cases with ``activeTension`` on and for electromechanical ones, and is suppressed when activeTensionProperties is not read."""
 
-    def _write_single_cell_with_at(self, tmp: Path, *, at_model: str, exports: str) -> None:
-        ep = tmp / "constant" / "electroProperties"
-        ep.parent.mkdir(parents=True, exist_ok=True)
-        ep.write_text(
-            f"myocardiumSolver singleCellSolver;\n"
-            f"singleCellSolverCoeffs\n{{\n"
-            f"    ionicModel TNNP;\n"
-            f"    activeTensionModel {at_model};\n"
-            f"    outputVariables\n    {{\n"
-            f"        activeTension\n        {{\n"
-            f"            export ( {exports} );\n"
-            f"        }}\n"
-            f"    }}\n"
-            f"}}\n"
+    def _write_single_cell_with_at(self, tmp: Path, *, at_model: str, exports: str, active_tension: str = "yes") -> None:
+        _write(
+            tmp,
+            electroProperties=f"electroModel singleCell;\nactiveTension {active_tension};\n",
+            ionicProperties="ionicModel TNNP;\n",
+            activeTensionProperties=(
+                f"activeTensionModel {at_model};\noutputVariables\n{{\n    export ( {exports} );\n}}\n"
+            ),
         )
+
+    def _write_electromechanical_with_at(self, tmp: Path, *, at_text: str) -> None:
+        _write(
+            tmp,
+            physicsProperties="type electroMechanicalModel;\n",
+            electroMechanicalProperties=(
+                "electroMechanicalModel sequentialElectroMechanical;\nelectroRegion electro;\nsolidRegion solid;\n"
+            ),
+            activeTensionProperties=at_text,
+        )
+        _write_pde_electro_properties(tmp, model="bidomain", ionic_model="TNNP", region="electro")
 
     def test_ta_artifact_included_in_single_cell_trace_for_nash_panfilov(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -773,21 +756,21 @@ class TestPredictorActiveTension(unittest.TestCase):
             trace = next(a for a in artifacts if a.artifact_id == "single_cell_trace")
             self.assertIn("Ta", trace.variables)
 
-    def test_no_at_artifacts_when_block_absent(self) -> None:
+    def test_no_at_artifacts_when_active_tension_is_not_read(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
-            ep = tmp / "constant" / "electroProperties"
-            ep.parent.mkdir(parents=True, exist_ok=True)
-            ep.write_text(
-                "myocardiumSolver monodomainSolver;\n"
-                "monodomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "}\n"
+            _write_pde_electro_properties(tmp, model="monodomain", ionic_model="TNNP")
+            artifacts = predict_data_artifacts(tmp, _make_spec(tmp))
+            self.assertFalse(any("active_tension" in a.artifact_id for a in artifacts))
+
+    def test_an_activeTensionProperties_a_single_cell_does_not_enable_is_not_read(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self._write_single_cell_with_at(tmp, at_model="NashPanfilov", exports="Ta", active_tension="no")
+            trace = next(
+                a for a in predict_data_artifacts(tmp, _make_spec(tmp)) if a.artifact_id == "single_cell_trace"
             )
-            spec = _make_spec(tmp)
-            artifacts = predict_data_artifacts(tmp, spec)
-            ids = [a.artifact_id for a in artifacts]
-            self.assertFalse(any("active_tension" in i for i in ids))
+            self.assertNotIn("Ta", trace.variables)
 
     def test_at_artifact_uses_declared_export_list(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -803,31 +786,15 @@ class TestPredictorActiveTension(unittest.TestCase):
     def test_an_active_tension_model_with_no_export_list_predicts_no_active_tension_series(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
-            ep = tmp / "constant" / "electroProperties"
-            ep.parent.mkdir(parents=True, exist_ok=True)
-            ep.write_text(
-                "myocardiumSolver bidomainSolver;\n"
-                "bidomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "    activeTensionModel NashPanfilov;\n"
-                "}\n"
-            )
+            self._write_electromechanical_with_at(tmp, at_text="activeTensionModel NashPanfilov;\n")
             ids = [a.artifact_id for a in predict_data_artifacts(tmp, _make_spec(tmp))]
             self.assertFalse(any("active_tension" in i for i in ids))
 
     def test_at_artifact_format_is_openfoam_time_dirs(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
-            # Use bidomain instead of singleCellSolver to test the time_dirs output format
-            ep = tmp / "constant" / "electroProperties"
-            ep.parent.mkdir(parents=True, exist_ok=True)
-            ep.write_text(
-                "myocardiumSolver bidomainSolver;\n"
-                "bidomainSolverCoeffs\n{\n"
-                "    ionicModel TNNP;\n"
-                "    activeTensionModel NashPanfilov;\n"
-                "    outputVariables { activeTension { export ( Ta ); } }\n"
-                "}\n"
+            self._write_electromechanical_with_at(
+                tmp, at_text="activeTensionModel NashPanfilov;\noutputVariables { export ( Ta ); }\n",
             )
             spec = _make_spec(tmp)
             artifacts = predict_data_artifacts(tmp, spec)
@@ -836,48 +803,34 @@ class TestPredictorActiveTension(unittest.TestCase):
             self.assertTrue(ta.instance_indexed)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-def _electro_properties(
-    tmp_path: Path, *, myocardium_solver: str, verifier_type: str
-) -> Path:
-    path = tmp_path / "constant" / "electroProperties"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f"""FoamFile
-{{
-    version 2.0;
-    format ascii;
-    class dictionary;
-    object electroProperties;
-}}
-myocardiumSolver {myocardium_solver};
-{myocardium_solver}Coeffs
-{{
-    verificationModel
-    {{
-        type {verifier_type};
-    }}
-}}
-"""
-    )
-    return path
+def _verification_case(case_root: Path, *, myocardium_model: str, verifier_type: str) -> ElectroCase:
+    files = {
+        "electroProperties": _root_text(),
+        "myocardiumProperties": (
+            f"myocardiumModel {myocardium_model};\nverificationModel\n{{\n    type {verifier_type};\n}}\n"
+        ),
+    }
+    if myocardium_model != "eikonal":
+        files["ionicProperties"] = "ionicModel TNNP;\n"
+    _write(case_root, **files)
+    case = read_electro_case(case_root)
+    assert case is not None
+    return case
 
 
 # Every non-Eikonal manufactured verifier's OFstream writes "<...>_<N>_cells.dat",
 # with no token between "cells" and the extension; the bath verifier writes no
 # "bathBidomain_" prefix.
 _CASES = (
-    ("monodomainSolver", "manufacturedFDAMonodomainVerifier", "3D_19_cells.dat"),
+    ("monodomain", "manufacturedFDAMonodomainVerifier", "3D_19_cells.dat"),
     (
-        "monodomainSolver",
+        "monodomain",
         "manufacturedAnisotropicMonodomainVerifier",
         "rotatedAnisotropy_3D_19_cells.dat",
     ),
-    ("bidomainSolver", "manufacturedFDABidomainVerifier", "3D_19_cells.dat"),
+    ("bidomain", "manufacturedFDABidomainVerifier", "3D_19_cells.dat"),
     (
-        "bidomainSolver",
+        "bidomain",
         "manufacturedFDABathBidomainVerifier",
         "3D_19_cells.dat",
     ),
@@ -885,13 +838,12 @@ _CASES = (
 
 
 def test_verification_artifact_pattern_matches_every_real_verifier_filename(tmp_path):
-    for index, (myocardium_solver, verifier_type, real_filename) in enumerate(_CASES):
-        case_root = tmp_path / f"case{index}"
-        _electro_properties(
-            case_root, myocardium_solver=myocardium_solver, verifier_type=verifier_type
+    for index, (myocardium_model, verifier_type, real_filename) in enumerate(_CASES):
+        case = _verification_case(
+            tmp_path / f"case{index}", myocardium_model=myocardium_model, verifier_type=verifier_type
         )
 
-        artifacts = _predict_verification(case_root)
+        artifacts = _predict_verification(case)
         assert len(artifacts) == 1
         pattern = artifacts[0].path_pattern
 
@@ -906,37 +858,35 @@ def test_verification_artifact_pattern_matches_every_real_verifier_filename(tmp_
 
 def test_the_eikonal_verifier_summary_is_its_own_file_not_the_ecgs(tmp_path):
     """manufacturedEikonalVerifier writes manufacturedEikonalActivationTime.dat; the ECG summary exists only in 3D."""
-    case_root = tmp_path / "eikonal"
-    _electro_properties(
-        case_root,
-        myocardium_solver="eikonalSolver",
-        verifier_type="manufacturedEikonalVerifier",
+    case = _verification_case(
+        tmp_path / "eikonal", myocardium_model="eikonal", verifier_type="manufacturedEikonalVerifier",
     )
 
-    artifacts = _predict_verification(case_root)
+    artifacts = _predict_verification(case)
     assert artifacts[0].path_pattern == "postProcessing/manufacturedEikonalActivationTime.dat"
 
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
-# Each declares ``conductionNetworkDomains`` inside its ``<solver>Coeffs``, as the solver reads it.
-_PURKINJE_TUTORIAL_FILES = (
-    pytest.param(_FIXTURES / "case_signature" / "coupled1D3DCube" / "electroProperties", id="coupled1D3DCube"),
+# Each turns ``conductionSystem`` on in its root and declares a network in conductionSystemProperties.
+_PURKINJE_TUTORIAL_CONSTANTS = (
+    pytest.param(_FIXTURES / "case_signature" / "coupled1D3DCube", id="coupled1D3DCube"),
     pytest.param(
-        _FIXTURES / "tutorials" / "electrophysiologyProtocols" / "purkinjeRestitution2D" / "constant"
-        / "electroProperties.antegrade",
+        _FIXTURES / "tutorials" / "electrophysiologyProtocols" / "purkinjeRestitution2D" / "antegrade" / "constant",
         id="purkinjeRestitution2D",
     ),
 )
 
 
-@pytest.mark.parametrize("tutorial_file", _PURKINJE_TUTORIAL_FILES)
-def test_a_tutorials_conduction_network_is_predicted(tmp_path, tutorial_file):
-    constant = tmp_path / "constant"
-    constant.mkdir()
-    shutil.copy(tutorial_file, constant / "electroProperties")
+@pytest.mark.parametrize("tutorial_constant", _PURKINJE_TUTORIAL_CONSTANTS)
+def test_a_tutorials_conduction_network_is_predicted(tmp_path, tutorial_constant):
+    shutil.copytree(tutorial_constant, tmp_path / "constant")
 
     artifacts = {a.artifact_id: a for a in predict_data_artifacts(tmp_path, _make_spec(tmp_path))}
 
     assert artifacts["purkinje_network_time_series"].path_pattern == "postProcessing/purkinjeNetwork.dat"
     assert artifacts["purkinje_network_vtk_series"].path_pattern == "postProcessing/purkinjeNetworkVTK/purkinjeNetwork_*.vtk"
+
+
+if __name__ == "__main__":
+    unittest.main()

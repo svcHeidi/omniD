@@ -9,12 +9,15 @@ from omnidriver.cardiacfoam.validation import case_diagnostics
 HEADER = "FoamFile { version 2.0; format ascii; class dictionary; object x; }\n"
 
 
-def _case(tmp_path: Path, *, solver: str = "monodomainSolver", pre_pacing: str = "") -> Path:
+def _case(tmp_path: Path, *, model: str = "monodomain", pre_pacing: str = "") -> Path:
     constant = tmp_path / "constant"
     constant.mkdir()
-    (constant / "electroProperties").write_text(
-        HEADER + f"myocardiumSolver {solver};\n{solver}Coeffs {{ ionicModel BuenoOrovio; }}\n"
-    )
+    if model == "singleCell":
+        (constant / "electroProperties").write_text(HEADER + "electroModel singleCell;\n")
+    else:
+        (constant / "electroProperties").write_text(HEADER + "electroModel electrophysiology;\n")
+        (constant / "myocardiumProperties").write_text(HEADER + f"myocardiumModel {model};\n")
+    (constant / "ionicProperties").write_text(HEADER + "ionicModel BuenoOrovio;\n")
     (constant / "physicsProperties").write_text(HEADER + "type electroModel;\n")
     if pre_pacing:
         (constant / "prePacingProperties").write_text(HEADER + pre_pacing + "\n")
@@ -76,6 +79,6 @@ def test_a_pacing_protocol_missing_one_of_its_four_keys_is_refused_at_the_root_a
 
 
 def test_a_solver_that_never_reads_pre_pacing_is_not_judged_by_it(tmp_path):
-    case = _case(tmp_path, solver="singleCellSolver", pre_pacing="singleCellIonicModel NoSuchModel;")
+    case = _case(tmp_path, model="singleCell", pre_pacing="singleCellIonicModel NoSuchModel;")
     assert _messages(case, "prePacingProperties") == set()
 

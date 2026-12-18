@@ -17,7 +17,7 @@ from omnidriver.openfoam.case_planning import read_hex_cell_counts
 TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 RESTITUTION = TUTORIALS / "electrophysiologyProtocols" / "restitutionCurves_s1s2Protocol"
 SINGLE_CELL = TUTORIALS / "electrophysiologyProtocols" / "singleCell"
-STIM_AMPLITUDE = ("singleCellSolverCoeffs", "singleCellStimulus", "stim_amplitude")
+STIM_AMPLITUDE = ("singleCellStimulus", "stim_amplitude")
 STIM_AMPLITUDE_STUDY_NAME = "constant/electroProperties:" + ".".join(STIM_AMPLITUDE)
 
 
@@ -82,14 +82,14 @@ def test_a_different_value_is_changed_not_unconditionally_unchanged():
 
 
 def test_a_misspelled_key_is_refused_through_the_preview():
-    study = {"base": {"constant/electroProperties:singleCellSolverCoeffs.singleCellStimulus.stim_amplitud": 0.4}}
+    study = {"base": {"constant/electroProperties:singleCellStimulus.stim_amplitud": 0.4}}
     with pytest.raises(TutorialRecordError):
         _preview(_plain_record(), study)
 
 
 @pytest.mark.parametrize("case", [SINGLE_CELL, RESTITUTION], ids=["singleCell", "restitutionCurves"])
 def test_the_ionic_model_axis_proposes_the_stimulus_amplitude_the_case_holds(case):
-    model = _read(case, "constant/electroProperties", "ionicModel")
+    model = _read(case, "constant/ionicProperties", "ionicModel")
     amplitude = float(_read(case, "constant/electroProperties", "stim_amplitude"))
     result = sort_study_name("ionicModel", axes=RECORD.axes).axis.resolve(model, case)
     assert {patch.key_path: patch for patch in result.patches}[STIM_AMPLITUDE].value == amplitude
@@ -102,16 +102,17 @@ def test_commit_record_case_writes_a_real_case_via_the_real_renderer(tmp_path):
         study_by_source={
             "base": {
                 "ionicModel": "TWorld",
-                "constant/electroProperties:singleCellSolverCoeffs.tissue": "epicardialCells",
+                "constant/ionicProperties:tissue": "epicardialCells",
             },
             "sweep": {"s1s2Protocol": {"s1_interval_ms": 1000, "n_s1": 10, "n_s2": 2, "s2_interval_ms": 250}},
         },
     )
     assert result.status == "committed"
-    written = (tmp_path / "staged" / "constant" / "electroProperties").read_text()
-    assert "ionicModel    TWorld;" in written and "stim_amplitude    60.0;" in written
+    staged = tmp_path / "staged"
+    assert "ionicModel    TWorld;" in (staged / "constant" / "ionicProperties").read_text()
+    assert "stim_amplitude    60.0;" in (staged / "constant" / "electroProperties").read_text()
     # end_time = (1000 * 9 + 250 * 2) / 1000.0 + 2.0 == 11.5
-    assert re.search(r"endTime\s+11\.5;", (tmp_path / "staged" / "system" / "controlDict").read_text())
+    assert re.search(r"endTime\s+11\.5;", (staged / "system" / "controlDict").read_text())
 
 
 def test_describe_carries_the_capability_manifest_and_a_strict_plan_its_run_document(tmp_path):
@@ -145,11 +146,11 @@ def test_apply_edits_the_staged_cases_own_dictionaries_through_the_real_renderer
     with acquire_case_lease(case_root):
         applied = record_execution.apply_record_study(
             record, case_root=case_root, driver_context=context,
-            study={"system/controlDict:endTime": 0.05, "constant/electroProperties:singleCellSolverCoeffs.tissue": "epicardialCells"},
+            study={"system/controlDict:endTime": 0.05, "constant/ionicProperties:tissue": "epicardialCells"},
         )
     assert {patch["status"] for patch in applied} == {"changed"}
     assert read_foam_entry(case_root / "system" / "controlDict", "endTime") == "0.05"
-    assert read_foam_entry(case_root / "constant" / "electroProperties", "tissue", scope=["singleCellSolverCoeffs"]) == "epicardialCells"
+    assert read_foam_entry(case_root / "constant" / "ionicProperties", "tissue") == "epicardialCells"
 
 
 def test_single_cell_refuses_a_parallel_run_by_name():

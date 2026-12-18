@@ -1,4 +1,4 @@
-"""A strict plan refuses a solver the catalogue and the C++ do not list, by name, before anything
+"""A strict plan refuses a myocardium model the catalogue and the C++ do not list, by name, before anything
 runs. The case is written inline."""
 from __future__ import annotations
 
@@ -11,19 +11,15 @@ from omnidriver.core.tutorial_records import TutorialRecord, TutorialRecordError
 from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
 
 
-def test_a_solver_nothing_lists_is_refused_by_name(tmp_path):
+def test_a_myocardium_model_nothing_lists_is_refused_by_name(tmp_path):
     cases_root = tmp_path / "cases"
     case_root = cases_root / "missingArtifacts"
     (case_root / "constant").mkdir(parents=True)
     (case_root / "system").mkdir()
     (case_root / "constant" / "physicsProperties").write_text("type electroModel;\n")
-    (case_root / "constant" / "electroProperties").write_text(
-        "myocardiumSolver futureSolver;\n"
-        "futureSolverCoeffs\n"
-        "{\n"
-        "    ionicModel AlievPanfilov;\n"
-        "}\n"
-    )
+    (case_root / "constant" / "electroProperties").write_text("electroModel electrophysiology;\n")
+    (case_root / "constant" / "myocardiumProperties").write_text("myocardiumModel futureModel;\n")
+    (case_root / "constant" / "ionicProperties").write_text("ionicModel AlievPanfilov;\n")
     for name in ("controlDict", "fvSchemes", "fvSolution"):
         (case_root / "system" / name).write_text("\n")
 
@@ -38,4 +34,4 @@ def test_a_solver_nothing_lists_is_refused_by_name(tmp_path):
             driver_context=driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:strict_plan"),
         )
     message = str(refusal.value)
-    assert "myocardiumSolver is 'futureSolver', not one of the values the catalogue lists" in message
+    assert "myocardiumModel is 'futureModel', not one of the values the catalogue lists" in message

@@ -11,7 +11,7 @@ from omnidriver.cardiacfoam.solver_coupling import SOLVER_COMPATIBILITY_RULES
 
 class TestSolverCompatibilityRules(unittest.TestCase):
     _REQUIRED_KEYS: frozenset[str] = frozenset({
-        "myocardium_solver",
+        "myocardium_model",
         "purkinje_solver",
         "required_coupler",
         "valid",
