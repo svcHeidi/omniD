@@ -5,21 +5,16 @@ from __future__ import annotations
 
 from omnidriver.core.tutorial_records import CaseSignature, TutorialRecord
 
+from .allrun import allrun_record
 from .case_outputs import (
     ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES, electro_slot,
     with_default_values,
-)
-from .manufactured_shell_axes import (
-    FV_SOLUTION, key_axis, mesh_steps, shell_number_cells_axis, time_axes, time_controls, variants, verifier_n,
-    wall_gradient_axis,
 )
 from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, TET_IS_3D_ONLY, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
-from .routes import (
-    block_mesh_step, gmsh_route, redistribute_restart_state_step, set_manufactured_fields_step, solve_step,
-)
+from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
 
 _TET_TEMPLATE = "box.geo.template"
 _TET_MESH = "box.msh"
@@ -88,29 +83,17 @@ SHELL_SIGNATURE = CaseSignature(
     regression=True,
 )
 
-SHELL_RECORD = TutorialRecord(
-    name="manufacturedBidomainShell",
-    native_case_relpath="manufacturedSolutions/bidomain/sphericalShell",
+SHELL_RECORD = allrun_record(
+    "manufacturedBidomainShell", "manufacturedSolutions/bidomain/sphericalShell",
     signature=SHELL_SIGNATURE,
-    axes=(
-        shell_number_cells_axis("numberCells"),
-        tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
-        gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
-        wall_gradient_axis("wallGradient"),
-        *time_axes(),
-        key_axis(
-            "phiTolerance", FV_SOLUTION, ("solvers", '"phiE|phiEFinal"', "tolerance"),
-            "Absolute tolerance of the phiE solve (Allrun -phiTolerance): system/fvSolution's phiE solver tolerance.",
-            kind="scalar", exclusive_minimum=0,
-        ),
+    options=(
+        ("mesh", "-mesh", "enum"),
+        ("numberCells", "-N", "integer"),
+        ("seed", "-seed", "integer"),
+        ("wallGradient", "-wallGradient", "enum"),
+        ("dt", "-dt", "scalar"),
+        ("endTime", "-endTime", "scalar"),
+        ("phiTolerance", "-phiTolerance", "scalar"),
     ),
-    derivations=(time_controls(), verifier_n(MYOCARDIUM_PROPERTIES)),
-    workflow_steps=(
-        *mesh_steps("myocardium"),
-        set_manufactured_fields_step("0", "0/ConductivityIntracellular", "0/ConductivityExtracellular"),
-        solve_step((*with_default_values(*REACTION_DIFFUSION_FILES), "postProcessing/*_cells.dat")),
-    ),
-    workflow_variants=variants("solve"),
-    variant_selector="mesh",
-    default_variant="hex",
+    produces=("postProcessing/*_cells.dat",),
 )

@@ -497,9 +497,20 @@ def refuse_a_case_that_breaks_a_rule(
     the stack's catalogue relations, required keys or cross-field rules find
     an error in it: the one check every plan, run, sweep case, applied edit
     and run document passes before anything executes. ``then`` says what
-    stays true after the refusal."""
+    stays true after the refusal.
+
+    An error that awaits files the case lacks (``detail["awaits"]``) is not
+    held against a record that runs the case's own entrypoint, which may
+    write them."""
+    from ..plugin_profile import entrypoint_relpaths
+
     found = driver_context.stack.call("validate_run_semantics", case_root, driver_context=driver_context)
-    broken = [item for item in found if item.level == "error"]
+    entrypoints = entrypoint_relpaths(driver_context)
+    runs_entrypoint = any(step.command[0] in entrypoints for step in record.workflow_steps)
+    broken = [
+        item for item in found
+        if item.level == "error" and not (runs_entrypoint and (item.detail or {}).get("awaits"))
+    ]
     if broken:
         noted = [item for item in found if item.level != "error"]
         raise TutorialRecordError(

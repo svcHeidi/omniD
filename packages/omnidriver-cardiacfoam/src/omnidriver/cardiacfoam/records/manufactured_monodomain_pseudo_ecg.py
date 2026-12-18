@@ -11,21 +11,17 @@ from omnidriver.core.tutorial_records import (
     AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError,
 )
 
+from .allrun import allrun_record
 from .case_outputs import (
     ECG_PROPERTIES, ELECTRO_PROPERTIES, IONIC_PROPERTIES, MYOCARDIUM_PROPERTIES, REACTION_DIFFUSION_FILES,
     electro_slot, with_default_values,
-)
-from .manufactured_shell_axes import (
-    ecg_axis, mesh_steps, shell_number_cells_axis, time_axes, time_controls, variants, verifier_n, wall_gradient_axis,
 )
 from .manufactured_solution_axes import (
     BLOCK_MESH_DICT_DOCUMENTS, TET_IS_3D_ONLY, allrun_time_controls, dimension_axis, gmsh_seed_axis, number_cells_axis,
     tet_number_cells_axis,
 )
 from .variant_axis import variant
-from .routes import (
-    block_mesh_step, gmsh_route, redistribute_restart_state_step, set_manufactured_fields_step, solve_step,
-)
+from .routes import block_mesh_step, gmsh_route, redistribute_restart_state_step, solve_step
 
 #: The pseudo-ECG verifier of the case's one ECG domain.
 _ECG_VERIFICATION_MODEL = ("ECG", "verificationModel")
@@ -145,26 +141,18 @@ SHELL_SIGNATURE = CaseSignature(
     regression=True,
 )
 
-SHELL_RECORD = TutorialRecord(
-    name="manufacturedMonodomainShell",
-    variant_links=lambda stated: variant(ELECTRO_PROPERTIES, "pseudoECG" if stated.get("ecg") else "noECG"),
-    native_case_relpath="manufacturedSolutions/monodomain/sphericalShell",
+SHELL_RECORD = allrun_record(
+    "manufacturedMonodomainShell", "manufacturedSolutions/monodomain/sphericalShell",
     signature=SHELL_SIGNATURE,
-    axes=(
-        shell_number_cells_axis("numberCells"),
-        tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
-        gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
-        wall_gradient_axis("wallGradient"),
-        *time_axes(),
-        ecg_axis("ecg", with_ecg="pseudoECG"),
+    options=(
+        ("mesh", "-mesh", "enum"),
+        ("numberCells", "-N", "integer"),
+        ("seed", "-seed", "integer"),
+        ("wallGradient", "-wallGradient", "enum"),
+        ("dt", "-dt", "scalar"),
+        ("endTime", "-endTime", "scalar"),
+        ("ecg", "-ecg", "boolean"),
+        ("electrodes", "-electrodes", "string"),
     ),
-    derivations=(time_controls(), verifier_n(MYOCARDIUM_PROPERTIES)),
-    workflow_steps=(
-        *mesh_steps("myocardium"),
-        set_manufactured_fields_step("0", "0/Conductivity"),
-        solve_step(_SOLVE_OUTPUTS),
-    ),
-    workflow_variants=variants("solve"),
-    variant_selector="mesh",
-    default_variant="hex",
+    produces=("postProcessing/*_cells.dat",),
 )

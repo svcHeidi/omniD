@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
+from omnidriver.cardiacfoam.records.allrun import STEP_ID
 from omnidriver.cardiacfoam.records.manufactured_solution_axes import case_value
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
@@ -189,192 +190,26 @@ BOX_REFUSALS = [
 
 SHELL_TET = {**TET, "tetNumberCells": 10, "seed": 3}
 SHELLS = [
-    # -N on the hex cubed sphere: N in blockMeshDict (a multiple of 4) and the verifier; N 8 takes 15 steps of 0.2.
-    *[
-        _case(record, {"numberCells": 8}, values={at(MESH, "N"): 8, VERIFIER_N: 8, DELTA_T: 0.2 / 15})
-        for record in TIMED_SHELLS
-    ],
-    _case(EIKONAL_SHELL, {"numberCells": 8}, values={at(MESH, "N"): 8, VERIFIER_N: 8}),
     _case(LEAD_FIELD_SHELL, {"numberCells": 8}, values={at(MESH, "N"): 8}),
-    # -mesh tet -N 10 -seed 3: the verifier's N is 10, deltaT is 0.2/23.
-    *[
-        _case(record, SHELL_TET, values={VERIFIER_N: 10, DELTA_T: 0.2 / 23}, commands=_tet("shell", 10, 3))
-        for record in TIMED_SHELLS
-    ],
-    _case(EIKONAL_SHELL, SHELL_TET, values={VERIFIER_N: 10}, commands=_tet("shell", 10, 3)),
     _case(LEAD_FIELD_SHELL, SHELL_TET, commands=_tet("shell", 10, 3)),
-    # -wallGradient: sealed, the case's own, is sealedWallLeastSquares; stock is leastSquares.
-    _case(BIDOMAIN_SHELL, {"wallGradient": "sealed"}, values={f"{SCHEMES}:gradSchemes.grad(Vm)": "sealedWallLeastSquares"}),
-    *[
-        _case(record, {"wallGradient": "stock"}, values=_grads(*fields))
-        for record, fields in (
-            (BIDOMAIN_SHELL, ("Vm", "phiE")), (MONODOMAIN_SHELL, ("Vm",)), (BATH_SHELL, ("Vm", "phiE")),
-            (EIKONAL_SHELL, ("activationTime",)),
-        )
-    ],
-    # -dt and -endTime; N 8 and endTime 0.1 take 8 steps. Without -N the Allrun meshes at the case's N, 12, where
-    # endTime 0.05 takes 9 steps, and -dt needs no N at all.
-    *[_case(record, {"dt": 0.001}, values={DELTA_T: 0.001}) for record in TIMED_SHELLS],
-    *[_case(record, {"numberCells": 8, "endTime": 0.1}, values=_times(0.1, 0.1 / 8)) for record in TIMED_SHELLS],
-    _case(BATH_SHELL, {"numberCells": 8, "dt": 0.002, "endTime": 0.1}, values=_times(0.1, 0.002)),
-    *[_case(record, {"endTime": 0.05}, values=_times(0.05, 0.05 / 9)) for record in TIMED_SHELLS],
-    *[_case(record, {"endTime": 0.05, "dt": 0.001}, values=_times(0.05, 0.001)) for record in TIMED_SHELLS],
-    _case(BIDOMAIN_SHELL, {"phiTolerance": 1e-12}, values={f'{SOLUTION}:solvers."phiE|phiEFinal".tolerance': 1e-12}),
-    # The bath shell: -outer grounded takes the c0 of -parameterSet, 0.1 or -0.05 for alternate.
-    _case(
-        BATH_SHELL, {"outer": "grounded"},
-        values={f"{VERIFIER}.outerClosure": "grounded", f"{TORSO}:groundPatches.outer": 0.1},
-    ),
-    _case(
-        BATH_SHELL, {"outer": "grounded", "parameterSet": "alternate"},
-        values={f"{VERIFIER}.parameterSet": "alternate", f"{TORSO}:groundPatches.outer": -0.05},
-    ),
-    _case(
-        BATH_SHELL,
-        {"interface": "distanceWeightedHarmonic", "trace": "global", "predictorCorrector": "no", "outerCorrectors": 3},
-        values={
-            at(TORSO, "interfaceConductivityInterpolation"): "distanceWeightedHarmonic",
-            at(MYOCARDIUM, "bathHeartPhiETrace"): "global", at(MYOCARDIUM, "bathPredictorCorrector"): False,
-            OUTER_CORRECTORS: 3,
-        },
-    ),
-    # The eikonal shell: -formulation, -iterations, -exactStart, -c0, -conormalStabilisation, -pinnedRadius, -relaxation
-    # x|none, -eigenvalues, -fibreAngles "a b" (written (a b 0)), -template sine with -ecg.
-    _case(
-        EIKONAL_SHELL,
-        {
-            "formulation": "explicit", "iterations": 500, "exactStart": True, "c0": 2.5, "conormalStabilisation": True,
-            "pinnedRadius": 0.2,
-        },
-        values={
-            at(MYOCARDIUM, "eikonalAdvectionDiffusionApproach"): False, OUTER_CORRECTORS: 500,
-            f"{VERIFIER}.initialiseExact": True,
-            at(MYOCARDIUM, "c0"): (2.5, C0_DIMENSIONS), at(MYOCARDIUM, "eikonalConormalStabilisation"): True,
-            f"{VERIFIER}.pinnedRadius": 0.2,
-        },
-    ),
-    _case(EIKONAL_SHELL, {"relaxation": "0.5"}, values={RELAXATION: 0.5}),
-    _case(EIKONAL_SHELL, {"relaxation": "none"}, values={at(SOLUTION, "relaxationFactors"): None}),
-    _case(
-        EIKONAL_SHELL, {"eigenvalues": [1, 2, 3], "fibreAngles": [60, -120]},
-        values={f"{VERIFIER}.conductivityEigenvalues": [1, 2, 3], f"{VERIFIER}.fibreAngles": [60, -120, 0]},
-    ),
-    _case(
-        EIKONAL_SHELL, {"ecg": True, "template": "sine"},
-        values={
-            f"{SAMPLING}.start": 0.0, f"{SAMPLING}.end": 2.0, f"{SAMPLING}.deltaT": 0.01, f"{ECG_VERIFIER}.template": "sine",
-            f"{ECG_VERIFIER}.referenceQuadratureOrder": 192, f"{ECG_VERIFIER}.checkQuadratureOrders": [48, 96, 128],
-        },
-    ),
-    _case(EIKONAL_SHELL, {"ecg": True, "template": "singleEvent"}, values={f"{ECG_VERIFIER}.template": "singleEvent"}),
 ]
 
-SHELL_REFUSALS = [
-    *[_refusal(record, {"numberCells": 6}, "multiple of 4") for record in (*TIMED_SHELLS, EIKONAL_SHELL, LEAD_FIELD_SHELL)],
-    *[_refusal(record, {"wallGradient": "fancy"}, "'fancy' is not one of") for record in (BIDOMAIN_SHELL, EIKONAL_SHELL)],
-    *_not_one_of(EIKONAL_SHELL, formulation="implicit"),
-    *_not_one_of(BATH_SHELL, parameterSet="other", interface="harmonic", trace="local", predictorCorrector="maybe"),
-    _refusal(EIKONAL_SHELL, {"relaxation": "fast"}, "neither a positive number nor none"),
-    _refusal(EIKONAL_SHELL, {"relaxation": 0.5}, "must be a string"),  # the axis takes a number or none as text
-    _refusal(EIKONAL_SHELL, {"relaxation": "0"}, "neither a positive number nor none"),
-    _refusal(EIKONAL_SHELL, {"fibreAngles": [60, -120]}, "fibreAngles needs eigenvalues"),
-    _refusal(EIKONAL_SHELL, {"eigenvalues": [1, 2, 3], "fibreAngles": [60, -120, 0]}, "takes two angles"),
-    _refusal(EIKONAL_SHELL, {"eigenvalues": [1, 2, 3], "ecg": True}, "eigenvalues does not apply"),
-    _refusal(EIKONAL_SHELL, {"template": "sine"}, "template needs ecg"),
-    _refusal(EIKONAL_SHELL, {"ecg": True, "template": "square"}, "'square' is not one of"),
-    _refusal(EIKONAL_SHELL, {"pinnedRadius": 0}, "must be more than 0"),
-    _refusal(BATH_SHELL, {"outerCorrectors": 0}, "must be more than 0"),
-    _refusal(BATH_SHELL, {"outer": "floating"}, "insulated.*grounded|grounded.*insulated"),
-    _refusal(BIDOMAIN_SHELL, {"phiTolerance": 0}, "must be more than 0"),
-    _refusal(BIDOMAIN_SHELL, {"dt": 0}, "must be more than 0"),
-    _refusal(BIDOMAIN_SHELL, {**TET, "tetNumberCells": 10, "numberCells": 8}, "are one Allrun -N"),
-]
+SHELL_REFUSALS = [_refusal(LEAD_FIELD_SHELL, {"numberCells": 6}, "multiple of 4")]
 
-# The 1D Purkinje graph joined to the 3D tissue. The cube: -N takes the graph nodes<N+1> unless -graph names one, and
-# deltaT = 0.1/ceil(0.1/(0.008971136 (10/N)^2)). The shell: -coupling, -rPvj, -kernel, -radius, -dt, -endTime, -N.
+# The 1D Purkinje graph joined to the 3D tissue: -N takes the graph nodes<N+1> unless -graph names one, and
+# deltaT = 0.1/ceil(0.1/(0.008971136 (10/N)^2)).
 COUPLED_ROWS = [
     _case(COUPLED, {"numberCells": 10}, values={at(f"{MESH}.3D", "N"): 10, DELTA_T: 0.1 / 12, GRAPH: "purkinjeGraph.nodes011"}),
     _case(COUPLED, {"numberCells": 10, "graphFile": "purkinjeGraph.nodes021"}, values={GRAPH: "purkinjeGraph.nodes021"}),
     _case(COUPLED, {"graphFile": "purkinjeGraph.nodes011"}, values={GRAPH: "purkinjeGraph.nodes011"}),
     _case(COUPLED, {f"{CONTROL}:endTime": 0.05}, values={DELTA_T: 0.05 / 23, WRITE_INTERVAL: 0.05}),
-    _case(COUPLED_SHELL, {}, values={f"{COUPLING}.verificationModel.reference": "continuum"}),
-    _case(
-        COUPLED_SHELL, {"coupling": "bidirectional", "rPvj": 2.5, "kernel": "gaussian", "radius": 0.3, "dt": 0.001},
-        values={
-            f"{COUPLING}.couplingMode": "bidirectional", f"{COUPLING}.rPvj": 2.5, f"{COUPLING}.pvjKernel": "gaussian",
-            f"{COUPLING}.pvjRadius": 0.3, DELTA_T: 0.001,
-        },
-    ),
-    _case(  # N 10 and endTime 0.05 take 6 steps
-        COUPLED_SHELL, {"numberCells": 10, "endTime": 0.05, "seed": 4}, values={VERIFIER_N: 10, **_times(0.05, 0.05 / 6)},
-        commands=_tet("shell", 10, 4),
-    ),
-    _case(COUPLED_SHELL, {"endTime": 0.05}, values={END_TIME: 0.05, WRITE_INTERVAL: 0.05}),
-    _case(COUPLED_SHELL, {"endTime": 0.05, "dt": 0.001}, values=_times(0.05, 0.001)),
 ]
 
 COUPLED_REFUSALS = [
     _refusal(COUPLED, {"numberCells": 7}, "purkinjeGraph.nodes008"),
     _refusal(COUPLED, {"graphFile": "purkinjeGraph.nodes999"}, "purkinjeGraph.nodes999"),
-    *_not_one_of(COUPLED_SHELL, coupling="mutual", kernel="box"),
-    _refusal(COUPLED_SHELL, {"rPvj": 0}, "must be more than 0"),
-    _refusal(COUPLED_SHELL, {"radius": -1}, "must be more than 0"),
 ]
 
-
-def _radial(pe: float = 46, ball_ratio: float = 0.25) -> dict[str, object]:
-    """What the Allrun writes from ``-PeL`` and ``-ballRatio``: wall L = 0.0131 m, m = sigma/1400 with sigma 0.4978 (chi
-    Cm of the case), c0 = PeL sqrt(m)/L, terminalTime = 2 L/(c0 sqrt(m)), and the ball's radius ballRatio L."""
-    wall, sigma = 0.0131, 0.4978
-    root_m = (sigma / 1400) ** 0.5
-    c0 = pe * root_m / wall
-    verifier = {"wallThickness": wall, "ballRatio": ball_ratio, "sigma": sigma, "terminalTime": 2 * wall / (c0 * root_m)}
-    return {
-        at(MYOCARDIUM, "c0"): (c0, C0_DIMENSIONS), f"{COUPLING}.pvjRadius": ball_ratio * wall,
-        **{f"{VERIFIER}.{key}": value for key, value in verifier.items()},
-    }
-
-
-def _ball(ratio: float = 0.25, n: int = 10, seed: int = 1, axes: tuple = (1, 1, 1)) -> dict[str, str]:
-    """The radial mesh: ``Ro = L (1 + ballRatio)``, ``lc = L/N`` (L = 0.0131 m), the axes the template turns by 0.7."""
-    constants = dict(Ro=0.0131 * (1 + ratio), lc=0.0131 / n, seed=seed, ax=axes[0], ay=axes[1], az=axes[2], angle=0.7)
-    return {"gmsh": _gmsh("radial", **constants)["gmsh"] + " -nt 1"}
-
-
-RADIAL_ROWS = [
-    _case(RADIAL, {}, values={**_radial(), f"{COUPLING}.seedProfile": "front"}, commands=_ball()),
-    _case(RADIAL, {"PeL": 30}, values=_radial(pe=30)),
-    _case(RADIAL, {"numberCells": 20}, commands=_ball(n=20)),
-    _case(RADIAL, {"seed": 3}, commands=_ball(seed=3)),
-    _case(RADIAL, {"ballRatio": 0.5}, values=_radial(ball_ratio=0.5), commands=_ball(ratio=0.5)),
-    _case(RADIAL, {"seedProfile": "curvedFront"}, values={f"{COUPLING}.seedProfile": "curvedFront"}),
-    _case(RADIAL, {"seedProfile": "exact"}, values={SEED_PROFILE: "exact"}),
-    # -axes: gmsh turns the axes, and the verifier holds the ellipsoidal ball (seedProfile flat unless exact).
-    _case(
-        RADIAL, {"axes": [1, 2, 1]}, values={f"{VERIFIER}.axes": [1, 2, 1], SEED_PROFILE: "flat"},
-        commands=_ball(axes=(1, 2, 1)),
-    ),
-    _case(RADIAL, {"axes": [1, 2, 1], "seedProfile": "exact"}, values={SEED_PROFILE: "exact"}),
-    _case(RADIAL, {"convection": "upwind"}, values={UPWIND: "Gauss upwind"}),
-    *[
-        _case(RADIAL, {"gradient": word}, values={GRADIENT: scheme})
-        for word, scheme in (
-            ("stock", "leastSquares"), ("gaussLinear", "Gauss linear"), ("pointCells", "pointCellsLeastSquares"),
-        )
-    ],
-    _case(RADIAL, {"upstream": "pointCellsLimited"}, values={LIMITED_GRAD: "cellMDLimited pointCellsLeastSquares 1"}),
-    _case(RADIAL, {"upstream": "stock"}, values={LIMITED_GRAD: "leastSquares"}),
-    _case(RADIAL, {"upstream": "sealed"}, values={UPWIND: "Gauss linearUpwind grad(activationTime)"}),
-    _case(RADIAL, {"upstream": "sealed", "convection": "upwind"}, values={UPWIND: "Gauss upwind"}),  # upwind has no gradient
-    _case(RADIAL, {"conormalStabilisation": True}, values={at(MYOCARDIUM, "eikonalConormalStabilisation"): True}),
-]
-
-RADIAL_REFUSALS = [
-    *_not_one_of(RADIAL, seedProfile="bogus", convection="central", gradient="green", upstream="central"),
-    _refusal(RADIAL, {"axes": [1, -2, 1]}, "three positive numbers"),
-    _refusal(RADIAL, {"axes": [1, 2, 1], "seedProfile": "front"}, "flat or exact"),
-    _refusal(RADIAL, {"PeL": 0}, "must be more than 0"),
-]
 
 # -problem layered meshes and zones the layered torso from the .layered dictionaries (or template), gives the verifier
 # its layer interfaces, and takes (b - a) N whole cells across each torso layer [a, b] of -1 -0.5 0 | 1 1.5 2.
@@ -532,9 +367,9 @@ CABLE_REFUSALS = [
     _refusal(CABLE, {"s1s2SpatialProtocol": {"n_s1": 5, "n_s2": 1, "end_time_buffer_s": 0.1}}, "n_s2 > 0 requires"),
 ]
 
-WRITTEN = BOX + SHELLS + COUPLED_ROWS + RADIAL_ROWS + LEAD_FIELD_ROWS + NIEDERER_ROWS + CELL_ROWS + CABLE_ROWS
+WRITTEN = BOX + SHELLS + COUPLED_ROWS + LEAD_FIELD_ROWS + NIEDERER_ROWS + CELL_ROWS + CABLE_ROWS
 REFUSED = (
-    BOX_REFUSALS + SHELL_REFUSALS + COUPLED_REFUSALS + RADIAL_REFUSALS + LEAD_FIELD_REFUSALS + NIEDERER_REFUSALS
+    BOX_REFUSALS + SHELL_REFUSALS + COUPLED_REFUSALS + LEAD_FIELD_REFUSALS + NIEDERER_REFUSALS
     + CELL_REFUSALS + CABLE_REFUSALS
 )
 
@@ -697,14 +532,18 @@ def test_a_solve_of_the_coupled_cube_consumes_only_the_numbered_graph_files(rout
 
 
 #: Options whose whole effect is the link of a document to its variant, which ``test_record_variants`` states.
-LINKS_ONLY = {(NIEDERER_BIDOMAIN, "conductivity"), (MONODOMAIN_SHELL, "ecg"), (EIKONAL_SHELL, "ecg")}
+LINKS_ONLY = {(NIEDERER_BIDOMAIN, "conductivity")}
 #: The slot each derivation writes, which a row of its record reads back; one that writes none refuses.
 DERIVED = {
     "allrunTimeControls": DELTA_T, "shellVerifierN": VERIFIER_N, "outerGround": at(TORSO, "groundPatches.outer"),
     "allrunGraph": GRAPH, "radialAllrun": f"{VERIFIER}.terminalTime", "layeredAllrun": at(LAYERED, "nOuterLeft"),
     "continuumReference": f"{COUPLING}.verificationModel.reference", "shellAllrunRules": None, "tetIs3DOnly": None,
 }
-PLANNED = {name: record for name, record in TUTORIAL_RECORDS.items() if not record.inputs}
+#: A record that runs its own Allrun plans to that one command; ``test_allrun_records`` covers its options.
+PLANNED = {
+    name: record for name, record in TUTORIAL_RECORDS.items()
+    if not record.inputs and [step.step_id for step in record.workflow_steps] != [STEP_ID]
+}
 
 
 def test_every_axis_of_every_record_that_plans_is_named_by_a_row():
@@ -732,16 +571,3 @@ def test_every_derivation_of_every_record_that_plans_is_read_back_or_refused_by_
         (name, derivation) for name, derivation in wanted
         if (name, DERIVED[derivation]) not in read and not (DERIVED[derivation] is None and name in refused)
     } == set()
-
-
-def test_a_case_with_no_chi_refuses_the_derivation_that_needs_it_by_name(tmp_path):
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
-    sphere = cases_root / TUTORIAL_RECORDS["manufacturedEikonal1D3DSphere"].native_case_relpath
-    myocardium = sphere / "constant" / "myocardiumProperties"
-    chi = "chi                 [ 0 -1 0 0 0 0 0 ] 140000;"
-    assert chi in myocardium.read_text()
-    myocardium.write_text(myocardium.read_text().replace(chi, ""))
-
-    with pytest.raises(TutorialRecordError, match=r"radialAllrun.*chi"):
-        _plan("manufacturedEikonal1D3DSphere", {}, tmp_path, cases_root=cases_root)

@@ -1212,7 +1212,7 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     ``prePacingProperties`` and the Purkinje graph each network names, the keys the supplied C++ (``mapping``)
     requires, the files' own placement (:func:`file_diagnostics`), and cardiacFOAM's cross-field rules. A case with
     no ``electroProperties`` violates none. ``physicsProperties``' one key is judged by ``physics_layout``."""
-    from omnidriver.openfoam.case_rules import read_leaves, rule_diagnostics
+    from omnidriver.openfoam.case_rules import awaiting_absent_includes, read_leaves, rule_diagnostics
 
     from .cardiacfoam_plugin import CardiacFoamPlugin
     from .electro_files import composed_context, read_electro_case
@@ -1254,7 +1254,7 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
     networks = case.relpath(CONDUCTION_SYSTEM)
     mesh = case.directory / "polyMesh"
     graphs = _materialized_graphs(case_root, context)
-    return tuple(
+    return awaiting_absent_includes(case_root, (
         found
         + [
             _in_its_file(case, finding) if finding.source == "physics" else finding
@@ -1265,4 +1265,4 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
         + _evaluate_pvj_resistance_requirement(context, graphs, networks)
         + _evaluate_graph_placement(context, graphs, networks, mesh)
         + _evaluate_pvj_stability(context, graphs, case_root, networks, mesh)
-    )
+    ))

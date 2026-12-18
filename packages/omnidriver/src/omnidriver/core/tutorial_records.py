@@ -174,10 +174,14 @@ class DefaultArgument:
     already holds, two defaults with one key, and a key inside another
     default's tokens. At resolution (``WorkflowStep.argv``) a contribution
     holding one key more than once is refused.
+
+    ``passed=False`` declares an option: the step accepts ``key`` and passes
+    it only when an axis replaces it, so the command's own default stands.
     """
 
     key: tuple[str, ...]
     values: tuple[str, ...] = ()
+    passed: bool = True
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "key", _string_tokens(
@@ -489,7 +493,7 @@ class WorkflowStep:
                 )
             if default.key in replacements:
                 tokens.extend(default.key + replacements[default.key])
-            elif count == 0:
+            elif count == 0 and default.passed:
                 tokens.extend(default.tokens())
         return self.command + tuple(tokens) + contributed
 
