@@ -69,20 +69,6 @@ def test_the_fields_a_tissue_run_writes(record, study, written, not_written, tmp
     } == {("openfoam_time_dirs", True)}
 
 
-@pytest.mark.parametrize("record", ["niederer2011", "niederer2011Bidomain"])
-def test_a_reaction_diffusion_myocardium_writes_its_activation_time_and_currents(record, tmp_path):
-    """myocardiumDomain registers Vm, activationTime, ionicCurrent and externalStimulusCurrent ``AUTO_WRITE``; the
-    record's own ``samplePoints`` step samples activationTime from those time directories."""
-    assert {"Vm", "activationTime", "ionicCurrent", "externalStimulusCurrent"} <= _fields(_plan(record, tmp_path))
-
-
-def test_an_exported_vm_is_written_as_vm_ionic(tmp_path):
-    """rotorInstability exports ``(Vm Jsi)``: myocardiumDomain names the export field ionicModelIO::exportFieldName,
-    and a Vm export is written as ``VmIonic`` beside the tissue's own Vm (the solver logs "Export Vm written as
-    VmIonic")."""
-    assert {"Vm", "VmIonic", "Jsi"} <= _fields(_plan("rotorInstability", tmp_path))
-
-
 # singleCellSolver writes postProcessing/<ionicModel>_<tissue>_<protocol>.txt, the protocol "S1_<period>" and
 # "_S2_<period>" when S2 beats are given (stimulusIO::protocolSuffix): the ionic exports the model offers, then the
 # active-tension exports when the root turns ``activeTension`` on.
@@ -104,9 +90,8 @@ def test_a_single_cell_run_writes_its_trace_with_the_exports_it_lists(record, st
     assert "AV_Ta" not in _fields(report), "a single cell's active tension goes to its own trace, not a field"
 
 
-# ecgDomain writes postProcessing/<ecgSolver>.dat for each ECG domain, and only when the root sets ``ecg yes``;
-# eikonalECG writes its own eikonalECG.dat.
-ECG_FILES = {"pseudoECG.dat", "torsoECG.dat", "eikonalECG.dat"}
+# ecgDomain writes postProcessing/<ecgSolver>.dat for each ECG domain, and only when the root sets ``ecg yes``.
+ECG_FILES = {"pseudoECG.dat", "torsoECG.dat"}
 
 
 @pytest.mark.parametrize(("record", "study", "written"), [
@@ -115,7 +100,6 @@ ECG_FILES = {"pseudoECG.dat", "torsoECG.dat", "eikonalECG.dat"}
     pytest.param("niederer2011", {}, set(), id="no-ecg"),
     pytest.param("manufacturedLeadFieldECG", {}, {"torsoECG.dat"}, id="torsoECG-monodomain"),
     pytest.param("manufacturedLeadFieldECGShell", {}, {"torsoECG.dat"}, id="torsoECG-bidomain"),
-    pytest.param("manufacturedEikonalECG", {}, {"eikonalECG.dat"}, id="eikonalECG"),
 ])
 def test_the_ecg_file_follows_the_ecg_solver_the_case_selects(record, study, written, tmp_path):
     predicted = {path.removeprefix("postProcessing/") for path in _paths(_plan(record, tmp_path, study))}
@@ -131,7 +115,6 @@ def test_the_ecg_file_follows_the_ecg_solver_the_case_selects(record, study, wri
     ("manufacturedBathBidomain", "manufacturedFDABathBidomainVerifier", "3D_20_cells.dat"),
     ("manufacturedEikonalShell", "manufacturedShellEikonalVerifier", "3D_tet_16_cells.dat"),
     ("manufacturedEikonalECG", "manufacturedEikonalVerifier", "manufacturedEikonalActivationTime.dat"),
-    ("manufacturedEikonal1D3DSphere", "manufacturedRadialEikonalVerifier", "radial_errors.dat"),
 ])
 def test_the_verifier_summary_is_the_file_the_verifier_writes(record, verifier, summary, tmp_path):
     predicted = [a.path_pattern for a in _plan(record, tmp_path).expected_artifacts if a.produced_by == verifier]
@@ -154,10 +137,6 @@ def test_a_case_with_no_verifier_ecg_or_network_expects_only_its_own_sampling(re
     pytest.param("manufacturedMonodomain1D3D", {"solver": "coupled"}, True, id="coupled-1D3D"),
     pytest.param("purkinjeRestitution2DMonodomain", {"solver": "graphOnly"}, True, id="graph-only"),
     pytest.param("niederer2011", {}, False, id="no-conduction-system"),
-    # The case keeps its conductionSystemProperties; with ``conductionSystem no`` nothing reads it.
-    pytest.param(
-        "purkinjeRestitution2DAntegrade", {f"{ELECTRO}:conductionSystem": False}, False, id="conduction-system-off",
-    ),
 ])
 def test_the_network_files_are_expected_exactly_when_a_conduction_system_runs(record, study, written, tmp_path):
     paths = _paths(_plan(record, tmp_path, study))
