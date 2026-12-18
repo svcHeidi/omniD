@@ -637,6 +637,40 @@ def rule_diagnostics(
     return found
 
 
+_INCLUDE_IF_PRESENT = re.compile(r'^\s*#includeIfPresent\s+"(?P<path>[^"]+)"', re.MULTILINE)
+_REQUIREMENTS = ("required", "required_when", "required_one_of")
+
+
+def _absent_includes(case_root: Path, relpath: str) -> list[str]:
+    try:
+        text = (case_root / relpath).read_text()
+    except OSError:
+        return []
+    named = (
+        match["path"].replace("<case>/", "").replace("<constant>/", "constant/").replace("<system>/", "system/")
+        for match in _INCLUDE_IF_PRESENT.finditer(text)
+    )
+    return sorted({path for path in named if not (case_root / path).exists()})
+
+
+def awaiting_absent_includes(case_root: Path, found: Iterable[StrictDiagnostic]) -> tuple[StrictDiagnostic, ...]:
+    """``found``, with each missing required key of a document that includes, if present, files the case does not
+    hold saying so (``detail["awaits"]``): a case script that writes them may supply the key."""
+    case_root = Path(case_root)
+    marked: list[StrictDiagnostic] = []
+    for item in found:
+        rule = (item.detail or {}).get("rule", {})
+        absent = (
+            _absent_includes(case_root, item.source)
+            if item.level == "error" and item.source and any(name in rule for name in _REQUIREMENTS) else []
+        )
+        marked.append(diagnostic(
+            item.level, item.code, item.message, source=item.source, field=item.field,
+            detail={**item.detail, "awaits": absent},
+        ) if absent else item)
+    return tuple(marked)
+
+
 def document_rule_diagnostics(
     case_root: Path, documents: Mapping[str, Iterable[Any]], *, mapping: Any = None, catalogue: Any = None,
 ) -> tuple[StrictDiagnostic, ...]:

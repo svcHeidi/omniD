@@ -3,24 +3,21 @@ the tet route with the error field), and ``manufacturedEikonalShell``, the same 
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from omnidriver.core.tutorial_records import (
-    AxisContract, AxisPatch, AxisResult, CaseSignature, Derivation, TutorialRecord, TutorialRecordError, WorkflowStep,
+    AxisContract, AxisPatch, AxisResult, CaseSignature, TutorialRecord, TutorialRecordError, WorkflowStep,
 )
 
+from .allrun import allrun_record
 from .case_outputs import (
     ECG_PROPERTIES, EIKONAL_FILES, ELECTRO_PROPERTIES, MYOCARDIUM_PROPERTIES, electro_slot, with_default_values,
 )
-from .manufactured_shell_axes import (
-    FV_SOLUTION, ecg_axis, key_axis, mesh_steps, shell_number_cells_axis, verifier_n, variants, wall_gradient_axis,
-)
 from .manufactured_solution_axes import (
-    BLOCK_MESH_DICT_DOCUMENTS, case_value, dimension_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
+    BLOCK_MESH_DICT_DOCUMENTS, dimension_axis, gmsh_seed_axis, number_cells_axis, tet_number_cells_axis,
 )
-from .routes import block_mesh_step, gmsh_route, set_manufactured_fields_step, solve_step
+from .routes import block_mesh_step, gmsh_route, solve_step
 from .variant_axis import variant, variant_axis
 
 _TET_TEMPLATE_RELPATH = "box.geo.template"
@@ -150,109 +147,6 @@ RECORD = TutorialRecord(
 )
 
 
-_SHELL_VERIFIER = ("verificationModel",)
-#: ``Allrun -template sine`` on the shell also raises the quadrature orders: the template's wavelength in space is shorter.
-_SHELL_SINE_QUADRATURE = (
-    (("verificationModel", "referenceQuadratureOrder"), 192, "integer"),
-    (("verificationModel", "checkQuadratureOrders"), [48, 96, 128], "integer_list"),
-)
-_RELAXED_EQUATIONS = ("relaxationFactors", "equations", '"activationTime.*"')
-
-
-def relaxation_axis(name: str) -> AxisContract:
-    """``Allrun -relaxation``: the equation relaxation of ``activationTime``; none removes the ``relaxationFactors``
-    block, as the Allrun's ``#remove relaxationFactors`` does."""
-
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        del staged_case_root  # this axis reads nothing from the staged case
-        if value == "none":
-            return AxisResult(patches=(AxisPatch(
-                document=FV_SOLUTION, key_path=("relaxationFactors",), value=None, value_kind="mapping", removes=True,
-            ),))
-        try:
-            factor = float(value)
-        except ValueError:
-            factor = math.nan
-        if not (math.isfinite(factor) and factor > 0):
-            raise TutorialRecordError(
-                f"relaxation axis {name!r}: {value!r} is neither a positive number nor none", code="axis_rule",
-            )
-        return AxisResult(patches=(AxisPatch(
-            document=FV_SOLUTION, key_path=_RELAXED_EQUATIONS, value=factor, value_kind="scalar",
-        ),))
-
-    return AxisContract(
-        name=name, value_kind="string", unit=None, resolve=resolve,
-        description=(
-            "The equation relaxation of activationTime, a positive number or none, as text: \"0.5\" (Allrun -relaxation): system/fvSolution "
-            "relaxationFactors.equations.\"activationTime.*\"; none removes the relaxationFactors block."
-        ),
-    )
-
-
-def c0_axis(name: str) -> AxisContract:
-    """``Allrun -c0``: the eikonal ``c0``, written with the dimensions the case gives it."""
-
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        written = case_value(staged_case_root, MYOCARDIUM_PROPERTIES, ("c0",))
-        dimensions = getattr(written, "dimensions", None)
-        if dimensions is None:
-            raise TutorialRecordError(f"c0 axis {name!r}: {MYOCARDIUM_PROPERTIES} holds no dimensioned c0", code="axis_rule")
-        return AxisResult(patches=(AxisPatch(
-            document=MYOCARDIUM_PROPERTIES, key_path=("c0",),
-            value={"value": value, "dimensions": list(dimensions)}, value_kind="dimensioned_scalar",
-        ),))
-
-    return AxisContract(
-        name=name, value_kind="scalar", unit=None, exclusive_minimum=0, resolve=resolve,
-        description="The eikonal c0 (Allrun -c0): myocardiumProperties' c0, with the dimensions the case gives it.",
-    )
-
-
-def fibre_angles_axis(name: str) -> AxisContract:
-    """``Allrun -fibreAngles "a b"``: the verifier's fibre angle at the inner wall and its rotation across the wall, in
-    degrees, with the third angle the Allrun writes: 0."""
-
-    def resolve(value: Any, staged_case_root: Path) -> AxisResult:
-        del staged_case_root  # this axis reads nothing from the staged case
-        if len(value) != 2:
-            raise TutorialRecordError(f"fibreAngles axis {name!r}: takes two angles, not {len(value)}", code="axis_rule")
-        return AxisResult(patches=(AxisPatch(
-            document=MYOCARDIUM_PROPERTIES, key_path=_SHELL_VERIFIER + ("fibreAngles",), value=[*value, 0],
-            value_kind="vector3",
-        ),))
-
-    return AxisContract(
-        name=name, value_kind="scalar_list", unit="deg", resolve=resolve,
-        description=(
-            "The fibre angle at the inner wall and its rotation across the wall (Allrun -fibreAngles): the verifier's "
-            "fibreAngles (a b 0). Needs eigenvalues."
-        ),
-    )
-
-
-def _shell_allrun_rules(stated: Mapping[str, Any], staged_case_root: Path) -> tuple[AxisPatch, ...]:
-    del staged_case_root  # this derivation reads nothing from the staged case
-    if "fibreAngles" in stated and "eigenvalues" not in stated:
-        raise TutorialRecordError("fibreAngles needs eigenvalues, as Allrun -fibreAngles does", code="axis_rule")
-    if "eigenvalues" in stated and stated.get("ecg"):
-        raise TutorialRecordError(
-            "eigenvalues does not apply to the ECG reference, which uses the default tensor, as Allrun -eigenvalues "
-            "refuses with -ecg", code="axis_rule",
-        )
-    if "template" in stated and not stated.get("ecg"):
-        raise TutorialRecordError("template needs ecg, as Allrun -template does", code="axis_rule")
-    return ()
-
-
-SHELL_ALLRUN_RULES = Derivation(
-    name="shellAllrunRules", derive=_shell_allrun_rules,
-    description=(
-        "What the shell's Allrun refuses: fibreAngles without eigenvalues, eigenvalues with ecg, and template without "
-        "ecg. It derives nothing."
-    ),
-)
-
 SHELL_SIGNATURE = CaseSignature(
     selections={
         electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
@@ -262,67 +156,26 @@ SHELL_SIGNATURE = CaseSignature(
     regression=True,
 )
 
-SHELL_RECORD = TutorialRecord(
-    name="manufacturedEikonalShell",
-    variant_links=lambda stated: variant(ELECTRO_PROPERTIES, "eikonalECG" if stated.get("ecg") else "noECG"),
-    native_case_relpath="manufacturedSolutions/eikonal/sphericalShell",
+SHELL_RECORD = allrun_record(
+    "manufacturedEikonalShell", "manufacturedSolutions/eikonal/sphericalShell",
     signature=SHELL_SIGNATURE,
-    axes=(
-        shell_number_cells_axis("numberCells"),
-        tet_number_cells_axis("tetNumberCells", gmsh_step_id="gmsh"),
-        gmsh_seed_axis("seed", gmsh_step_id="gmsh"),
-        wall_gradient_axis("wallGradient"),
-        key_axis(
-            "formulation", MYOCARDIUM_PROPERTIES, ("eikonalAdvectionDiffusionApproach",),
-            "The metric term, one of ['explicit', 'advectionDiffusion'] (Allrun -formulation): "
-            "eikonalAdvectionDiffusionApproach false or true.",
-            kind="enum", words={"explicit": False, "advectionDiffusion": True},
-        ),
-        key_axis(
-            "iterations", FV_SOLUTION, ("PIMPLE", "nOuterCorrectors"),
-            "At most this many outer iterations (Allrun -iterations): system/fvSolution's PIMPLE nOuterCorrectors.",
-            kind="integer", exclusive_minimum=0,
-        ),
-        key_axis(
-            "exactStart", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("initialiseExact",),
-            "Start the iteration from the exact field outside the pinned cells (Allrun -exactStart): the verifier's "
-            "initialiseExact.",
-            kind="boolean",
-        ),
-        c0_axis("c0"),
-        key_axis(
-            "conormalStabilisation", MYOCARDIUM_PROPERTIES, ("eikonalConormalStabilisation",),
-            "The conormal magnitude as the implicit diffusion coefficient (Allrun -conormalStabilisation): "
-            "eikonalConormalStabilisation.",
-            kind="boolean",
-        ),
-        relaxation_axis("relaxation"),
-        key_axis(
-            "eigenvalues", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("conductivityEigenvalues",),
-            "The conductivity eigenvalues in place of the default tensor (Allrun -eigenvalues): the verifier's "
-            "conductivityEigenvalues. Not with ecg.",
-            kind="vector3",
-        ),
-        fibre_angles_axis("fibreAngles"),
-        key_axis(
-            "pinnedRadius", MYOCARDIUM_PROPERTIES, _SHELL_VERIFIER + ("pinnedRadius",),
-            "The radius of the ball of pinned cells around the stimulus point (Allrun -pinnedRadius): the verifier's "
-            "pinnedRadius.",
-            kind="scalar", exclusive_minimum=0,
-        ),
-        ecg_axis("ecg", with_ecg="eikonalECG"),
-        template_axis("template", sine_extras=_SHELL_SINE_QUADRATURE),
+    options=(
+        ("mesh", "-mesh", "enum"),
+        ("numberCells", "-N", "integer"),
+        ("seed", "-seed", "integer"),
+        ("wallGradient", "-wallGradient", "enum"),
+        ("formulation", "-formulation", "enum"),
+        ("iterations", "-iterations", "integer"),
+        ("exactStart", "-exactStart", "boolean"),
+        ("c0", "-c0", "scalar"),
+        ("conormalStabilisation", "-conormalStabilisation", "boolean"),
+        ("nonlinearSolver", "-nonlinearSolver", "enum"),
+        ("relaxation", "-relaxation", "string"),
+        ("eigenvalues", "-eigenvalues", "vector3"),
+        ("fibreAngles", "-fibreAngles", "scalar_list"),
+        ("pinnedRadius", "-pinnedRadius", "scalar"),
+        ("ecg", "-ecg", "boolean"),
+        ("template", "-template", "enum"),
     ),
-    derivations=(verifier_n(MYOCARDIUM_PROPERTIES), SHELL_ALLRUN_RULES),
-    workflow_steps=(
-        *mesh_steps("myocardium"),
-        set_manufactured_fields_step("0/Conductivity", reads=EIKONAL_FILES),
-        solve_step(
-            (*with_default_values(*EIKONAL_FILES), "postProcessing/*_cells.dat"), reads=EIKONAL_FILES,
-            consumes=("0/activationTime",),
-        ),
-    ),
-    workflow_variants=variants("solve"),
-    variant_selector="mesh",
-    default_variant="hex",
+    produces=("postProcessing/*_cells.dat",),
 )

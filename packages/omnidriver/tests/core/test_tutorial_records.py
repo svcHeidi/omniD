@@ -12,7 +12,7 @@ from omnidriver.core.runtime.attempt_lease import acquire_case_lease
 
 from omnidriver.core.case_write import CaseKeyNotFound, ParameterAssignment, ResolvedMutation, RenderedFile, digest_bytes
 from omnidriver.core.planning_types import diagnostic
-from omnidriver.core.plugin_interface import ConfigValueUndetermined, driver_context
+from omnidriver.core.plugin_interface import CaseRuntimeConventions, ConfigValueUndetermined, driver_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.sweep import sweep_expansion
 from omnidriver.core.tutorial_records import (
@@ -812,6 +812,25 @@ def test_replacements_of_different_keys_compose_with_a_free_contribution():
     assert _argv(record, study) == ("generate-mesh", "-angle", "90", "-twist", "30", "-n", "5")
 
 
+def test_an_option_is_passed_only_when_an_axis_replaces_it_and_options_of_two_axes_compose():
+    record = _record(
+        axes=(
+            _axis("cells", replacements={"mesh": {("-N",): ("8",)}}),
+            _axis("quiet", replacements={"mesh": {("-quiet",): ()}}),
+        ),
+        workflow_steps=(WorkflowStep(
+            step_id="mesh", command=("generate-mesh",),
+            default_arguments=(
+                DefaultArgument(key=("-N",), passed=False), DefaultArgument(key=("-quiet",), passed=False),
+                DefaultArgument(key=("-seed",), passed=False),
+            ),
+        ),),
+    )
+
+    assert _argv(record, {}) == ("generate-mesh",)
+    assert _argv(record, {"quiet": 1, "cells": 1}) == ("generate-mesh", "-N", "8", "-quiet")
+
+
 def test_a_replaced_default_keeps_its_slot_among_unreplaced_ones():
     record = _record_with_two_defaults(_axis("twist", replacements={"mesh": {("-twist",): ("30",)}}))
     assert _argv(record, {"twist": 1}) == ("generate-mesh", "-angle", "0", "-twist", "30")
@@ -1588,6 +1607,33 @@ def test_a_resolved_case_that_breaks_a_rule_is_refused_with_the_rules_own_messag
     assert exc.value.diagnostics == (diagnostic(
         "error", "too_many_cells", "12 cells exceed 10", field="cells", detail={"rule": {"maximum": 10}},
     ),)
+
+
+class _AwaitingPlugin(_RecordCaseWriterPlugin):
+    """A stack whose cases are run by ``run.sh``, and whose one rule awaits a file the case lacks."""
+
+    def get_case_runtime_conventions(self):
+        return CaseRuntimeConventions(case_entrypoints=("run.sh",))
+
+    def validate_run_semantics(self, case_root, *, driver_context):
+        return (diagnostic(
+            "error", "missing_key", "wall is required", field="wall",
+            detail={"rule": {"required": True}, "awaits": ["local/wall"]},
+        ),)
+
+
+@pytest.mark.parametrize(("command", "refused"), [("run.sh", False), ("solve", True)])
+def test_an_error_awaiting_files_is_held_only_against_a_record_that_does_not_run_the_entrypoint(command, refused, tmp_path):
+    record = _record(workflow_steps=(WorkflowStep(step_id="run", command=(command,)),))
+    context = driver_context(
+        _AwaitingPlugin(tutorial_records={}, record_key_validator=_known_catalog_validator), source="test:awaits",
+    )
+
+    if refused:
+        with pytest.raises(TutorialRecordError, match="wall is required"):
+            record_execution.refuse_a_case_that_breaks_a_rule(record, tmp_path, context)
+    else:
+        record_execution.refuse_a_case_that_breaks_a_rule(record, tmp_path, context)
 
 
 def test_a_warning_does_not_refuse_the_case(tmp_path):

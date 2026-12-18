@@ -84,6 +84,17 @@ class CardiacFoamPlugin:
 
         return solver_commands()
 
+    def get_parallel_steps(self, steps, *, request, read_value, allocation, launcher):
+        """The OpenFOAM layer's parallel form; a record's ``Allrun`` step, which the layer keeps once the count is
+        checked, is given the ``parallel`` word the cardiacFOAM Allruns decompose and reconstruct on."""
+        from omnidriver.cardiacfoam.records.allrun import STEP_ID
+        from omnidriver.openfoam.parallel_execution import parallel_steps_for_record
+
+        kept = parallel_steps_for_record(
+            steps, request=request, read_value=read_value, allocation=allocation, launcher=launcher,
+        )
+        return [{**step, "args": [*step["args"], "parallel"]} if step["id"] == STEP_ID else step for step in kept]
+
     def get_extra_provenance_paths(self, case_root, *, env) -> tuple:
         """The solver binary on ``env``'s PATH; what the case loads is the OpenFOAM layer's."""
         del case_root

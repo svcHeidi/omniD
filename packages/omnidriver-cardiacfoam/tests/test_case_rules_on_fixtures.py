@@ -180,10 +180,6 @@ STUDY_REFUSALS = [
         ECG, "ECG.personalizedTemplates", "supported only by ecgSolver=eikonalECG",
     ),
     (
-        "manufacturedEikonalShell", {"ecg": True, TEMPLATES + "nBeats": 1},
-        ECG, "ECG.personalizedTemplates.dt", "is required when <domain>.$personalizedTemplates_present=True",
-    ),
-    (
         "manufacturedEikonalECG", {**TEMPLATE, TEMPLATES + "nBeats": 1, TEMPLATES + "duration": 0.5, TEMPLATES + "dt": 1e-4},
         ECG, "ECG.personalizedTemplates", "cannot be combined with a manufactured eikonal ECG verification",
     ),
