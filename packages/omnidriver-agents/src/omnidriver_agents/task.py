@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROLES = frozenset({"builder", "runner", "evaluator", "maintainer"})
-_KEYS = {"id", "role", "brief", "inputs", "programs", "tree", "wall_seconds", "oracle"}
+_KEYS = {"id", "role", "brief", "inputs", "programs", "tree", "wall_seconds", "oracle", "solver_shell"}
 _FIELD = re.compile(r"\{(\w+)\}")
 
 
@@ -34,10 +34,12 @@ class Task:
     wall_seconds: int
     oracle: Oracle
     digest: str
+    solver_shell: str | None = None
 
 
 def load_task(path: Path, supplied: dict[str, str]) -> Task:
-    """Read a task file and fill its ``{name}`` fields from ``supplied``; ``{trial}`` stays for the trial."""
+    """Read a task file and fill its ``{name}`` fields from ``supplied``; ``{trial}`` and ``{solver_shell}`` stay for
+    the trial, which writes the solver shell its agent sources (``solver_shell`` names the script it wraps)."""
     raw = path.read_bytes()
     data = json.loads(raw)
     unknown = set(data) - _KEYS
@@ -62,4 +64,5 @@ def load_task(path: Path, supplied: dict[str, str]) -> Task:
         wall_seconds=int(data["wall_seconds"]),
         oracle=Oracle(tuple(fill(a) for a in oracle["argv"]), oracle["pass_field"], tuple(oracle["pass_values"])),
         digest=hashlib.sha256(raw).hexdigest(),
+        solver_shell=fill(data["solver_shell"]) if data.get("solver_shell") else None,
     )
