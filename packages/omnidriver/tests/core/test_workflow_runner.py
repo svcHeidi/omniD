@@ -44,9 +44,14 @@ def test_run_workflow_step_completes_and_records_logs_and_state_file() -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         root = Path(temp_dir)
         state_path = root / "workflow_state.json"
+        # The running state is written once the step has a pid, so the step
+        # waits for the file rather than racing the write.
         code = (
-            "import json, pathlib, sys; "
-            "state=json.loads(pathlib.Path(sys.argv[1]).read_text()); "
+            "import json, pathlib, sys, time; "
+            "path=pathlib.Path(sys.argv[1]); "
+            "deadline=time.monotonic()+60; "
+            "[time.sleep(0.01) for _ in iter(lambda: path.exists() or time.monotonic()>deadline, True)]; "
+            "state=json.loads(path.read_text()); "
             "print(state['status']); "
             "print(state['steps'][0]['status'])"
         )
