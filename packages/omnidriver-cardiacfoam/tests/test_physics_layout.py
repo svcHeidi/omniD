@@ -45,14 +45,13 @@ def test_a_missing_coupling_document_is_refused_by_name(tmp_path):
         region_of(tmp_path, "electro")
 
 
-def test_a_malformed_coupling_document_is_refused_by_name(tmp_path):
+def test_a_coupling_document_that_names_no_region_takes_the_role_name(tmp_path):
     _write(tmp_path / "constant" / "physicsProperties", "type electroMechanicalModel;\n")
     _write(
         tmp_path / "constant" / "electroMechanicalProperties",
         "electroMechanicalModel sequentialElectroMechanical;\n",
     )
-    with pytest.raises(PhysicsLayoutError, match="electroMechanicalProperties"):
-        region_of(tmp_path, "electro")
+    assert region_of(tmp_path, "electro") == "electro"
 
 
 def test_an_unknown_role_is_refused_for_a_region_split_type(tmp_path):

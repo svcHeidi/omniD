@@ -229,7 +229,8 @@ def inspect_effective_foam_configuration(
     environment = dict(os.environ) if env is None else dict(env)
     evaluator = shutil.which("foamDictionary", path=environment.get("PATH", ""))
     evidence: list[dict[str, object]] = []
-    for relpath in sorted(set(dictionary_relpaths)):
+    held = {path.relative_to(root).as_posix() for pattern in dictionary_relpaths for path in root.glob(pattern)}
+    for relpath in sorted(held):
         dictionary = root / relpath
         if not dictionary.is_file():
             continue

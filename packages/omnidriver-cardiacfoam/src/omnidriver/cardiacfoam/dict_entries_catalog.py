@@ -1877,6 +1877,13 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
         ),
         DictEntry(
+            driver_path='<domain>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_period_S2',
+            phases=frozenset({'physics'}), description='S2 pacing period; unused, since personalizedTemplates rejects non-zero nstim2.',
+            source_refs=('src/genericWriter/stimulusIO.C',),
+            value_kind='scalar', unit='ms', typical_value='0', allowed_bindings={"<domain>": None},
+            applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
+        ),
+        DictEntry(
             driver_path='<domain>.personalizedTemplates.ionicModelConfig.singleCellStimulus.nstim2',
             phases=frozenset({'physics'}), description='Optional S2 pulse count; must be zero when supplied.',
             source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='integer', allowed_bindings={"<domain>": None},

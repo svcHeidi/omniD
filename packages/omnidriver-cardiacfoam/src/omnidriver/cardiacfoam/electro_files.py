@@ -110,15 +110,16 @@ class ElectroCase:
 
 
 def read_electro_case(case_root: Path) -> ElectroCase | None:
-    """The electro files of the case at ``case_root``, or ``None`` when it holds no root. Raises ``OSError``,
-    ``ValueError`` or ``KeyError`` when a file the root declares cannot be read."""
+    """The electro files of the case at ``case_root``, or ``None`` when a single-region case holds no root. Raises
+    ``OSError``, ``ValueError`` or ``KeyError`` when a file the root declares cannot be read."""
     from omnidriver.openfoam.case_rules import read_leaves
 
-    from .physics_layout import physics_type, region_document
+    from .physics_layout import physics_type, region_of
 
     case_root = Path(case_root)
-    root_path = region_document(case_root, "electro", ROOT)
-    if root_path is None:
+    region = region_of(case_root, "electro")
+    root_path = case_root / "constant" / (region or "") / ROOT
+    if region is None and not root_path.is_file():
         return None
     root = read_leaves(root_path)
     selectors = {key: root[key] for key in SELECTORS if key in root}

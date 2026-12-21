@@ -12,7 +12,7 @@ def test_cardiac_profile_declares_case_files_and_cxx_provenance() -> None:
     # `system/controlDict` is declared by the environment provider, not here: one declarer per path.
     assert {rule.path for rule in profile.case_files} >= {
         "constant/physicsProperties",
-        "constant/electroProperties",
+        "constant/**/electroProperties",
     }
     assert profile.cxx_mapping is not None
     assert profile.cxx_mapping.allowlist_path.is_file()

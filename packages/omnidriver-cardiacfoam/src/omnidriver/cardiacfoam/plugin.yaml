@@ -6,27 +6,27 @@ requires:
   - org.omnidriver.openfoam.environment
 case_profile:
   dictionaries:
-    - path: constant/electroProperties
+    - path: constant/**/electroProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: always
-    - path: constant/myocardiumProperties
+    - path: constant/**/myocardiumProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: conditional
-    - path: constant/ionicProperties
+    - path: constant/**/ionicProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: conditional
-    - path: constant/conductionSystemProperties
+    - path: constant/**/conductionSystemProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: conditional
-    - path: constant/torsoProperties
+    - path: constant/**/torsoProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: conditional
-    - path: constant/ecgProperties
+    - path: constant/**/ecgProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: conditional
@@ -38,7 +38,11 @@ case_profile:
       kind: openfoam_dictionary
       role: plugin.configuration
       required: always
-    - path: constant/prePacingProperties
+    - path: constant/electroMechanicalProperties
+      kind: openfoam_dictionary
+      role: plugin.configuration
+      required: conditional
+    - path: constant/**/prePacingProperties
       kind: openfoam_dictionary
       role: plugin.configuration
       required: conditional

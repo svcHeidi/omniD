@@ -16,12 +16,6 @@ def _samplable(solver: str | None = None, ionic_model: str | None = None, active
     return _CTX.stack.call("get_samplable_fields", resolved)
 
 
-def test_a_tissue_with_active_tension_has_a_solid_region_with_its_fields():
-    """No fixture holds an electromechanical tissue, so the resolved models are given."""
-    solid = _samplable(solver="monodomain", ionic_model="TNNP", active_tension="LandNiederer")["solid"]
-    assert {"Ta", "lambda", "XW"} <= set(solid)
-
-
 def test_an_ionic_model_the_catalogue_lacks_still_offers_the_solvers_fields():
     assert "Vm" in _samplable(ionic_model="NotARealModel")["region0"]
 

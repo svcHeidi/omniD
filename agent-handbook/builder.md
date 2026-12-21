@@ -29,11 +29,13 @@ inputs or outputs are visible.
 
 ## Adding a New cardiacFoam Tutorial
 
-A tutorial is a `TutorialRecord` under `omnidriver/cardiacfoam/records/`, wired
+A tutorial with an `Allrun` needs no record: `plan --case`, `describe --case`
+and a sweep's `base.case` take its folder. A record adds what the folder cannot
+state (separate steps, supplied inputs, named axes, output formats).
+
+A record is a `TutorialRecord` under `omnidriver/cardiacfoam/records/`, wired
 into `records/__init__.py`'s `TUTORIAL_RECORDS`: a pointer at a native case plus
-its studies. `records/single_cell.py` is the smallest. Electromechanics has no
-record: its cases lay dictionaries out per region
-(`docs/solver-learning/cardiacfoam.md` AF).
+its studies. `records/single_cell.py` is the smallest.
 
 ## Plugin Guide — Adding a New Solver to omnidriver
 

@@ -126,7 +126,7 @@ class CardiacFoamPlugin:
     def get_owned_documents() -> frozenset[str]:
         from omnidriver.cardiacfoam.electro_files import ELECTRO_FILES
 
-        return frozenset({*ELECTRO_FILES, "physicsProperties", "prePacingProperties"})
+        return frozenset({*ELECTRO_FILES, "physicsProperties", "prePacingProperties", "electroMechanicalProperties"})
 
     def get_named_catalogs(self) -> dict:
         """This plugin's own catalogs -- ionic models and active-tension

@@ -1,7 +1,7 @@
 """Every record, on its native case in the supplied cardiacFOAM checkout: the case as
 authored breaks no rule and draws no warning, and each route of the record plans ``--strict`` clean with no study. Every
-other case of the checkout with an Allrun of its own plans clean as a ``--case`` folder, so a tutorial cardiacFOAM adds
-is checked with no change here. Nothing runs a solver."""
+other case of the checkout with an Allrun of its own plans clean as a ``--case`` folder, keys set, so a tutorial
+cardiacFOAM adds is checked with no change here. Nothing runs a solver."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,9 +11,9 @@ import pytest
 from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 from omnidriver.cardiacfoam.validation import case_diagnostics
 from omnidriver.core.plugin_interface import load_plugin_context
+from omnidriver.core.runtime.record_surface import record_key_partition
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import RecordInputError, case_folder_record
-from omnidriver.openfoam.dictionary_reader import read_foam_entry
 from cardiacfoam_tutorials import TUTORIALS
 
 RECORDS = sorted(TUTORIAL_RECORDS)
@@ -41,9 +41,15 @@ def _plan(record: str, tmp_path, study: dict | None = None):
 COMPLETED_BY_ITS_ALLRUN = {"manufacturedEikonal1D3DSphere"}
 
 
-@pytest.mark.parametrize("record", [name for name in RECORDS if name not in COMPLETED_BY_ITS_ALLRUN])
-def test_the_native_case_breaks_no_rule_and_draws_no_warning(record):
-    found = case_diagnostics(TUTORIALS / TUTORIAL_RECORDS[record].native_case_relpath)
+#: No record's case gives its templates as ``ionicModels`` blocks.
+TEMPLATE_BLOCKS = "configurationChecks/variants/eikonalECGIonicModels"
+
+
+@pytest.mark.parametrize("case", [
+    *(TUTORIAL_RECORDS[name].native_case_relpath for name in RECORDS if name not in COMPLETED_BY_ITS_ALLRUN), TEMPLATE_BLOCKS,
+])
+def test_the_native_case_breaks_no_rule_and_draws_no_warning(case):
+    found = case_diagnostics(TUTORIALS / case)
     assert [(d.level, d.code, d.source, d.field, d.message) for d in found if d.level != "info"] == []
 
 
@@ -74,12 +80,10 @@ def test_a_record_that_takes_a_mesh_is_refused_by_name_without_it(record, tmp_pa
         _plan(record, tmp_path)
 
 
-#: The case folders of the checkout that run an Allrun of their own and that no record serves. An electromechanical
-#: case is left out: its per-region documents are not validated (ROADMAP, electromechanics).
+#: The case folders of the checkout that run an Allrun of their own and that no record serves.
 UNRECORDED = sorted(
     str(folder.relative_to(TUTORIALS)) for folder in (path.parent.parent for path in TUTORIALS.glob("**/system/controlDict"))
     if (folder / "Allrun").is_file()
-    and read_foam_entry(folder / "constant" / "physicsProperties", "type") != "electroMechanicalModel"
     and str(folder.relative_to(TUTORIALS)) not in {TUTORIAL_RECORDS[name].native_case_relpath for name in RECORDS}
 )
 
@@ -88,8 +92,16 @@ UNRECORDED = sorted(
 def test_every_other_tutorial_plans_clean_as_a_case_folder(case, tmp_path):
     context = load_plugin_context("cardiacfoam")
     record, cases_root = case_folder_record(TUTORIALS / case, driver_context=context)
+    # One word the case sets in each constant/ document, set again: the route a sweep's key takes.
+    held = {
+        item["document"]: (f"{item['document']}:{item['key']}", item["value"])
+        for item in record_key_partition(TUTORIALS / case, driver_context=context).active
+        if item["document"].startswith("constant/") and item.get("value") and item["value_kind"] in ("enum", "word")
+        and "<" not in item["key"]
+    }
     report = strict_plan(
-        record, overrides={"cases_root": str(cases_root)}, scratch_root=tmp_path / "scratch", driver_context=context,
+        record, overrides={"cases_root": str(cases_root), **dict(held.values())},
+        scratch_root=tmp_path / "scratch", driver_context=context,
     )
     assert _findings(report, "error") == []
     assert _findings(report, "warning") == []

@@ -22,8 +22,9 @@ What is true now and what is open. Evidence about a solver is in
    generated, two Purkinje graphs and a field template are written by the
    `Allrun`): each is a small cardiacFOAM change, listed in
    `plans/2026-12-02-cardiacfoam-tutorial-alignment.md`.
-2. **Electromechanics** is parked: it needs per-region documents
-   (`constant/<region>/`), which validation does not address.
+2. **Electromechanics** runs and sweeps as case folders. Open: solids4foam's
+   settings (`constant/solid/`) are written unchecked, and no rule pairs scalar
+   with batched ionic and tension models or judges `troponinFeedback`.
 3. **Units across solvers.** Each axis takes its solver's unit. Open: SI
    across solvers, and the electrode seam (cardiacFOAM reads metres,
    cond2cardiacFOAM's `electrode_positions.py` converts nothing).

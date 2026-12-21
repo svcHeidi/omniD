@@ -204,8 +204,7 @@ def _active_tension_template_entries() -> tuple[DictEntry, ...]:
             },
             forbidden_when={moved(key): value for key, value in entry.forbidden_when.items()},
             required_when={
-                (_EM_COEFFS + "activeTensionSignal" if key == ecg + "$personalizedTemplates_present" else moved(key)):
-                    ("templates" if key == ecg + "$personalizedTemplates_present" else value)
+                ("$activeTensionTemplates_shared" if key == ecg + "$personalizedTemplates_present" else moved(key)): value
                 for key, value in entry.required_when.items()
             },
             source_refs=(_EM + "sequentialElectroMechanical/sequentialElectroMechanical.C", *entry.source_refs),
@@ -216,7 +215,6 @@ def _active_tension_template_entries() -> tuple[DictEntry, ...]:
 
 #: ``constant/electroMechanicalProperties``: ``electroMechanicalModel`` selects the model, whose settings sit beside
 #: it. The token ``$ELECTRO_MECHANICAL`` keeps its ``verificationModel`` apart from myocardiumProperties' one.
-#: Catalogued for the keys the C++ scan establishes; no record addresses the dictionary yet.
 ELECTRO_MECHANICAL_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
     DictEntry(
         driver_path="electroMechanicalModel", phases=frozenset({"physics"}), value_kind="enum",
@@ -224,9 +222,18 @@ ELECTRO_MECHANICAL_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
         description="Electromechanical model.",
         source_refs=(_EM + "electroMechanicalModel/electroMechanicalModel.C",),
     ),
+    *(
+        DictEntry(
+            driver_path=f"{role}Region", phases=frozenset({"physics"}), value_kind="word", default=role,
+            description=f"Mesh region of the {role} model, which holds its files in constant, system and 0.",
+            source_refs=(_EM + "electroMechanicalModel/electroMechanicalModel.C",),
+        )
+        for role in ("electro", "solid")
+    ),
     DictEntry(
         driver_path=_EM_COEFFS + "activeTensionSignal", phases=frozenset({"physics"}), value_kind="enum",
         enum_values=("electro", "templates"), default="electro",
+        menu_when={"myocardiumModel": {"eikonalIonic": ("electro",)}},
         description=(
             "Where the active-tension model reads Vm and Cai. electro: the electrophysiology's ionic model. templates: "
             "one single-cell template per ionicHeterogeneity region (activeTensionTemplates), evaluated at "
