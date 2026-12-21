@@ -15,7 +15,8 @@ from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
 _SRC = "src/electroModels/"
 _DOMAIN = _SRC + "electroDomains/myocardiumDomain/"
 _MONODOMAIN = _SRC + "myocardiumModels/monodomainSolver/monodomainSolver.C"
-_BATCHED = "src/ionicModels/ionicModel/batchedIonicModel.H"
+_INTEGRATOR = "src/cellOdeModels/cellIntegrators/cellIntegrator.C"
+_INTEGRATOR_HEADER = "src/cellOdeModels/cellIntegrators/cellIntegrator.H"
 _TEMPORAL_README = "tutorials/manufacturedSolutions/monodomain/cube/setup/studies/temporalConvergence/README.md"
 
 
@@ -114,29 +115,40 @@ SOLUTION_ALGORITHM: Final = {
     ),
 }
 
-BATCHED_INTEGRATOR: Final = {
+ODE_FIXED_STEP: Final = {
     "euler": _claim(
         [
-            _source(_BATCHED, 'kernel.useExplicitEuler = integratorName_ == "euler";', "the integrator is the explicit Euler method"),
+            _source(_INTEGRATOR, 'if (name == "euler") return cellComponentIntegrator::euler;', "the method is the explicit Euler step"),
             {"kind": "method", "claim": "formal_order", "reading": "the first order is the explicit Euler method's own; the source states no order"},
         ],
         formal_order={"time": 1},
     ),
-    "rushLarsen": _claim(
+    "RL1": _claim(
         [_source(
-            _BATCHED, 'kernel.useRushLarsen = integratorName_ == "rushLarsen";',
-            "a state takes the Rush-Larsen exponential update only where the model supplies its steady state and a time "
-            "constant tau > 0; every other state takes the explicit Euler step; the source states no order",
+            _INTEGRATOR_HEADER, "// euler, RL1 (rushLarsen) and RL2 (rushLarsen2) in ODESolver.",
+            "RL1 is the Rush-Larsen update: a state takes the exponential update where the model supplies its gate "
+            "coefficients, every other state the explicit Euler step; the source states no order",
         )],
         conditions=[
-            "only the states whose model supplies Rush-Larsen parameters take the exponential update; the others take the explicit Euler step",
+            "only the states whose model supplies gate coefficients take the exponential update; the others take the explicit Euler step",
         ],
+    ),
+    "RL2": _claim(
+        [
+            _source(_INTEGRATOR_HEADER, "integrated by the batched ionic kernels only", "only a batched ionic model runs RL2"),
+            _source(
+                "CHANGELOG.md", "second-order Rush–Larsen, for an ionic model integrated on its own",
+                "the authors state RL2 second order in time, for an ionic model integrated without an active-tension model",
+            ),
+        ],
+        formal_order={"time": 2},
+        conditions=["a batched ionic model only", "the stated order is for an ionic model integrated on its own"],
     ),
 }
 
 
 _BY_KEY: Final = {
-    "timeCouplingScheme": TIME_COUPLING_SCHEME, "solutionAlgorithm": SOLUTION_ALGORITHM, "batchedIntegrator": BATCHED_INTEGRATOR,
+    "timeCouplingScheme": TIME_COUPLING_SCHEME, "solutionAlgorithm": SOLUTION_ALGORITHM, "ODESolver.solver": ODE_FIXED_STEP,
 }
 
 

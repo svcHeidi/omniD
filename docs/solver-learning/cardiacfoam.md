@@ -1207,3 +1207,26 @@ The plan's `solverProvenance` then lists every build as `recorded` with
 `matchesRepository: true`. Building every branch into one shared folder
 overwrites one build with another, library by library; a folder per source
 state keeps each build whole and its record true.
+
+## AH. The checks against cardiacFOAM `development` after #134 (2026-12-21)
+
+Each probe planned `--strict` against a `git archive` of cardiacFOAM
+`development` at `7c6e50c39`, with OpenFOAM v2412 sourced so that `FOAM_SRC`
+is supplied; the broken cases are copies of `singleCell` run as `--case`.
+
+| # | probe | observed | conclusion |
+|---|---|---|---|
+| AH1 | every record, before the change | 7 `ok`, 5 wait on the heart mesh, 20 refused for a flat `solver` | #134 moved every cell model's integration into one `ODESolver` block |
+| AH2 | the selection-table scan | `myocardiumModel` and `electroModel` absent | both are registered with `addNamedToRunTimeSelectionTable`, whose last argument is the name |
+| AH3 | `catalog --unread` | `batchedIntegrator` read | its only reads are `found()` tests that raise an error; the scan now marks such a read as a refusal |
+| AH4 | `ODESolver { solver RL1; }` on a batched model | refused as not in OpenFOAM's `ODESolver` table | the table check now also accepts the values the solver adds to a table (`euler`, `RL1`, `RL2`) |
+| AH5 | `batchedIntegrator rushLarsen;` in `ionicProperties` | a warning that OpenFOAM ignores unknown keys | `cellIntegrationPlan::settings` stops the run on it; a case key the C++ names only to refuse is now an error |
+| AH6 | `tissue endocardialCells` with `Stewart` (two cable conformance studies) | planned `ok` | `ionicSelector::selectTissue` accepts only `supportedTissueTypes()`, `myocyte` for eight of the twelve models, on v0.1 too; the tissue check now uses those |
+| AH7 | `maxSteps` with `RL1`; `RKF46`; a flat `solver` | each refused, naming the key and the rule | — |
+| AH8 | every record, after the change | 27 `ok`, 5 wait on the heart mesh; `uncatalogued`, `unread` and `disagreement` are 0 | — |
+| AH9 | every one of the 46 case folders as `--case` | 36 `ok`; the 6 `configurationChecks/base` folders have no `Allrun` of their own; the three `idealizedTorso` cases refused for a missing `<case>/local/` include, first spelled `system/<case>/local` | one include reader ignored `<case>`; and the torso cases `#include` what their `Allrun` writes into `local/`, which the plugin declares generated, so such a file is now absent until the run, as an `#includeIfPresent` one is. `coupled1D3DSphere` keeps keys its `Allrun` writes, and is planned through its record |
+| AH10 | `VmGlobal` sampled in `torsoDefibrillation` | warned as a field the model does not expose | `extracellularPotentialDomain` registers it on the whole mesh |
+
+Not judged by a plan: a fixed-step method on a scalar model (the C++ stops at
+set-up, "Fixed-step methods require a batched model"), and an `ODESolver`
+block inside one `ionicModels` block, which `compositeIonicModel` reads.

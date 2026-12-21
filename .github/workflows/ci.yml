@@ -64,6 +64,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The tests drive cardiacFOAM's own tutorials, at the branch this omniD branch follows: main follows cardiacFOAM's
+      # release, every other branch its development.
+      - uses: actions/checkout@v4
+        with:
+          repository: solids4foam/cardiacFoam
+          ref: ${{ (github.base_ref || github.ref_name) == 'main' && 'main' || 'development' }}
+          path: cardiacFoam
+
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -81,6 +89,8 @@ jobs:
                       pytest
 
       - name: Run tests
+        env:
+          OMNIDRIVER_NATIVE_TUTORIALS: ${{ github.workspace }}/cardiacFoam/tutorials
         run: python -m pytest packages/omnidriver-cardiacfoam/tests -m "not slow" -q
 
   # omnidriver-cond2cardiac depends on omnidriver-openfoam: its records, case

@@ -91,7 +91,7 @@ def test_all_package_wheels_discover_and_invoke_cardiacfoam(tmp_path: Path) -> N
     ))
     _write(niederer / "constant" / "myocardiumProperties", _foam_dictionary("myocardiumModel monodomain;\n"))
     _write(niederer / "constant" / "ionicProperties", _foam_dictionary(
-        "ionicModel TNNPcompactBatched;\nbatchedIntegrator rushLarsen;\n"
+        "ionicModel TNNPcompactBatched;\nODESolver { solver RL1; }\n"
     ))
     _write(niederer / "regression" / "regressionTest.sh", "#!/bin/sh\n")
     slab = cases_root / "idealizedHeart" / "humanSlab"

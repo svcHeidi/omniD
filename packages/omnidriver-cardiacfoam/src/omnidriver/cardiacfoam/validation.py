@@ -369,13 +369,15 @@ def _evaluate_tissue_compatibility(context: dict[str, Any]) -> list["StrictDiagn
         return errors
     if "manufactured" in entry.compatible_tissues:
         return errors
-    if tissue not in entry.compatible_tissues:
+    # ionicSelector::selectTissue accepts only the model's supportedTissueTypes(); the approximate labels are reached
+    # through a myocyte region and ionicConstantOverrides, never through tissue.
+    supported = entry.native_tissue_labels or entry.compatible_tissues
+    if tissue not in supported:
         errors.append(_diagnostic_from_phase(
             phase="physics",
             field="tissue",
             message=(
-                f"tissue {tissue!r} is not in the compatible tissues for "
-                f"ionicModel {model!r}: {list(entry.compatible_tissues)}."
+                f"tissue {tissue!r} is not one ionicModel {model!r} supports (supportedTissueTypes): {list(supported)}."
             ),
             level="error",
         ))

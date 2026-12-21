@@ -12,8 +12,8 @@ from omnidriver.cardiacfoam.validation import case_diagnostics
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 IONIC = "constant/ionicProperties:"
 ACTIVE_TENSION = "constant/activeTensionProperties:"
 
@@ -35,7 +35,7 @@ def test_a_record_plans_clean(record, tmp_path):
     # A cross-field rule: a tissue label the ionic model does not accept.
     (
         {"ionicModel": "AlievPanfilovcompactBatched", IONIC + "tissue": "epicardialCells"},
-        ("tissue 'epicardialCells' is not in the compatible tissues for ionicModel 'AlievPanfilovcompactBatched'",),
+        ("tissue 'epicardialCells' is not one ionicModel 'AlievPanfilovcompactBatched' supports",),
     ),
     # A value outside the menu the catalogue lists.
     (

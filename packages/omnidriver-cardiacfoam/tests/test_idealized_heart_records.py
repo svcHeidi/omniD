@@ -15,8 +15,8 @@ from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import RecordInputIncomplete
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 
 ELECTRO_HEART = {
     "monodomain": "electroHeartMonodomain", "eikonal": "electroHeartEikonal", "hybrid": "electroHeartHybrid",
@@ -123,11 +123,11 @@ def test_wall_stock_unseals_the_heart_and_keeps_the_cases_gradient():
     assert (patches[_SEALED_HEART_BOUNDARY]["value"], patches[_SEALED_HEART_BOUNDARY]["validated"]) == (False, True)
 
 
-def test_laplacian_bounded_limits_the_heart_vm_term_and_end_time_sets_the_end_time():
-    patches = _patches(_preview("idealizedTorso", {"laplacian": "bounded", "endTime": 0.03}))
+def test_laplacian_limited_limits_the_heart_vm_term_and_end_time_sets_the_end_time():
+    patches = _patches(_preview("idealizedTorso", {"laplacian": "limited", "endTime": 0.03}))
     assert patches[_LAPLACIAN]["value"] == {
         "default": "Gauss linear corrected",
-        "laplacian(interpolate(conductivityIntracellular),Vm)": "boundedCorrectionGauss linear corrected MC 0.1",
+        "laplacian(interpolate(conductivityIntracellular),Vm)": "limitedCorrectionGauss linear corrected MC 0.1",
     }
     assert patches[("system/controlDict", ("endTime",))]["value"] == 0.03
     assert patches[_GRAD]["value"] == {"default": "leastSquares", **_SEALED}

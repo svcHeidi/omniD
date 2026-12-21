@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from omnidriver.cardiacfoam.artifacts_predictor import predict_cardiac_artifacts
+from cardiacfoam_tutorials import TUTORIALS
 
-ROTOR = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "rotorInstability"
+ROTOR = TUTORIALS / "electrophysiologyProtocols" / "rotorInstability"
 
 
 def _without_a_root(case: Path) -> None:

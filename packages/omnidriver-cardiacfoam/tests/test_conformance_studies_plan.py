@@ -14,8 +14,8 @@ from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 RECORDS = sorted(TUTORIAL_RECORDS)
 PLANNED = [name for name in RECORDS if not TUTORIAL_RECORDS[name].inputs]
 

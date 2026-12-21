@@ -21,9 +21,10 @@ from omnidriver.cardiacfoam.ionic_catalog_verification import (
     verify_ionic_catalog,
 )
 from omnidriver.cardiacfoam.ionic_model_catalog import IonicModelEntry
+from cardiacfoam_tutorials import TUTORIALS
 
 #: The native case the probe stages, verbatim.
-_SINGLE_CELL = Path(__file__).parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "singleCell"
+_SINGLE_CELL = TUTORIALS / "electrophysiologyProtocols" / "singleCell"
 
 
 def _entry(*, states=(), algebraic=(), constants=()) -> IonicModelEntry:

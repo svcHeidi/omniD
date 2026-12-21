@@ -8,7 +8,7 @@ What is true now and what is open. Evidence about a solver is in
 | repository | follows | open |
 |---|---|---|
 | omniD (`svcHeidi/omniD`) | `main` plans the solvers' releases; `development` follows cardiacFOAM `development` and merges into `main` when cardiacFOAM releases | — |
-| cardiacFOAM (`solids4foam/cardiacFoam`) | `main` (v0.1): 27 of 32 records plan `ok`, the 5 heart records wait on its generated mesh. `development`: per-topic dictionaries (#117), on which every record is refused by its signature | `plans/2026-12-16-cardiacfoam-per-topic-dictionaries.md` |
+| cardiacFOAM (`solids4foam/cardiacFoam`) | `main` (v0.1) and `development` (through #164): 27 of 32 records plan `ok`, the 5 heart records wait on its generated mesh | records for `batchedBackends`, `idealizedTorso/torsoDefibrillation` and `idealizedTorso/bath` |
 | cond2cardiacFOAM (`svcHeidi/cond2cardiacFOAM`) | `main` (v0.9.0); 9 utilities, all 3 records plan `ok` | — |
 | fiberFOAM (`svcHeidi/fiberFoam`) | v1.0 | no `omnidriver.toml` and no plugin |
 | openCARP | v18.1 | — |
@@ -42,17 +42,17 @@ What is true now and what is open. Evidence about a solver is in
      (`cardiacfoam.md`);
    - TorchCor's F2-F4 and F6-F8 (`torchcor.md`).
 5. **The licence.** There is no `LICENSE`.
-6. **Fixtures or a supplied checkout.** cardiacFOAM's test fixtures are
-   copies of its dictionaries and go stale with each layout change; tests could
-   instead read a supplied checkout, as the verifier reads cardiac-mms.
 
 ## omniD work, unblocked
 
-- **cardiacFOAM's per-topic dictionaries**, on omniD `development`:
-  `plans/2026-12-16-cardiacfoam-per-topic-dictionaries.md`.
 - **Records against the native `Allrun`.** A record restates its native
   script's commands, and nothing compares them. The known differences are in
   `cardiacfoam.md` AF.
+- **The ODE solver of a scalar model**: a plan accepts a fixed-step `euler`,
+  `RL1` or `RL2` for a model that is not batched, which the solver refuses at
+  set-up; and no `ionicModels.<block>.ODESolver` is catalogued, though
+  `compositeIonicModel` reads one.
+- **`eikonalIonic`** has no record and no predicted artifacts.
 - **Active-tension constants** that the selected model lacks are ignored by the
   solver and not refused by the plan.
 - **Study values on a single `plan`/`run`**: today one change needs a sweep

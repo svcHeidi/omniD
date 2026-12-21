@@ -1,5 +1,5 @@
 """What a plan says a record's run will write (``report.expected_artifacts``), planned ``--strict`` on the record's
-native case kept as a fixture. Each row follows a choice the case or the study makes, which the plan has to read from
+native case in the supplied checkout. Each row follows a choice the case or the study makes, which the plan has to read from
 the right file: the myocardium model, the export list, the active-tension switch, the ECG domain, the conduction
 system, the route and the parallel form. Nothing runs a solver."""
 from __future__ import annotations
@@ -11,8 +11,8 @@ import pytest
 
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 #: The trace is named after the case's ionic model, tissue and S1 period.
 SINGLE_CELL_TRACE = "TWorld_endocardialCells_S1_1000.txt"
 ELECTRO = "constant/electroProperties"

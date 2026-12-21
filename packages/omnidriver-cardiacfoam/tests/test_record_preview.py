@@ -13,8 +13,8 @@ from omnidriver.core.plugin_discovery import load_discovered_plugin
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.tutorial_records import TutorialRecord, TutorialRecordError, WorkflowStep, sort_study_name
 from omnidriver.openfoam.case_planning import read_hex_cell_counts
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 RESTITUTION = TUTORIALS / "electrophysiologyProtocols" / "restitutionCurves_s1s2Protocol"
 SINGLE_CELL = TUTORIALS / "electrophysiologyProtocols" / "singleCell"
 STIM_AMPLITUDE = ("singleCellStimulus", "stim_amplitude")

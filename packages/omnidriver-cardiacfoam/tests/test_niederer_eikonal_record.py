@@ -1,5 +1,5 @@
 """``niederer2011Eikonal`` against its case folder committed as a fixture
-(``fixtures/tutorials/benchmarks/NiedererEtAl2011verification/eikonal``): each axis does what its ``Allrun`` option
+(``benchmarks/NiedererEtAl2011verification/eikonal`` in the supplied checkout): each axis does what its ``Allrun`` option
 does. Nothing runs a solver."""
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 RECORD = "niederer2011Eikonal"
 MESH = "system/blockMeshDict"
 SOLUTION = "system/fvSolution"

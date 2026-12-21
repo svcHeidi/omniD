@@ -180,11 +180,8 @@ def _stage_case(native_case: Path, case_dir: Path, model: str, entry: Any) -> No
             del ionic["outputVariables"]
         ionic["ionicModel"] = model
         ionic["tissue"] = tissues[0]
-        # The *compactBatched models require batchedIntegrator, and the FDA manufactured models select their
-        # analytical solution by dimensionality and fatal without it (ionicSelector.C). Any valid choice exposes
-        # the same variable set.
-        if "Batched" in model:
-            ionic["batchedIntegrator"] = "rushLarsen"
+        # The FDA manufactured models select their analytical solution by dimensionality and fatal without it
+        # (ionicSelector.C). Any valid choice exposes the same variable set.
         if "Manufactured" in model:
             # A bare 3D is not an OpenFOAM token; quoted, it reads as the word.
             ionic["dimension"] = "\"3D\""

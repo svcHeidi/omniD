@@ -1,6 +1,6 @@
 """A tutorial's ``Allrun`` writes its options into ``local/``, which the case's dictionaries ``#includeIfPresent``: staging
 drops a ``local/`` a native run left, and a patch keeps the include lines. The dictionaries are those of
-cardiacFOAM's manufactured-monodomain ECG tutorial ``system`` folder."""
+cardiacFOAM's manufactured-monodomain cube tutorial ``system`` folder, in the supplied checkout."""
 
 from __future__ import annotations
 
@@ -12,9 +12,10 @@ from omnidriver.core.plugin_interface import driver_context as _driver_context
 from omnidriver.core.runtime.sweep_runner import _stage_entry_case
 from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
 from omnidriver.openfoam.mutators import update_foam_entry
+from cardiacfoam_tutorials import TUTORIALS
 
 _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:native_local_folder")
-_FIXTURES = Path(__file__).parent / "fixtures" / "local_includes"
+_FIXTURES = TUTORIALS / "manufacturedSolutions" / "monodomain" / "cube" / "system"
 
 
 def _case(root: Path) -> Path:

@@ -11,8 +11,8 @@ import pytest
 
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 ELECTRO, MYOCARDIUM, IONIC, TORSO, ECG = (
     f"constant/{name}Properties" for name in ("electro", "myocardium", "ionic", "torso", "ecg")
 )

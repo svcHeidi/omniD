@@ -13,8 +13,8 @@ from omnidriver.cardiacfoam.records.manufactured_solution_axes import case_value
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 ELECTRO, MYOCARDIUM, IONIC, CONDUCTION, TORSO, ECG, ACTIVE_TENSION = (
     f"constant/{name}Properties"
     for name in ("electro", "myocardium", "ionic", "conductionSystem", "torso", "ecg", "activeTension")
@@ -41,7 +41,7 @@ def _warnings(report) -> list[tuple[str, str]]:
 
 @pytest.mark.parametrize(("record", "document", "key", "value"), [
     ("singleCell", ELECTRO, "writeFrequency", 0.002),
-    ("singleCell", ACTIVE_TENSION, "maxSteps", 5000),
+    ("singleCell", ACTIVE_TENSION, "ODESolver.maxSteps", 5000),
     ("singleCell", IONIC, "tissue", "mCells"),
     ("niederer2011", MYOCARDIUM, "sealedHeartBoundary", True),
     ("niederer2011", IONIC, "tissue", "endocardialCells"),
@@ -67,7 +67,7 @@ def test_a_key_of_a_linked_file_leaves_the_native_variant_as_it_was(tmp_path):
 @pytest.mark.parametrize(("document", "key", "value", "belongs_in"), [
     (ELECTRO, "conductivity", [1, 0, 0, 1, 0, 1], "myocardiumProperties"),
     (MYOCARDIUM, "torsoCoupling", "bath", "electroProperties"),
-    (IONIC, "chi", 140000, "myocardiumProperties"),
+    (IONIC, "timeCouplingScheme", "godunov", "myocardiumProperties"),
     (MYOCARDIUM, "purkinjeNetwork.coupling.rPvj", 5000, "conductionSystemProperties"),
 ], ids=lambda value: Path(value).name if isinstance(value, str) and value.startswith("constant/") else None)
 def test_a_key_in_the_wrong_file_is_refused_naming_the_file_it_belongs_in(document, key, value, belongs_in, tmp_path):

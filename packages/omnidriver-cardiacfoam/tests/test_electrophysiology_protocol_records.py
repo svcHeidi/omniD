@@ -15,8 +15,8 @@ from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
 from utility_tree import with_utilities
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 PROTOCOLS = TUTORIALS / "electrophysiologyProtocols"
 
 NEW_RECORDS = ("cable1DEikonalCV", "ionicHeterogeneity", "rotorInstability")
