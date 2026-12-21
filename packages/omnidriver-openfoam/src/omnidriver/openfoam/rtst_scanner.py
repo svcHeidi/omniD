@@ -1,6 +1,6 @@
 """OpenFOAM runtime-selection tables: every ``addToRunTimeSelectionTable`` registration, under its registered name.
 
-The name is ``OverrideTypeName`` when the class declares one; a catalogue's enum menus are compared with the registrations.
+The name is the last argument of ``addNamedToRunTimeSelectionTable``, else ``OverrideTypeName`` when the class declares one; a catalogue's enum menus are compared with the registrations.
 """
 
 from __future__ import annotations
@@ -9,13 +9,13 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-# `addToRunTimeSelectionTable(base, derived, ctor);` -- whitespace-tolerant
-# including newlines.
+# `addToRunTimeSelectionTable(base, derived, ctor);` and `addNamedToRunTimeSelectionTable(base, derived, ctor, name);`,
+# whose last argument is the registered name, stringified by the macro.
 _RTST_RE = re.compile(
-    r"addToRunTimeSelectionTable\s*\(\s*"
+    r"add(?P<named>Named)?ToRunTimeSelectionTable\s*\(\s*"
     r"(?P<base>[A-Za-z_]\w*)\s*,\s*"
     r"(?P<derived>[A-Za-z_]\w*)\s*,\s*"
-    r"(?P<ctor>[A-Za-z_]\w*)\s*\)",
+    r"(?P<ctor>[A-Za-z_]\w*)\s*(?(named),\s*(?P<name>[A-Za-z_]\w*)\s*)\)",
 )
 _OVERRIDE_TYPENAME_RE = re.compile(r'OverrideTypeName\s*\(\s*"([^"]+)"\s*\)')
 # A class head, not a forward declaration (`class Foo;`).
@@ -63,7 +63,8 @@ def scan_rtst_registrations(texts: Mapping[str, str]) -> dict[str, dict[str, str
         if relative.endswith(".C"):
             for match in _RTST_RE.finditer(text):
                 derived = match.group("derived")
-                registrations.setdefault(match.group("base"), {})[override.get(derived, derived)] = derived
+                name = match.group("name") or override.get(derived, derived)
+                registrations.setdefault(match.group("base"), {})[name] = derived
     return {base: dict(sorted(names.items())) for base, names in sorted(registrations.items())}
 
 

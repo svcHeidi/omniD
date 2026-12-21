@@ -22,7 +22,16 @@ _INCLUDES = {"#include": True, "#includeIfPresent": False}
 #: Values these directives compute are known only when OpenFOAM evaluates them.
 _COMPUTED = re.compile(r"#(calc|codeStream|eval|include\w*)\b")
 #: OpenFOAM's leading path tags (``stringOps::expandLeadingTag``) that name a folder of the case.
-_CASE_TAGS = {"<case>": "", "<constant>": "constant", "<system>": "system"}
+_CASE_TAGS = {"<case>": "", "<constant>": "constant", "<system>": "system", "$FOAM_CASE": ""}
+
+
+def case_tagged_path(name: str, case_root: Path) -> Path | None:
+    """The file an include names through a case tag (``<case>``, ``<constant>``, ``<system>``, ``$FOAM_CASE``), which
+    OpenFOAM resolves from the case root; ``None`` for a name with no tag."""
+    for tag, folder in _CASE_TAGS.items():
+        if name == tag or name.startswith(tag + "/"):
+            return case_root / folder / name[len(tag):].lstrip("/")
+    return None
 _MAX_INCLUDE_DEPTH = 32
 
 
@@ -78,9 +87,8 @@ class _Parser:
 
     def target(self, directive: str, argument: str, including: Path) -> Path | _Opaque:
         name = argument.strip().strip('"')
-        for tag, folder in (*_CASE_TAGS.items(), ("$FOAM_CASE", "")):
-            if name == tag or name.startswith(tag + "/"):
-                return self.case_root / folder / name[len(tag):].lstrip("/")
+        if (tagged := case_tagged_path(name, self.case_root)) is not None:
+            return tagged
         if not name or any(mark in name for mark in "$~<"):
             return _Opaque(f"{directive} {argument}: the path needs more than the case to resolve")
         path = Path(name)

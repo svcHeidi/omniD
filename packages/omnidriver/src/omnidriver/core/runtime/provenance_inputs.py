@@ -126,7 +126,9 @@ def _register_step_executable(
         resolved_cwd=resolved_cwd, case_root=case_root, driver_context=driver_context,
     )
     if local_script is not None:
-        add_case_file(component_for_path(local_script, kind="case_file", relative_to=case_root))
+        # The script is spelled from the resolved cwd, so its root must be too: a scratch root reached through a link
+        # (macOS's /tmp, /var) spells the same folder another way.
+        add_case_file(component_for_path(local_script, kind="case_file", relative_to=case_root.resolve()))
         return
     dependencies[name] = RuntimeDependency(
         name=name,

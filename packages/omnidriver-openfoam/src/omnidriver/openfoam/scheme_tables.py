@@ -202,10 +202,14 @@ def openfoam_table_entry(table: str, *, value_kind: str = "word", extra_values: 
 def listed_menu(entry: OpenFoamTableEntry, environ: Mapping[str, str]) -> tuple[list[str], str]:
     """``(menu, menu_source)`` a listing shows for ``entry``: its table's names (:func:`table_menu`) and the values the
     entry adds to them."""
-    snapshot_names = set(snapshot()["tables"].get(entry.table, ()))
     names, _root = table_menu(entry.table, environ)
-    extras = [value for value in entry.enum_values if value not in snapshot_names]
-    return [*names, *extras], menu_source(entry.table, environ)
+    return [*names, *table_extras(entry)], menu_source(entry.table, environ)
+
+
+def table_extras(entry: OpenFoamTableEntry) -> tuple[str, ...]:
+    """The values ``entry`` accepts beside its table's names: the solver's own, which no OpenFOAM table registers."""
+    snapshot_names = set(snapshot()["tables"].get(entry.table, ()))
+    return tuple(value for value in entry.enum_values if value not in snapshot_names)
 
 
 def main(argv: list[str]) -> int:

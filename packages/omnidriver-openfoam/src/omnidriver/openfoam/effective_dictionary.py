@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Mapping
 
 from .dictionary_reader import _mask_comments
+from .dictionary_scope import case_tagged_path
 
 # #calc and #eval compute a value from entries of the closure already inspected; #codeStream runs code that may read
 # anything, so its closure cannot be known without running it.
@@ -123,7 +124,7 @@ def find_etc_file(
 
 
 def _inspect_source_closure(
-    path: Path, environment: Mapping[str, str],
+    path: Path, environment: Mapping[str, str], case_root: Path, generated: tuple[Path, ...] = (),
 ) -> tuple[tuple[Path, ...], tuple[Path, ...], tuple[str, ...], str | None]:
     """Return safe local includes, or the explicit reason resolution is gated."""
     pending = [path.resolve()]
@@ -190,17 +191,19 @@ def _inspect_source_closure(
             pending.append(selected.resolve())
         for match in _QUOTED_INCLUDE.finditer(lexical_text):
             include_name = match.group("path")
-            expanded, keys, error = _expand_include(include_name, environment)
-            environment_keys.update(keys)
-            if error is not None:
-                return tuple(inspected), tuple(absent_optional), tuple(sorted(environment_keys)), error
-            assert expanded is not None
-            candidate = Path(expanded)
+            candidate = case_tagged_path(include_name, case_root)
+            if candidate is None:
+                expanded, keys, error = _expand_include(include_name, environment)
+                environment_keys.update(keys)
+                if error is not None:
+                    return tuple(inspected), tuple(absent_optional), tuple(sorted(environment_keys)), error
+                assert expanded is not None
+                candidate = Path(expanded)
             if not candidate.is_absolute():
                 candidate = current.parent / candidate
             candidate = candidate.resolve()
             if not candidate.is_file():
-                if match.group("optional"):
+                if match.group("optional") or any(candidate.is_relative_to(folder.resolve()) for folder in generated):
                     absent_optional.append(candidate)
                     continue
                 return tuple(inspected), tuple(absent_optional), tuple(sorted(environment_keys)), f"local include is missing: {candidate}"
@@ -213,8 +216,10 @@ def inspect_effective_foam_configuration(
     dictionary_relpaths: tuple[str, ...],
     *,
     env: Mapping[str, str] | None = None,
+    generated: tuple[str, ...] = (),
 ) -> tuple[dict[str, object], ...]:
-    """Read the safe source closure of each declared OpenFOAM dictionary.
+    """Read the safe source closure of each declared OpenFOAM dictionary. An include of a file in one of the case's
+    ``generated`` directories, which the run writes, is absent until then, as an ``#includeIfPresent`` is.
 
     This is intentionally inspection, not evaluation: planning must not run
     ``#codeStream`` or arbitrary directives merely to discover dependencies.
@@ -229,7 +234,7 @@ def inspect_effective_foam_configuration(
         if not dictionary.is_file():
             continue
         inspected, absent_optional, environment_keys, message = _inspect_source_closure(
-            dictionary, environment,
+            dictionary, environment, root, tuple(root / name for name in generated),
         )
         evidence.append({
             "dictionary": relpath,
