@@ -72,6 +72,11 @@ jobs:
           ref: ${{ (github.base_ref || github.ref_name) == 'main' && 'main' || 'development' }}
           path: cardiacFoam
 
+      # Only the graphs the tests read: the meshes beside them are far larger.
+      - name: Fetch the Purkinje graphs from Git LFS
+        working-directory: cardiacFoam
+        run: git lfs pull --include "tutorials/idealizedHeart/mesh/constant/*"
+
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
