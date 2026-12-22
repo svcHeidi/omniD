@@ -15,7 +15,7 @@ from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
 from omnidriver.core.repository import source_prefix
 
 from .case_dict_keys import case_dict_key_diagnostics
-from .dict_keys_scanner import cached_scan, locate, reads_at
+from .dict_keys_scanner import cached_scan, locate, reads_at, refused_keys
 from .function_object_fields import function_object_field_diagnostics
 from .record_key_validation import case_variable_prefix
 from .fv_schemes import fv_schemes_diagnostics
@@ -41,10 +41,8 @@ def plan_diagnostics(
     function_objects = function_object_field_diagnostics(
         case_root, samplable=manifest.get("samplable_fields", {}),
     )
-    scanned = (
-        _scanned_reader(driver_context, source_root, scratch_root)
-        if source_root is not None and source_root.is_dir() else None
-    )
+    supplied = source_root is not None and source_root.is_dir()
+    scanned = _scanned_reader(driver_context, source_root, scratch_root) if supplied else None
     keys = case_dict_key_diagnostics(
         case_root,
         catalogued_paths=catalogued_paths(driver_context.stack.call("get_dict_entries")),
@@ -56,6 +54,7 @@ def plan_diagnostics(
             name: catalogued_paths(entries)
             for name, entries in driver_context.stack.call("get_dictionary_catalog").documents.items()
         },
+        refused=refused_keys(cached_scan(source_root, cache_root=scratch_root)) if supplied else (),
     )
     rules = tuple(
         item for item in driver_context.stack.call("validate_run_semantics", case_root, driver_context=driver_context)
@@ -64,8 +63,7 @@ def plan_diagnostics(
     schemes = fv_schemes_diagnostics(
         case_root, env=env, scratch_root=scratch_root,
         solver_schemes=(
-            cached_scan(source_root, cache_root=scratch_root).schemes
-            if source_root is not None and source_root.is_dir() else None
+            cached_scan(source_root, cache_root=scratch_root).schemes if supplied else None
         ),
         solver_root=source_root,
     )

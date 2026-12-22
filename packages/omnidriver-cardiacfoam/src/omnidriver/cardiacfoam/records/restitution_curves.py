@@ -68,7 +68,7 @@ AXES = (
 SIGNATURE = CaseSignature(
     selections={
         electro_slot(ELECTRO_PROPERTIES, "electroModel"): "singleCell",
-        electro_slot(IONIC_PROPERTIES, "solver"): "Euler",
+        electro_slot(IONIC_PROPERTIES, "ODESolver.solver"): "Euler",
     },
     regression=True,
 )

@@ -1,5 +1,5 @@
 """The two lead-field ECG records against the case folders committed as fixtures
-(``fixtures/tutorials/manufacturedSolutions/leadFieldECG`` and its ``sphericalShell``): each axis does what its
+(``manufacturedSolutions/leadFieldECG`` in the supplied checkout and its ``sphericalShell``): each axis does what its
 ``Allrun`` option does, and a parallel run builds the lead fields under the solve's
 decomposition. Nothing runs a solver."""
 from __future__ import annotations
@@ -12,8 +12,8 @@ from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 BOX, SHELL = "manufacturedLeadFieldECG", "manufacturedLeadFieldECGShell"
 
 

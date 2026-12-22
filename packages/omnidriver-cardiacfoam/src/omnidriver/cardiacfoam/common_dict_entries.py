@@ -8,8 +8,7 @@ from typing import Final
 from omnidriver.core.contracts.catalogue_paths import slot_key
 from omnidriver.core.contracts.dictionary import DictEntry
 
-from .dict_entries_catalog import ELECTRO_ENTRY_GROUPS, IONIC_MODEL_MENU
-from .numerics import BATCHED_INTEGRATOR
+from .dict_entries_catalog import CELL_MODEL_DOMAINS, ELECTRO_ENTRY_GROUPS, IONIC_MODEL_MENU, ode_solver_entries
 
 
 PHYSICS_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
@@ -33,7 +32,7 @@ PHYSICS_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
 
 
 _PRE_PACING_SOURCE = ("src/genericWriter/prePacingIO.H",)
-_PRE_PACING_SOLVERS = {"myocardiumModel": ("monodomain", "bidomain")}
+_PRE_PACING_SOLVERS = {"myocardiumModel": CELL_MODEL_DOMAINS}
 _PRE_PACING_TOKEN = "$PRE_PACING."
 _PRE_PACING_REGION = _PRE_PACING_TOKEN + "regions.<region_name>."
 
@@ -69,6 +68,14 @@ def _pre_pacing_entries(scope: str) -> tuple[DictEntry, ...]:
                 "consecutive converged beats."
             ),
             source_refs=(*_PRE_PACING_SOURCE, *ionic),
+        ),
+        entry(
+            "absoluteTolerance", value_kind="scalar", default="1e-10",
+            description=(
+                "Absolute part of the convergence test: a state converges when it changes by at most "
+                "absoluteTolerance + tolerance*max(|a|, |b|) between beats."
+            ),
+            source_refs=_PRE_PACING_SOURCE,
         ),
         entry(
             "minBeats", value_kind="integer", typical_value="10",
@@ -109,14 +116,9 @@ def _pre_pacing_entries(scope: str) -> tuple[DictEntry, ...]:
                 "pre-pacing is refused: the converged state seeds the tissue.",
             ),
         ),
-        entry(
-            "batchedIntegrator", value_kind="enum", enum_values=("euler", "rushLarsen"), menu_attributes=BATCHED_INTEGRATOR,
-            description=(
-                "Integration scheme of the single cell, in place of the tissue's batchedIntegrator. "
-                "Left unset, the cell uses the tissue's."
-            ),
-            source_refs=(*_PRE_PACING_SOURCE, *prepacing, "src/ionicModels/ionicModel/batchedIonicModel.H"),
-            notes="Read by the batched ionic models only.",
+        *ode_solver_entries(
+            scope, slot_key(scope), "$ODESolver_present", True, allowed_bindings=bindings, applicable_when=_PRE_PACING_SOLVERS,
+            source_refs=(*_PRE_PACING_SOURCE, *prepacing),
         ),
         entry(
             "deltaT", value_kind="scalar", unit="s",
@@ -195,7 +197,12 @@ def _active_tension_template_entries() -> tuple[DictEntry, ...]:
     return tuple(
         replace(
             _as(entry, entry.driver_path),
-            driver_path=moved(entry.driver_path), allowed_bindings={}, applicable_when=_EM_TEMPLATES,
+            driver_path=moved(entry.driver_path), allowed_bindings={},
+            applicable_when={
+                **_EM_TEMPLATES,
+                **{moved(key): value for key, value in entry.applicable_when.items() if key.startswith(block)},
+            },
+            forbidden_when={moved(key): value for key, value in entry.forbidden_when.items()},
             required_when={
                 (_EM_COEFFS + "activeTensionSignal" if key == ecg + "$personalizedTemplates_present" else moved(key)):
                     ("templates" if key == ecg + "$personalizedTemplates_present" else value)
@@ -233,6 +240,13 @@ ELECTRO_MECHANICAL_PROPERTY_ENTRIES: Final[tuple[DictEntry, ...]] = (
         ),
     ),
     *_active_tension_template_entries(),
+    DictEntry(
+        driver_path=_EM_COEFFS + "batchSize", phases=frozenset({"solver"}), value_kind="integer",
+        description="Cells per batch of the shared ionic and active-tension cell system.",
+        notes="Defaults to 128 for batched models and 1 for scalar ones.",
+        source_refs=("src/electroModels/core/cellModelAssembly.C", "src/electroModels/core/cellReaction.C"),
+        applicable_when={_EM_COEFFS + "activeTensionSignal": "electro"},
+    ),
     DictEntry(
         driver_path=_EM_COEFFS + "TaScale", phases=frozenset({"physics"}), value_kind="scalar", typical_value="1e3",
         description="Factor from the active-tension model's units to the active tension Ta in Pa.",

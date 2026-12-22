@@ -13,8 +13,8 @@ from omnidriver.cardiacfoam.detection import (
     verification_model_type,
 )
 from omnidriver.cardiacfoam.electro_files import ACTIVE_TENSION, IONIC, MYOCARDIUM, files_read, read_electro_case
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 CUBE = "manufacturedSolutions/monodomain/cube"
 NIEDERER = "benchmarks/NiedererEtAl2011verification/monodomain"
 

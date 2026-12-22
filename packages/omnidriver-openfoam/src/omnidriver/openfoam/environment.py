@@ -186,6 +186,7 @@ class OpenFOAMEnvironmentPlugin:
             case_root,
             relpaths,
             env=execution_env,
+            generated=driver_context.stack.call("get_case_runtime_conventions").generated_directory_names,
         )
 
     def get_environment_commands(self) -> frozenset[str]:

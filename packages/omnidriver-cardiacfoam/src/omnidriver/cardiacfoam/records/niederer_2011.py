@@ -99,7 +99,7 @@ SIGNATURE = CaseSignature(
         electro_slot(ELECTRO_PROPERTIES, "electroModel"): "electrophysiology",
         electro_slot(MYOCARDIUM_PROPERTIES, "myocardiumModel"): "monodomain",
         electro_slot(IONIC_PROPERTIES, "ionicModel"): "TNNPcompactBatched",
-        electro_slot(IONIC_PROPERTIES, "batchedIntegrator"): "rushLarsen",
+        electro_slot(IONIC_PROPERTIES, "ODESolver.solver"): "RL1",
     },
     regression=True,
 )

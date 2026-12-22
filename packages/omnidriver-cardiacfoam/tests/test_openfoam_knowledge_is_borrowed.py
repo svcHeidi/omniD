@@ -11,11 +11,11 @@ def test_every_ode_solver_key_takes_its_menu_from_openfoams_ode_solver_table():
     solvers = {
         document: [entry for entry in catalogue.entries_for(document) if entry.driver_path.endswith(".solver")]
         for document in ("ionicProperties", "conductionSystemProperties", "ecgProperties", "activeTensionProperties",
-                         "electroMechanicalProperties")
+                         "electroMechanicalProperties", "prePacingProperties")
     }
     assert {document: len(entries) for document, entries in solvers.items()} == {
-        "ionicProperties": 1, "conductionSystemProperties": 1, "ecgProperties": 2, "activeTensionProperties": 2,
-        "electroMechanicalProperties": 2,
+        "ionicProperties": 1, "conductionSystemProperties": 1, "ecgProperties": 2, "activeTensionProperties": 1,
+        "electroMechanicalProperties": 2, "prePacingProperties": 2,
     }
     entries = [entry for group in solvers.values() for entry in group]
     assert all(isinstance(entry, OpenFoamTableEntry) and entry.table == "ODESolver" for entry in entries)

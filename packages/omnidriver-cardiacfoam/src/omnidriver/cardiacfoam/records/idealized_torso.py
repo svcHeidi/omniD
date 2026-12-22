@@ -38,11 +38,11 @@ _SEALED_HEART_BOUNDARY = ("sealedHeartBoundary",)
 #: The files the lead-field case reads.
 _READS = (*REACTION_DIFFUSION_FILES, CONDUCTION_SYSTEM_PROPERTIES, TORSO_PROPERTIES, ECG_PROPERTIES)
 
-#: ``Allrun -laplacian corrected|bounded``: the entry each writes to ``local/laplacianSchemes``.
+#: ``Allrun -laplacian corrected|limited``: the entry each writes to ``local/laplacianSchemes``.
 _LAPLACIANS = {
     "corrected": {},
-    "bounded": {
-        "laplacian(interpolate(conductivityIntracellular),Vm)": "boundedCorrectionGauss linear corrected MC 0.1",
+    "limited": {
+        "laplacian(interpolate(conductivityIntracellular),Vm)": "limitedCorrectionGauss linear corrected MC 0.1",
     },
 }
 _ALLRUN_WALL = "sealed"
@@ -93,7 +93,7 @@ def wall_axis(name: str) -> AxisContract:
 
 
 def laplacian_axis(name: str) -> AxisContract:
-    """``Allrun -laplacian corrected|bounded``: the Laplacian of Vm in the heart."""
+    """``Allrun -laplacian corrected|limited``: the Laplacian of Vm in the heart."""
 
     def resolve(value: Any, staged_case_root: Path) -> AxisResult:
         if value not in _LAPLACIANS:
@@ -106,8 +106,8 @@ def laplacian_axis(name: str) -> AxisContract:
         name=name, value_kind="enum", unit=None, resolve=resolve,
         description=(
             f"The Laplacian of Vm in the heart, laplacian(Gi,Vm), one of {list(_LAPLACIANS)} (Allrun -laplacian): "
-            "the case's Gauss linear corrected (corrected, the default), or boundedCorrectionGauss linear corrected "
-            "MC 0.1 (bounded). Written into system/fvSchemes' laplacianSchemes, which the Allrun's "
+            "the case's Gauss linear corrected (corrected, the default), or limitedCorrectionGauss linear corrected "
+            "MC 0.1 (limited). Written into system/fvSchemes' laplacianSchemes, which the Allrun's "
             "local/laplacianSchemes fills."
         ),
     )

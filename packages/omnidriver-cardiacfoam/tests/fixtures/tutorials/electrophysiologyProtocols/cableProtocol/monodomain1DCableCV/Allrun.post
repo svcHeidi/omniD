@@ -1,2 +1,0 @@
-#!/bin/bash
-python3 setup/postProcessing_cableRestitution.py "$@"

@@ -8,15 +8,15 @@ import pytest
 
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
 from omnidriver.cardiacfoam.numerics import (
-    BATCHED_INTEGRATOR, SOLUTION_ALGORITHM, TIME_COUPLING_SCHEME, excerpt_diagnostics,
+    ODE_FIXED_STEP, SOLUTION_ALGORITHM, TIME_COUPLING_SCHEME, excerpt_diagnostics,
 )
 
 _KEYS = {
-    "timeCouplingScheme": TIME_COUPLING_SCHEME, "solutionAlgorithm": SOLUTION_ALGORITHM, "batchedIntegrator": BATCHED_INTEGRATOR,
+    "timeCouplingScheme": TIME_COUPLING_SCHEME, "solutionAlgorithm": SOLUTION_ALGORITHM, "ODESolver.solver": ODE_FIXED_STEP,
 }
 _ENTRIES = [
     (entry, key) for entry in CardiacFoamPlugin.get_dictionary_catalog().entries for key in _KEYS
-    if entry.driver_path.rpartition(".")[2] == key
+    if entry.driver_path == key or entry.driver_path.endswith("." + key)
 ]
 
 

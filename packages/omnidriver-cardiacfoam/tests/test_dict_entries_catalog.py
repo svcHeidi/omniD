@@ -11,8 +11,9 @@ from omnidriver.cardiacfoam.detection import active_tension_model_name
 from omnidriver.cardiacfoam.dict_entries_catalog import ELECTRO_ENTRY_GROUPS
 from omnidriver.cardiacfoam.electro_files import ELECTRO_FILES, read_electro_case
 from omnidriver.core.plugin_interface import load_plugin_context
+from cardiacfoam_tutorials import TUTORIALS
 
-SINGLE_CELL = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "singleCell"
+SINGLE_CELL = TUTORIALS / "electrophysiologyProtocols" / "singleCell"
 VALID_PHASES = {"anatomy", "physics", "stimulus", "solver"}
 
 

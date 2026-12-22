@@ -1,5 +1,5 @@
 """``manufacturedEikonal1D3DSphere`` against the case folder committed as a fixture
-(``fixtures/tutorials/manufacturedSolutions/eikonal/coupled1D3DSphere``): each mesh and scheme option does what its
+(``manufacturedSolutions/eikonal/coupled1D3DSphere`` in the supplied checkout): each mesh and scheme option does what its
 ``Allrun`` option does; ``test_record_axes`` covers the options that write the case's dictionaries. Nothing runs a solver."""
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 RECORD = "manufacturedEikonal1D3DSphere"
 SCHEMES = "system/fvSchemes"
 #: The ``Allrun``'s wall thickness.

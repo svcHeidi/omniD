@@ -8,7 +8,7 @@ from omnidriver.openfoam.function_object_fields import DEFAULT_REGION
 
 # Fixed fields the cardiac solvers expose regardless of the ionic /
 # active-tension model. Model-specific names come from the catalogs.
-_ELECTRO_SOLVER_FIELDS = ("Vm", "activationTime", "Iion", "phiE", "phiI")
+_ELECTRO_SOLVER_FIELDS = ("Vm", "activationTime", "Iion", "phiE", "phiI", "VmGlobal")
 
 # Active-tension / electromechanics coupling fields -- this repo's own
 # catalog, always available regardless of build configuration.

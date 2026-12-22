@@ -103,7 +103,7 @@ class IonicModelEntry:
     """Tissue labels represented by distinct baseline physiology in the model equations."""
 
     approximate_tissue_labels: tuple[str, ...] = ()
-    """Extra runtime-accepted labels implemented only through overrides or scaling."""
+    """Labels the model reaches only as a myocyte region with ionicConstantOverrides; ``tissue`` refuses them."""
 
     @property
     def output_variables(self) -> tuple[str, ...]:
@@ -445,44 +445,16 @@ BATCHED_MODELS = [
     "ToRORd_dynClcompactBatched",
     "TrovatocompactBatched",
     "TWorldcompactBatched",
+    "monodomainFDAManufacturedBatched",
 ]
 
-# Batched GPU variants execute via a separate compact/SoA code path from
-# their CPU parent and must be wired for tissue heterogeneity independently.
-# Only these have actually been wired as of this catalog; the others must
-# NOT silently inherit their (possibly heterogeneity-capable) parent's
-# compatible_tissues/supports_heterogeneity/supports_gradient_axis_heterogeneity
-# via replace() below.
-_BATCHED_HETEROGENEITY_CAPABLE: frozenset[str] = frozenset(
-    {
-        "BuenoOroviocompactBatched",
-        "TNNPcompactBatched",
-        "ToRORd_dynClcompactBatched",
-        "TWorldcompactBatched",
-    }
-)
-
 for batched_name in BATCHED_MODELS:
-    parent_name = batched_name.replace("compactBatched", "")
+    parent_name = batched_name.removesuffix("compactBatched").removesuffix("Batched")
     if parent_name in IONIC_MODEL_CATALOG:
         parent = IONIC_MODEL_CATALOG[parent_name]
         from dataclasses import replace
-        heterogeneity_capable = batched_name in _BATCHED_HETEROGENEITY_CAPABLE
         IONIC_MODEL_CATALOG[batched_name] = replace(
             parent,
-            compatible_tissues=(
-                parent.compatible_tissues if heterogeneity_capable else ("myocyte",)
-            ),
-            native_tissue_labels=(
-                parent.native_tissue_labels if heterogeneity_capable else ("myocyte",)
-            ),
-            approximate_tissue_labels=(
-                parent.approximate_tissue_labels if heterogeneity_capable else ()
-            ),
-            supports_heterogeneity=heterogeneity_capable,
-            supports_gradient_axis_heterogeneity=(
-                heterogeneity_capable and parent.supports_gradient_axis_heterogeneity
-            ),
             description="",
             aliases=(f"{parent_name} batched", f"{parent_name} compact batched"),
             same_model_as=parent_name,

@@ -15,8 +15,9 @@ from omnidriver.cardiacfoam.electro_files import read_electro_case
 from omnidriver.cardiacfoam.record_key_validation import record_key_validator
 from omnidriver.core.plugin_interface import KeyPartition, load_plugin_context
 from omnidriver.core.runtime.record_surface import ANY_KEY, record_key_partition
+from cardiacfoam_tutorials import TUTORIALS
 
-PROTOCOLS = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols"
+PROTOCOLS = TUTORIALS / "electrophysiologyProtocols"
 CASE = PROTOCOLS / "restitutionCurves_s1s2Protocol"
 SINGLE_CELL = PROTOCOLS / "singleCell"
 

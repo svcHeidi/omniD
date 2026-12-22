@@ -1,6 +1,6 @@
 """Every cardiacFOAM record declares a case signature, and the signatures tell the sibling cases apart.
 
-The case folders under ``fixtures/tutorials`` are the matcher's input; they are moved to places no record hints, so
+The case folders of the supplied checkout, copied, are the matcher's input; they are moved to places no record hints, so
 each record can only find its case by what its dictionaries select. Which tutorial is where is the test's choice,
 not a claim about cardiacFOAM. The second half follows one record, ``manufacturedMonodomainPseudoECG``, through
 every way its case can match, differ or go missing.
@@ -20,8 +20,9 @@ from omnidriver.core.repository import Repository
 from omnidriver.core.tutorial_records import TutorialRecordError
 
 from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
+from cardiacfoam_tutorials import TUTORIALS
 
-_TUTORIALS = Path(__file__).parent / "fixtures" / "tutorials"
+_TUTORIALS = TUTORIALS
 
 _HINTS = sorted({record.native_case_relpath for record in TUTORIAL_RECORDS.values()})
 
@@ -67,13 +68,12 @@ def test_a_purkinje_variant_is_found_only_where_its_own_case_is(tmp_path):
     assert refused.value.code == "record_case_not_found"
 
 
-#: cardiacFOAM's electro files of eikonal cases selecting the cable's solver, verbatim: the ``configurationChecks/variants``
-#: ``eikonalECG`` and ``eikonalPurkinje``, and ``manufacturedSolutions/eikonal/cube``.
-_FIXTURES = Path(__file__).parent / "fixtures"
+#: cardiacFOAM's eikonal cases selecting the cable's solver: the ``configurationChecks/variants`` ``eikonalECG`` and
+#: ``eikonalPurkinje``, and ``manufacturedSolutions/eikonal/cube``.
 _MANUFACTURED = _TUTORIALS / "manufacturedSolutions"
 _EIKONAL_SIBLINGS = {
-    "eikonalECG": _FIXTURES / "case_signature" / "eikonalECG",
-    "eikonalPurkinje": _FIXTURES / "case_signature" / "eikonalPurkinje",
+    "eikonalECG": _TUTORIALS / "configurationChecks" / "variants" / "eikonalECG" / "constant",
+    "eikonalPurkinje": _TUTORIALS / "configurationChecks" / "variants" / "eikonalPurkinje" / "constant",
     "eikonalCube": _MANUFACTURED / "eikonal" / "cube" / "constant",
 }
 _CABLE = TUTORIAL_RECORDS["cable1DEikonalCV"]

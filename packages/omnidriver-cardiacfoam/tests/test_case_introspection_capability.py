@@ -10,11 +10,12 @@ import pytest
 from omnidriver.core.plugin_interface import driver_context as _driver_context
 from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
 from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
+from cardiacfoam_tutorials import TUTORIALS
 
 # Two adapters are installed side by side, so there is no ambient default
 # left to discover. A test that means cardiacFoam says so.
 _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:case_introspection_capability")
-PROTOCOLS = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols"
+PROTOCOLS = TUTORIALS / "electrophysiologyProtocols"
 
 
 @pytest.mark.parametrize(("case", "resolved"), [

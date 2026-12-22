@@ -20,7 +20,7 @@ from omnidriver.core.contracts.dictionary import Spelling, bound_reasons, bound_
 from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
 
 from .literals import switch_value
-from .scheme_tables import SOURCE_ROOT_VARIABLE, OpenFoamTableEntry, table_menu
+from .scheme_tables import SOURCE_ROOT_VARIABLE, OpenFoamTableEntry, table_extras, table_menu
 
 
 def flatten(node: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
@@ -531,11 +531,12 @@ def _off_menu(value: Any, menu: Iterable[str], spelling: Spelling | None) -> lis
 def _openfoam_table_check(entry: Any, concrete: str, value: Any, violated: Any) -> None:
     # Without a supplied source the menu is the snapshot's, which nothing is refused against; the listing says so.
     names, root = table_menu(entry.table, os.environ)
-    if root is not None and str(value) not in names:
+    extras = table_extras(entry)
+    if root is not None and str(value) not in (*names, *extras):
         violated(
             concrete, f"{concrete} is {value!r}, not one of the names OpenFOAM's {entry.table} table registers in "
-            f"{SOURCE_ROOT_VARIABLE}={root}: {sorted(names)}.",
-            {"menu": sorted(names)},
+            f"{SOURCE_ROOT_VARIABLE}={root}: {sorted(names)}" + (f", nor the solver's own: {list(extras)}." if extras else "."),
+            {"menu": [*sorted(names), *extras]},
         )
 
 

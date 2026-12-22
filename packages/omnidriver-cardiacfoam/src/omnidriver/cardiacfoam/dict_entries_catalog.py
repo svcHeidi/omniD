@@ -5,27 +5,65 @@ from omnidriver.core.contracts.dictionary import DictEntry, build_group
 from omnidriver.openfoam.scheme_tables import ODE_TABLE, openfoam_table_entry
 
 from .active_tension_catalog import ACTIVE_TENSION_MODEL_CATALOG
-from .ionic_model_catalog import BATCHED_MODELS, IONIC_MODEL_CATALOG, IONIC_VARIABLE_SPELLING
-from .numerics import BATCHED_INTEGRATOR, SOLUTION_ALGORITHM, TIME_COUPLING_SCHEME
+from .ionic_model_catalog import IONIC_MODEL_CATALOG, IONIC_VARIABLE_SPELLING
+from .numerics import ODE_FIXED_STEP, SOLUTION_ALGORITHM, TIME_COUPLING_SCHEME
 
-HETEROGENEITY_MODELS: tuple[str, ...] = (
-    "BuenoOrovio", "TNNP", "TWorld", "ToRORd_dynCl",
-    "AlievPanfilov", "Courtemanche", "Fabbri", "Gaur",
-    "Grandi", "PerisYague", "Stewart", "Trovato",
-    "BuenoOroviocompactBatched", "TNNPcompactBatched",
-    "TWorldcompactBatched", "ToRORd_dynClcompactBatched",
-)
+#: The ionic models whose constants vary per cell, so ionicHeterogeneity applies to them.
+HETEROGENEITY_MODELS: tuple[str, ...] = tuple(name for name, entry in IONIC_MODEL_CATALOG.items() if entry.supports_heterogeneity)
 
-#: The models that build OpenFOAM's ODESolver and so read ``solver``; the
-#: batched models integrate in ``batchedIonicModel.H`` and never do
-#: (``ionicModel::odeSolver``).
-ODE_SOLVER_MODELS: tuple[str, ...] = tuple(
-    name for name in IONIC_MODEL_CATALOG if name not in BATCHED_MODELS
-)
+#: The myocardium models built on the eikonal domain: eikonalIonic adds one ionic cell per cell, read from ionicProperties.
+EIKONAL_DOMAINS: Final[tuple[str, ...]] = ("eikonal", "eikonalIonic")
+
+#: The myocardium models that integrate a cell model per cell (``electroDictionaries`` reads ionicProperties for them).
+CELL_MODEL_DOMAINS: Final[tuple[str, ...]] = ("monodomain", "bidomain", "eikonalIonic")
+
+#: The active-tension models that integrate states, and so read an ``ODESolver`` block.
+_INTEGRATED_TENSION_MODELS: Final[tuple[str, ...]] = tuple(name for name in ACTIVE_TENSION_MODEL_CATALOG if name != "ManufacturedElectromechanics")
+
+#: The fixed-step methods of ``ODESolver.solver``, which only a batched model integrates (``cellIntegrationPlan::adaptiveSettings``).
+FIXED_STEP_METHODS: Final[tuple[str, ...]] = tuple(ODE_FIXED_STEP)
+
+
+def ode_solver_entries(path: str, at: str, model: str, models: Any, **fields: Any) -> tuple[DictEntry, ...]:
+    """``<path>ODESolver``, the one block a cell model integrates by (``cellIntegrationPlan::settings``): an OpenFOAM
+    ODESolver with ``absTol``, ``relTol`` and ``maxSteps``, or a fixed-step method with ``substeps``. ``at`` spells the
+    same place in a rule's condition; a value of ``model`` in ``models`` requires the solver."""
+    solver = at + "ODESolver.solver"
+    common = {
+        "phases": frozenset({"solver"}), **fields,
+        "source_refs": tuple(dict.fromkeys(("src/cellOdeModels/cellIntegrators/cellIntegrator.C", *fields.get("source_refs", ())))),
+    }
+    return (
+        openfoam_table_entry(
+            ODE_TABLE, driver_path=path + "ODESolver.solver", extra_values=FIXED_STEP_METHODS, menu_attributes=ODE_FIXED_STEP,
+            description="The cell model's integration method: an OpenFOAM ODESolver, or the fixed-step euler, RL1 or RL2.",
+            constraints=("euler, RL1 and RL2 integrate a batched model only, and RL2 a batched ionic model only.",),
+            required_when={at + model: models}, typical_value="RKF45", **common,
+        ),
+        DictEntry(
+            driver_path=path + "ODESolver.absTol", description="Absolute tolerance of an adaptive ODESolver.",
+            notes="Defaults to SMALL.", value_kind="scalar", forbidden_when={solver: FIXED_STEP_METHODS}, **common,
+        ),
+        DictEntry(
+            driver_path=path + "ODESolver.relTol", description="Relative tolerance of an adaptive ODESolver.",
+            notes="Defaults to 1e-4, which is often too loose for temporal-convergence work.", value_kind="scalar",
+            forbidden_when={solver: FIXED_STEP_METHODS}, **common,
+        ),
+        DictEntry(
+            driver_path=path + "ODESolver.maxSteps", description="Maximum steps of an adaptive ODESolver per time step.",
+            value_kind="integer", typical_value="1000", forbidden_when={solver: FIXED_STEP_METHODS}, **common,
+        ),
+        DictEntry(
+            driver_path=path + "ODESolver.substeps", description="Steps of a fixed-step method per time step.",
+            notes="Defaults to 1.", value_kind="integer", applicable_when={**fields.get("applicable_when", {}), solver: FIXED_STEP_METHODS},
+            **{key: value for key, value in common.items() if key != "applicable_when"},
+        ),
+    )
+
 
 #: The names the ``ionicModel`` runtime-selection table registers: the menu of
 #: ``ionicModel`` and of ``singleCellIonicModel`` in ``prePacingProperties``.
-IONIC_MODEL_MENU: Final[tuple[str, ...]] = ('AlievPanfilov', 'BuenoOrovio', 'Courtemanche', 'Fabbri', 'Gaur', 'Grandi', 'PerisYague', 'Stewart', 'TNNP', 'ToRORd_dynCl', 'Trovato', 'TWorld', 'bathBidomainFDAManufactured', 'bidomainFDAManufactured', 'monodomainFDAManufactured', 'AlievPanfilovcompactBatched', 'BuenoOroviocompactBatched', 'CourtemanchecompactBatched', 'FabbricompactBatched', 'GaurcompactBatched', 'GrandicompactBatched', 'PerisYaguecompactBatched', 'StewartcompactBatched', 'TNNPcompactBatched', 'ToRORd_dynClcompactBatched', 'TrovatocompactBatched', 'TWorldcompactBatched')
+IONIC_MODEL_MENU: Final[tuple[str, ...]] = ('AlievPanfilov', 'BuenoOrovio', 'Courtemanche', 'Fabbri', 'Gaur', 'Grandi', 'PerisYague', 'Stewart', 'TNNP', 'ToRORd_dynCl', 'Trovato', 'TWorld', 'bathBidomainFDAManufactured', 'bidomainFDAManufactured', 'monodomainFDAManufactured', 'AlievPanfilovcompactBatched', 'BuenoOroviocompactBatched', 'CourtemanchecompactBatched', 'FabbricompactBatched', 'GaurcompactBatched', 'GrandicompactBatched', 'PerisYaguecompactBatched', 'StewartcompactBatched', 'TNNPcompactBatched', 'ToRORd_dynClcompactBatched', 'TrovatocompactBatched', 'TWorldcompactBatched', 'monodomainFDAManufacturedBatched')
 
 #: The names each ionic model's ``outputVariables.ionic`` lists may hold.
 IONIC_OUTPUT_VARIABLES: Final[dict[str, tuple[str, ...]]] = {
@@ -115,7 +153,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
         DictEntry(
             driver_path='myocardiumModel',
             phases=frozenset({'physics'}),
-            description="The myocardium model of an electrophysiology run, the file's first entry: monodomain and bidomain integrate a cell model (ionicProperties); eikonal solves activation times and reads no ionicProperties.",
+            description="The myocardium model of an electrophysiology run, the file's first entry: monodomain and bidomain integrate a cell model (ionicProperties); eikonal solves activation times and reads no ionicProperties; eikonalIonic solves activation times and excites one cell model per cell (ionicProperties) at its activation time.",
             source_refs=(
                 _DICTIONARIES,
                 'src/electroModels/core/electrophysiologyModel/electrophysiologyModel.C',
@@ -124,7 +162,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
                 'src/electroModels/electroDomains/myocardiumDomain/eikonalMyocardiumDomain.C',
             ),
             value_kind='enum',
-            enum_values=('monodomain', 'bidomain', 'eikonal'),
+            enum_values=('monodomain', 'bidomain', *EIKONAL_DOMAINS),
             required=True,
         ),
         DictEntry(
@@ -145,7 +183,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             enum_values=('implicit', 'explicit'),
             menu_attributes=SOLUTION_ALGORITHM,
             typical_value='explicit',
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_when={'myocardiumModel': ('monodomain', 'bidomain')},
         ),
         DictEntry(
@@ -218,7 +256,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             unit='S/m',
             typical_value='[-1 -3 3 0 0 2 0] (0.1334 0 0 0.01761 0 0.01761)',
             required_when={'conductivitySource': 'uniform'},
-            applicable_when={'myocardiumModel': ('monodomain', 'eikonal'), 'conductivitySource': 'uniform'},
+            applicable_when={'myocardiumModel': ('monodomain', *EIKONAL_DOMAINS), 'conductivitySource': 'uniform'},
         ),
         DictEntry(
             driver_path='chi',
@@ -254,7 +292,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='vector3',
             mutually_exclusive_with=('externalStimulus.stimulusLocationMinList',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusLocationMinList',),
         ),
         DictEntry(
@@ -265,7 +303,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='vector3',
             mutually_exclusive_with=('externalStimulus.stimulusLocationMaxList',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusLocationMaxList',),
         ),
         DictEntry(
@@ -276,7 +314,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='vector3_list',
             mutually_exclusive_with=('externalStimulus.stimulusLocationMin',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusLocationMin',),
             co_required_with=('externalStimulus.stimulusLocationMaxList',),
         ),
@@ -288,7 +326,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='vector3_list',
             mutually_exclusive_with=('externalStimulus.stimulusLocationMax',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusLocationMax',),
             co_required_with=('externalStimulus.stimulusLocationMinList',),
         ),
@@ -300,7 +338,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='scalar',
             mutually_exclusive_with=('externalStimulus.stimulusStartTimeList',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         DictEntry(
             driver_path='externalStimulus.stimulusStartTimeList',
@@ -310,7 +348,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='scalar_list',
             mutually_exclusive_with=('externalStimulus.stimulusStartTime',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         DictEntry(
             driver_path='externalStimulus.stimulusDuration',
@@ -322,7 +360,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             typical_value='0.002',
             mutually_exclusive_with=('externalStimulus.stimulusDurationList',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusDurationList',),
         ),
         DictEntry(
@@ -333,7 +371,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='scalar_list',
             mutually_exclusive_with=('externalStimulus.stimulusDuration',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusDuration',),
         ),
         DictEntry(
@@ -346,7 +384,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             typical_value='50000',
             mutually_exclusive_with=('externalStimulus.stimulusIntensityList',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusIntensityList',),
         ),
         DictEntry(
@@ -357,7 +395,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='scalar_list',
             mutually_exclusive_with=('externalStimulus.stimulusIntensity',),
             applicable_when={'$externalStimulus_present': True},
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
             required_one_of=('externalStimulus.stimulusIntensity',),
         ),
         DictEntry(
@@ -583,7 +621,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             enum_values=('godunov', 'sbdf2'),
             menu_attributes=TIME_COUPLING_SCHEME,
             typical_value='godunov',
-            forbidden_when={'myocardiumModel': 'eikonal'},
+            forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         # torso
         DictEntry(
@@ -602,7 +640,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description='Toggle between the advection-diffusion and deferred-correction forms.',
             value_kind='boolean',
             required=True,
-            required_when={'myocardiumModel': 'eikonal'},
+            required_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         DictEntry(
             driver_path='stimulusLocationMin',
@@ -625,7 +663,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             unit='s^(-1/2)',
             typical_value='[0 0 -0.5 0 0 0 0] 60',
             required=True,
-            required_when={'myocardiumModel': 'eikonal'},
+            required_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         DictEntry(
             driver_path='useGraphPrePopulation',
@@ -634,7 +672,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             source_refs=('src/electroModels/electroDomains/myocardiumDomain/eikonalMyocardiumDomain.C', 'src/electroModels/electroDomains/myocardiumDomain/eikonalMyocardiumDomain.H'),
             value_kind='boolean',
             typical_value='true',
-            applicable_when={'myocardiumModel': 'eikonal'},
+            applicable_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         DictEntry(
             driver_path='eikonalConormalStabilisation',
@@ -644,7 +682,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='boolean',
             typical_value='false',
             constraints=('Needs eikonalAdvectionDiffusionApproach true.',),
-            applicable_when={'myocardiumModel': 'eikonal'},
+            applicable_when={'myocardiumModel': EIKONAL_DOMAINS},
         ),
         # bidomain
         DictEntry(
@@ -730,7 +768,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             source_refs=('src/ionicModels/ionicModel/ionicModel.C',),
             value_kind='enum',
             enum_values=IONIC_MODEL_MENU,
-            notes='<model>compactBatched runs batched integration (batchedIntegrator) instead of the ODESolver, on the CPU, or on a GPU when built with CARDIAC_ENABLE_CUDA.',
+            notes='<model>compactBatched integrates all its cells at once, by an OpenFOAM ODESolver or a fixed-step method (ODESolver.solver), on the CPU, or on a GPU when built with CARDIAC_ENABLE_CUDA.',
             required_when={'$ionicModels_present': False},
             forbidden_when={'$ionicModels_present': True},
         ),
@@ -831,7 +869,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='word',
             allowed_bindings={"<axis_name>": None},
             examples=('apicobasal',),
-            applicable_when={'myocardiumModel': ('monodomain', 'bidomain')},
+            applicable_when={'myocardiumModel': CELL_MODEL_DOMAINS},
             required=True,
         ),
         DictEntry(
@@ -841,7 +879,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             source_refs=('src/ionicModels/ionicModel/ionicHeterogeneityOrchestrator.C', 'src/ionicModels/ionicModel/ionicHeterogeneity.C'),
             value_kind='scalar',
             allowed_bindings={"<axis_name>": None},
-            applicable_when={'myocardiumModel': ('monodomain', 'bidomain')},
+            applicable_when={'myocardiumModel': CELL_MODEL_DOMAINS},
             required=True,
         ),
         DictEntry(
@@ -853,7 +891,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=('Must be <= scalingMax.',),
             exclusive_minimum=0.0,
             allowed_bindings={"<axis_name>": None},
-            applicable_when={'myocardiumModel': ('monodomain', 'bidomain')},
+            applicable_when={'myocardiumModel': CELL_MODEL_DOMAINS},
             required=True,
         ),
         DictEntry(
@@ -865,7 +903,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=('Must be >= scalingMin.',),
             exclusive_minimum=0.0,
             allowed_bindings={"<axis_name>": None},
-            applicable_when={'myocardiumModel': ('monodomain', 'bidomain')},
+            applicable_when={'myocardiumModel': CELL_MODEL_DOMAINS},
             required=True,
         ),
         DictEntry(
@@ -876,7 +914,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='word_list',
             constraints=('Must not be empty.',),
             allowed_bindings={"<axis_name>": None},
-            applicable_when={'myocardiumModel': ('monodomain', 'bidomain')},
+            applicable_when={'myocardiumModel': CELL_MODEL_DOMAINS},
             required=True,
         ),
         DictEntry(
@@ -958,26 +996,6 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             allowed_bindings={"<scope>": ("global", "epicardialCells", "mCells", "endocardialCells", "myocyte"), "<constant_name>": None},
             constraints=("<scope> must be one of: global, epicardialCells, mCells, endocardialCells, myocyte (ionicModelIO.C).",),
         ),
-        # batched_integrator
-        DictEntry(
-            driver_path='$IONIC.batchedIntegrator',
-            phases=frozenset({'solver'}),
-            description='Integration scheme for batched ionic models. Optional: defaults to euler when omitted.',
-            source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
-            notes='Batched active-tension models always integrate with explicit Euler and do not read this key, so it places no constraint on activeTensionModel.',
-            value_kind='enum',
-            enum_values=('euler', 'rushLarsen'),
-            menu_attributes=BATCHED_INTEGRATOR,
-            typical_value='euler',
-        ),
-        DictEntry(
-            driver_path='$IONIC.batchedSubsteps',
-            phases=frozenset({'solver'}),
-            description='Number of substeps for batched ODE integration. Optional: defaults to 1 when omitted.',
-            source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
-            value_kind='integer',
-            typical_value='50',
-        ),
         DictEntry(
             driver_path='$IONIC.batchedParallelCells',
             phases=frozenset({'solver'}),
@@ -1000,39 +1018,41 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
             value_kind='boolean',
         ),
-        # ode_solver_passthrough
-        openfoam_table_entry(
-            ODE_TABLE,
-            driver_path='$IONIC.solver',
+        DictEntry(
+            driver_path='$IONIC.batchedBackend',
             phases=frozenset({'solver'}),
-            description="OpenFOAM ODESolver of the ionic model.",
-            source_refs=('src/ionicModels/ionicModel/ionicModel.H', 'src/activeTensionModels/NashPanfilov/NashPanfilov.C'),
-            required_when={"ionicModel": ODE_SOLVER_MODELS},
-            typical_value='RKF45',
+            description='Where a batched ionic model runs: auto (a CUDA device when the build has one), host or cuda.',
+            source_refs=('src/ionicModels/ionicModel/batchedIonicModel.H',),
+            notes='cuda needs a CUDA-enabled build and a fixed-step ODESolver.solver (euler, RL1 or RL2).',
+            value_kind='enum',
+            enum_values=('auto', 'host', 'cuda'),
+            default='auto',
         ),
         DictEntry(
-            driver_path='$IONIC.maxSteps',
+            driver_path='$IONIC.batchedEulerFusion',
             phases=frozenset({'solver'}),
-            description='Maximum ODE substeps per time step.',
-            source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
-            notes='Defaults to 10000 (OpenFOAM ODESolver).',
-            value_kind='integer',
-            typical_value='1000',
+            description='Run the fused euler kernel on the CUDA device, for a model that offers it on request.',
+            source_refs=('src/ionicModels/ionicModel/configuredBatchedIonicModel.C',),
+            value_kind='boolean',
+            default='false',
         ),
         DictEntry(
-            driver_path='$IONIC.absTol',
+            driver_path='$IONIC.batchedRushLarsenFusion',
             phases=frozenset({'solver'}),
-            description='ODE absolute tolerance.',
-            source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
-            value_kind='scalar',
+            description='Run the fused Rush-Larsen kernel on the CUDA device, for a model that offers it on request.',
+            source_refs=('src/ionicModels/ionicModel/configuredBatchedIonicModel.C',),
+            value_kind='boolean',
+            default='false',
         ),
         DictEntry(
-            driver_path='$IONIC.relTol',
+            driver_path='$IONIC.batchedCudaDetailedProfiling',
             phases=frozenset({'solver'}),
-            description='ODE relative tolerance.',
-            source_refs=('src/ionicModels/ionicModel/ionicModel.H',),
-            value_kind='scalar',
+            description='Time each phase of the fused Rush-Larsen CUDA kernel.',
+            source_refs=('src/ionicModels/ionicModel/configuredBatchedIonicModel.C',),
+            value_kind='boolean',
+            default='false',
         ),
+        *ode_solver_entries('$IONIC.', '', 'ionicModel', IONIC_MODEL_MENU, source_refs=('src/ionicModels/ionicModel/ionicModel.H',)),
         # single_cell_stimulus
         DictEntry(
             driver_path='$IONIC.singleCellStimulus.stim_start',
@@ -1249,44 +1269,9 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             required=True,
             required_when={'<network>.conductionSystemSolver': 'eikonalSolver1D'},
         ),
-        DictEntry(
-            driver_path='<network>.ionic.absTol',
-            phases=frozenset({'physics'}),
-            description='ODE absolute tolerance.',
-            source_refs=('src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C', 'src/ionicModels/ionicModel/ionicModel.H'),
-            notes='Defaults to SMALL (OpenFOAM ODESolver).',
-            value_kind='scalar',
-            typical_value='1e-8',
-            allowed_bindings={"<network>": None},
-        ),
-        DictEntry(
-            driver_path='<network>.ionic.relTol',
-            phases=frozenset({'physics'}),
-            description='ODE relative tolerance.',
-            source_refs=('src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C', 'src/ionicModels/ionicModel/ionicModel.H'),
-            notes='Defaults to 1e-4 (OpenFOAM ODESolver), which is often too loose for temporal-convergence work.',
-            value_kind='scalar',
-            typical_value='1e-6',
-            allowed_bindings={"<network>": None},
-        ),
-        openfoam_table_entry(
-            ODE_TABLE,
-            driver_path='<network>.ionic.solver',
-            phases=frozenset({'physics'}),
-            description='OpenFOAM ODESolver of the Purkinje ionic model.',
-            source_refs=('src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C', 'src/ionicModels/ionicModel/ionicModel.H'),
-            typical_value='RKF45',
-            allowed_bindings={"<network>": None},
-            required_when={"<network>.ionic.ionicModel": ODE_SOLVER_MODELS},
-        ),
-        DictEntry(
-            driver_path='<network>.ionic.maxSteps',
-            phases=frozenset({'physics'}),
-            description='Maximum ODE substeps per time step.',
-            source_refs=('src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C', 'src/ionicModels/ionicModel/ionicModel.H'),
-            value_kind='integer',
-            typical_value='1000',
-            allowed_bindings={"<network>": None},
+        *ode_solver_entries(
+            '<network>.ionic.', '<network>.ionic.', 'ionicModel', IONIC_MODEL_MENU, phases=frozenset({'physics'}),
+            source_refs=('src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C',), allowed_bindings={"<network>": None},
         ),
         DictEntry(
             driver_path='<network>.ionic.ionicModel',
@@ -1852,33 +1837,10 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             allowed_bindings={"<domain>": None},
             applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
         ),
-        openfoam_table_entry(
-            ODE_TABLE,
-            driver_path='<domain>.personalizedTemplates.ionicModelConfig.solver',
-            phases=frozenset({'physics'}),
-            description='OpenFOAM ODESolver of the template cells.',
-            source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',),
-            allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
-            required_when={"<domain>.personalizedTemplates.ionicModelConfig.ionicModel": ODE_SOLVER_MODELS},
-        ),
-        DictEntry(
-            driver_path='<domain>.personalizedTemplates.ionicModelConfig.absTol',
-            phases=frozenset({'physics'}), description='ODE absolute tolerance.',
-            source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
-        ),
-        DictEntry(
-            driver_path='<domain>.personalizedTemplates.ionicModelConfig.relTol',
-            phases=frozenset({'physics'}), description='ODE relative tolerance.',
-            source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='scalar', allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
-        ),
-        DictEntry(
-            driver_path='<domain>.personalizedTemplates.ionicModelConfig.batchedSubsteps',
-            phases=frozenset({'physics'}), description='Fixed-step substeps for a batched ionic model used to generate templates.',
-            source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',), value_kind='integer', allowed_bindings={"<domain>": None},
-            applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
+        *ode_solver_entries(
+            '<domain>.personalizedTemplates.ionicModelConfig.', '<domain>.personalizedTemplates.ionicModelConfig.', 'ionicModel',
+            IONIC_MODEL_MENU, phases=frozenset({'physics'}), source_refs=('src/ionicModels/ionicTemplates/ionicTemplates.C',),
+            allowed_bindings={"<domain>": None}, applicable_when={'<domain>.ecgSolver': 'eikonalECG'},
         ),
         DictEntry(
             driver_path='<domain>.personalizedTemplates.ionicModelConfig.singleCellStimulus.stim_start',
@@ -2127,75 +2089,48 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             menu_when={"$ACTIVE_TENSION.activeTensionModel": ACTIVE_TENSION_OUTPUT_VARIABLES},
             constraints=(_ACTIVE_TENSION_OUTPUT_CONSTRAINT,),
         ),
-        # ode_solver_passthrough
-        openfoam_table_entry(
-            ODE_TABLE,
-            driver_path='$ACTIVE_TENSION.solver',
-            description="OpenFOAM ODESolver of the active-tension model, read from the file's top level.",
-            source_refs=('src/activeTensionModels/NashPanfilov/NashPanfilov.C', 'src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C'),
-            notes='NashPanfilov always reads it here; LandNiederer and LandNiedererTWorld only without an ODESolver sub-dictionary.',
-            typical_value='RKF45',
-            phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('NashPanfilov', 'LandNiederer', 'LandNiedererTWorld')},
+        DictEntry(
+            driver_path='$ACTIVE_TENSION.troponinFeedback',
+            phases=frozenset({'physics'}),
+            description="Return the tension model's troponin binding rate to the ionic model within each stage of the shared cell system.",
+            source_refs=('src/activeTensionModels/activeTensionModel/activeTensionModel.C', 'src/electroMechanicalModels/sequentialElectroMechanical/sequentialElectroMechanical.C'),
+            constraints=('Needs the ionic and tension models in one cell system: activeTensionSignal electro in electroMechanicalProperties.',),
+            value_kind='boolean',
+            default='false',
         ),
         DictEntry(
-            driver_path='$ACTIVE_TENSION.maxSteps',
-            description='Maximum ODE substeps per time step, beside a top-level solver.',
-            source_refs=('src/activeTensionModels/NashPanfilov/NashPanfilov.C', 'src/activeTensionModels/LandNiederer/LandNiederer.C'),
-            notes='Defaults to 10000 (OpenFOAM ODESolver).',
-            value_kind='integer',
-            phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('NashPanfilov', 'LandNiederer', 'LandNiedererTWorld')},
-        ),
-        DictEntry(
-            driver_path='$ACTIVE_TENSION.absTol',
-            description='ODE absolute tolerance, beside a top-level solver.',
-            source_refs=('src/activeTensionModels/NashPanfilov/NashPanfilov.C', 'src/activeTensionModels/LandNiederer/LandNiederer.C'),
+            driver_path='$ACTIVE_TENSION.maxLambdaRate',
+            phases=frozenset({'physics'}),
+            description='Cap on the fibre stretch rate a Land model sees.',
+            source_refs=('src/activeTensionModels/activeTensionModel/landStretchRate.H',),
             value_kind='scalar',
-            phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('NashPanfilov', 'LandNiederer', 'LandNiedererTWorld')},
+            unit='1/s',
+            exclusive_minimum=0.0,
+            default='20.0',
+            applicable_when={'activeTensionModel': ('LandNiederer', 'LandNiedererBatched', 'LandNiedererTWorld', 'LandNiedererTWorldBatched')},
         ),
         DictEntry(
-            driver_path='$ACTIVE_TENSION.relTol',
-            description='ODE relative tolerance, beside a top-level solver.',
-            source_refs=('src/activeTensionModels/NashPanfilov/NashPanfilov.C', 'src/activeTensionModels/LandNiederer/LandNiederer.C'),
-            value_kind='scalar',
+            driver_path='$ACTIVE_TENSION.batchedBackend',
             phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('NashPanfilov', 'LandNiederer', 'LandNiedererTWorld')},
-        ),
-        openfoam_table_entry(
-            ODE_TABLE,
-            driver_path='$ACTIVE_TENSION.ODESolver.solver',
-            description="OpenFOAM ODESolver of the active-tension model.",
-            source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C'),
-            notes="LandNiederer and LandNiedererTWorld hand ODESolver::New the ODESolver sub-dictionary when it is present and the file's top level otherwise, so the sub-dictionary replaces the top-level solver, absTol, relTol and maxSteps rather than adding to them; NashPanfilov never reads it.",
-            typical_value='RKF45',
-            phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('LandNiederer', 'LandNiedererTWorld')},
+            description='Where a batched active-tension model runs: auto (a CUDA device when the build has one), host or cuda.',
+            source_refs=('src/activeTensionModels/activeTensionModel/batchedActiveTensionModel.C',),
+            value_kind='enum',
+            enum_values=('auto', 'host', 'cuda'),
+            default='auto',
+            applicable_when={'activeTensionModel': ('NashPanfilovBatched', 'LandNiedererBatched', 'LandNiedererTWorldBatched')},
         ),
         DictEntry(
-            driver_path='$ACTIVE_TENSION.ODESolver.maxSteps',
-            description='Maximum ODE substeps per time step.',
-            source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C'),
-            value_kind='integer',
+            driver_path='$ACTIVE_TENSION.batchedCUDAProfile',
             phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('LandNiederer', 'LandNiedererTWorld')},
+            description='Time the CUDA kernels of a batched active-tension model.',
+            source_refs=('src/activeTensionModels/activeTensionModel/batchedActiveTensionModel.C',),
+            value_kind='boolean',
+            default='false',
+            applicable_when={'activeTensionModel': ('NashPanfilovBatched', 'LandNiedererBatched', 'LandNiedererTWorldBatched')},
         ),
-        DictEntry(
-            driver_path='$ACTIVE_TENSION.ODESolver.absTol',
-            description='ODE absolute tolerance.',
-            source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C'),
-            value_kind='scalar',
-            phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('LandNiederer', 'LandNiedererTWorld')},
-        ),
-        DictEntry(
-            driver_path='$ACTIVE_TENSION.ODESolver.relTol',
-            description='ODE relative tolerance.',
-            source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C'),
-            value_kind='scalar',
-            phases=frozenset({'solver'}),
-            applicable_when={'activeTensionModel': ('LandNiederer', 'LandNiedererTWorld')},
+        *ode_solver_entries(
+            '$ACTIVE_TENSION.', '', 'activeTensionModel', _INTEGRATED_TENSION_MODELS,
+            source_refs=('src/activeTensionModels/activeTensionModel/batchedActiveTensionModel.C',),
         ),
         # active_tension
         DictEntry(
@@ -2241,17 +2176,6 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='scalar',
             allowed_bindings={"<state_name>": None},
             constraints=('Only applicable when activeTensionModel is configured.',),
-        ),
-        DictEntry(
-            driver_path='$ACTIVE_TENSION.preconditioningTime',
-            phases=frozenset({'physics'}),
-            description="Duration (ms) of the ODE preconditioning run used to equilibrate the active-tension model's state variables.",
-            source_refs=('src/activeTensionModels/LandNiederer/LandNiederer.C', 'src/activeTensionModels/LandNiedererTWorld/LandNiedererTWorld.C', 'src/activeTensionModels/LandNiedererTWorldBatched/LandNiedererTWorldBatched.C'),
-            value_kind='scalar',
-            unit='ms',
-            typical_value='1000.0',
-            constraints=('A value <= SMALL, or a resting Ca_i <= SMALL, is a no-op (already at equilibrium).',),
-            applicable_when={'activeTensionModel': ('LandNiederer', 'LandNiedererBatched', 'LandNiedererTWorld', 'LandNiedererTWorldBatched')},
         ),
         ),
     ),
@@ -2302,13 +2226,13 @@ _MYOCARDIUM_EXTRA: tuple[DictEntry, ...] = (
             "newton needs eikonalAdvectionDiffusionApproach true and cardiacFoam built with PETSc; it keeps the seeds "
             "held throughout.",
         ),
-        applicable_when={"myocardiumModel": "eikonal"},
+        applicable_when={"myocardiumModel": EIKONAL_DOMAINS},
     ),
     DictEntry(
         driver_path="eikonalNewtonPicardIterations", phases=frozenset({"solver"}), value_kind="integer", default="1",
         description="Picard sweeps before the Newton solve.",
         source_refs=(_MYOCARDIUM_DOMAIN + "eikonalMyocardiumDomain.C",),
-        applicable_when={"myocardiumModel": "eikonal", "eikonalNonlinearSolver": "newton"},
+        applicable_when={"myocardiumModel": EIKONAL_DOMAINS, "eikonalNonlinearSolver": "newton"},
     ),
     DictEntry(
         driver_path="eikonalNewtonJacobian", phases=frozenset({"solver"}), value_kind="enum",
@@ -2318,7 +2242,7 @@ _MYOCARDIUM_EXTRA: tuple[DictEntry, ...] = (
             "run replaces with mf."
         ),
         source_refs=(_MYOCARDIUM_DOMAIN + "eikonalSnes.H",),
-        applicable_when={"myocardiumModel": "eikonal", "eikonalNonlinearSolver": "newton"},
+        applicable_when={"myocardiumModel": EIKONAL_DOMAINS, "eikonalNonlinearSolver": "newton"},
     ),
     DictEntry(
         driver_path="verificationModel.electrodePositions.<electrode>", phases=frozenset({"solver"}),
@@ -2409,10 +2333,14 @@ def _template_blocks(ecg: tuple[DictEntry, ...], ionic: tuple[DictEntry, ...]) -
                   source_refs=tuple(dict.fromkeys((source, *entry.source_refs))))
         for entry in shared
     ]
+    # The templates read a namedRegions map's field and transitionMode with no default.
+    required = {"ionicHeterogeneity.field", "ionicHeterogeneity.transitionMode"}
     heterogeneity = [
         _rerooted(
             entry, block + entry.driver_path.removeprefix("$IONIC."), {}, bindings={"<domain>": None, "<block>": None},
             applicable_when={}, source_refs=tuple(dict.fromkeys((source, *entry.source_refs))),
+            **({"required_when": {block + "ionicHeterogeneity.mode": "namedRegions"}}
+               if entry.driver_path.removeprefix("$IONIC.") in required else {}),
         )
         for entry in ionic
         if entry.driver_path.startswith("$IONIC.ionicHeterogeneity.") and ".gradientAxes." not in entry.driver_path

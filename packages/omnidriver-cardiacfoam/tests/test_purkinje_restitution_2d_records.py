@@ -10,8 +10,8 @@ import pytest
 from omnidriver.cardiacfoam.records import TUTORIAL_RECORDS
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 PURKINJE_2D = TUTORIALS / "electrophysiologyProtocols" / "purkinjeRestitution2D"
 
 PURKINJE_RECORDS = {

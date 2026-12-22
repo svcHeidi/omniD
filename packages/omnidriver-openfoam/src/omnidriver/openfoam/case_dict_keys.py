@@ -63,10 +63,12 @@ def case_dict_key_diagnostics(
     unread: Iterable[tuple[str, str]] = (),
     case_variable_prefix: str | None = None,
     paths_by_document: Mapping[str, Iterable[str]] | None = None,
+    refused: Iterable[str] = (),
 ) -> tuple[StrictDiagnostic, ...]:
-    """Warn (never error) about keys in `dict_relpaths` absent from the
-    catalogue; the catalogue deliberately omits keys OpenFOAM itself owns, so
-    an unmatched key needs human judgement rather than a failed plan.
+    """Warn about keys in `dict_relpaths` absent from the catalogue; the
+    catalogue deliberately omits keys OpenFOAM itself owns, so an unmatched key
+    needs human judgement rather than a failed plan. An unmatched key named in
+    ``refused``, which the supplied C++ names only to stop the run, is an error.
 
     ``scanned(relpath, trail)`` says whether the solver's own source reads
     that key: the plan then reports it once, as an uncatalogued note, and this
@@ -86,6 +88,7 @@ def case_dict_key_diagnostics(
     emitting spurious key warnings for that file.
     """
     catalogued_paths = tuple(catalogued_paths)
+    refused = frozenset(refused)
     if paths_by_document is None:
         shared, own = _prefixes(catalogued_paths), {}
     else:
@@ -139,6 +142,17 @@ def case_dict_key_diagnostics(
             )
         for trail in unmatched:
             where = ".".join(trail)
+            if trail[-1] in refused:
+                diagnostics.append(
+                    diagnostic(
+                        "error",
+                        "refused_case_dict_key",
+                        f"{relpath}: key {where!r} is one the supplied C++ names only to stop the run on it.",
+                        source=relpath,
+                        field=trail[-1],
+                    )
+                )
+                continue
             diagnostics.append(
                 diagnostic(
                     "warning",

@@ -1,8 +1,7 @@
-"""Every rule cardiacFOAM's plugin judges a case by, met through ``plan --strict`` on a record's native case kept as a
-fixture (``fixtures/tutorials``): a study, or a one-key edit of a copied fixture when no study can reach the broken
-state, and the refusal names the document, the key and the rule. An edit a record's signature would not take, or a
+"""Every rule cardiacFOAM's plugin judges a case by, met through ``plan --strict`` on a record's native case in the
+supplied checkout: a study, or a one-key edit of a copy of the case when no study can reach the broken state, and the refusal names the document, the key and the rule. An edit a record's signature would not take, or a
 case whose record takes a mesh, is judged by the case's own rules (``case_diagnostics``). Where a case reads a file
-its Allrun writes, or one it does not keep, another fixture case's file stands in. A rule a mesh decides is judged on
+its Allrun writes, or one it does not keep, another native case's file stands in. A rule a mesh decides is judged on
 the staged case once the slab mesh blockMesh would make (``fixtures/slab_mesh``) sits in it, by the stack's
 ``validate_run_semantics``, the check every plan, step and run passes. Nothing runs a solver."""
 from __future__ import annotations
@@ -19,9 +18,9 @@ from omnidriver.cardiacfoam.validation import case_diagnostics
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-TUTORIALS = FIXTURES / "tutorials"
 ELECTRO, MYO, IONIC, CONDUCTION, ECG, ACTIVE_TENSION, PRE_PACING = (
     f"constant/{name}Properties"
     for name in ("electro", "myocardium", "ionic", "conductionSystem", "ecg", "activeTension", "prePacing")
@@ -40,7 +39,7 @@ GRAPH = "constant/purkinjeGraph.nodes011"
 GRADIENT = {AXIS + "field": "t", AXIS + "beta": 2, AXIS + "scalingMin": 0.5, AXIS + "scalingMax": 2, AXIS + "variables": ["g_Ks"]}
 #: A complete template block but for nBeats, duration, dt and nstim2, which each row sets.
 TEMPLATE = {
-    TEMPLATES + "ionicModelConfig.ionicModel": "BuenoOrovio", TEMPLATES + "ionicModelConfig.solver": "RKF45",
+    TEMPLATES + "ionicModelConfig.ionicModel": "BuenoOrovio", TEMPLATES + "ionicModelConfig.ODESolver.solver": "RKF45",
     **{TEMPLATES + f"ionicModelConfig.singleCellStimulus.{key}": value for key, value in (
         ("stim_start", 20), ("stim_period_S1", 1000), ("stim_duration", 1), ("stim_amplitude", 0.4),
     )},
@@ -91,8 +90,8 @@ def _clean(report) -> list:
 
 STUDY_REFUSALS = [
     # The catalogue: a menu, a numeric bound, required_when, forbidden_when, mutually_exclusive.
-    ("niederer2011", {f"{MYO}:myocardiumModel": "futureModel"}, MYO, "myocardiumModel", "not one of the values the catalogue lists"),
-    ("niederer2011", {f"{IONIC}:batchedIntegrator": "rushLarsenHeun"}, IONIC, "batchedIntegrator", "['euler', 'rushLarsen']"),
+    ("niederer2011", {f"{MYO}:myocardiumModel": "futureModel"}, MYO, "myocardiumModel", "'futureModel', not one of the values"),
+    ("niederer2011", {f"{IONIC}:ODESolver.maxSteps": 1000}, IONIC, "ODESolver.maxSteps", "forbidden when ODESolver.solver in (euler, RL1, RL2)"),
     ("manufacturedBathBidomain", {f"{MYO}:bathHeartPhiETrace": "conormal"}, MYO, "bathHeartPhiETrace", "'conormal'"),
     ("purkinjeRestitution2DMonodomain", {COUPLING + "rPvj": 0}, CONDUCTION, "purkinjeNetwork.coupling.rPvj", "must be more than 0"),
     ("purkinjeRestitution2DMonodomain", {NET + "rootStimulus.node": -1}, CONDUCTION, "purkinjeNetwork.rootStimulus.node", "must be at least 0"),
@@ -105,7 +104,6 @@ STUDY_REFUSALS = [
         "purkinjeRestitution2DMonodomain", {COUPLING + "couplingMode": "bidirectional"},
         CONDUCTION, "purkinjeNetwork.purkinjeFibreRadius", "is required when <network>.coupling.couplingMode=bidirectional",
     ),
-    ("niederer2011", {f"{IONIC}:ionicModel": "TNNP"}, IONIC, "solver", "solver is required when ionicModel in ("),
     ("niederer2011", {AXIS + "beta": 2}, IONIC, "ionicHeterogeneity.gradientAxes.apicobasal.field", "is required"),
     ("purkinjeRestitution2DMonodomain", {f"{IONIC}:ionicModel": "TNNP"}, IONIC, "ionicModel", "forbidden when $ionicModels_present=True"),
     (
@@ -134,7 +132,7 @@ STUDY_REFUSALS = [
         CONDUCTION, "purkinjeNetwork.rootStimulus.node", "is 377, outside the nodes 0 to 376 of constant/purkinjeGraph",
     ),
     # The cell model and its heterogeneity.
-    ("ionicHeterogeneity", {f"{IONIC}:tissue": "myocyte"}, IONIC, "tissue", "is not in the compatible tissues for ionicModel 'BuenoOrovio'"),
+    ("ionicHeterogeneity", {f"{IONIC}:tissue": "myocyte"}, IONIC, "tissue", "is not one ionicModel 'BuenoOrovio' supports"),
     (
         "ionicHeterogeneity", {f"{IONIC}:ionicModel": "monodomainFDAManufactured"},
         IONIC, "ionicHeterogeneity", "does not support transmural heterogeneity",
@@ -144,10 +142,6 @@ STUDY_REFUSALS = [
     (
         "ionicHeterogeneity", {REGIONS + "epicardialCells.range": [0.7, 1.2]},
         IONIC, "ionicHeterogeneity.regions.epicardialCells.range", "must be within [0, 1]",
-    ),
-    (
-        "niederer2011", {**GRADIENT, f"{IONIC}:ionicModel": "StewartcompactBatched"},
-        IONIC, "ionicHeterogeneity.gradientAxes", "does not support gradient-axis heterogeneity",
     ),
     (
         "niederer2011", {**GRADIENT, AXIS + "scalingMin": 8},
@@ -226,7 +220,7 @@ def test_a_study_that_breaks_a_rule_is_refused_naming_document_key_and_rule(reco
 
 @pytest.mark.parametrize(("record", "study"), [
     ("purkinjeRestitution2DMonodomain", {COUPLING + "couplingMode": "bidirectional", NET + "purkinjeFibreRadius": 1.7e-5}),
-    ("niederer2011", {f"{IONIC}:ionicModel": "TNNP", f"{IONIC}:solver": "RKF45"}),
+    ("niederer2011", {f"{IONIC}:ionicModel": "TNNP", f"{IONIC}:ODESolver.solver": "RKF45"}),
     ("niederer2011", GRADIENT),
     # beta carries no native constraint: validateGradientAxisConfig checks only scalingMin, scalingMax and variables.
     ("niederer2011", {**GRADIENT, AXIS + "beta": -1}),
@@ -235,12 +229,11 @@ def test_a_study_that_breaks_a_rule_is_refused_naming_document_key_and_rule(reco
     ("purkinjeRestitution2DAntegrade", {COUPLING + "pvjDelay": 0.005}),
     ("purkinjeRestitution2DMonodomain", {COUPLING + "pvjDelay": 0}),
     ("purkinjeRestitution2DMonodomain", {NET + "rootStimulus.node": 376}),
-    # A batched active-tension model always steps with explicit Euler (batchedActiveTensionModel::advanceSubstep), so
-    # no batchedIntegrator is asked of it, whatever the batched cell model beside it integrates with.
+    # Each batched active-tension model beside a batched cell model, both integrating by their own ODESolver block.
     *[
         ("singleCell", {
             f"{ACTIVE_TENSION}:activeTensionModel": model, f"{ACTIVE_TENSION}:outputVariables.export": [],
-            "ionicModel": cell, f"{IONIC}:batchedIntegrator": "rushLarsen", f"{IONIC}:outputVariables.export": ["Vm"],
+            "ionicModel": cell, f"{IONIC}:outputVariables.export": ["Vm"],
         })
         for model, cell in (
             ("LandNiedererBatched", "TNNPcompactBatched"), ("LandNiedererTWorldBatched", "TWorldcompactBatched"),
@@ -319,8 +312,8 @@ EDIT_REFUSALS = [
         MYO, "externalStimulus.stimulusLocationMax", "one of externalStimulus.stimulusLocationMax, externalStimulus.stimulusLocationMaxList is required.",
     ),
     (
-        "purkinjeRestitution2DMonodomain", CONDUCTION, "solver   RKF45;", "", {},
-        CONDUCTION, "purkinjeNetwork.ionic.solver", "is required when <network>.ionic.ionicModel in (",
+        "purkinjeRestitution2DMonodomain", CONDUCTION, "            solver      RKF45;\n", "", {},
+        CONDUCTION, "purkinjeNetwork.ionic.ODESolver.solver", "is required when <network>.ionic.ionicModel in (",
     ),
     (
         "purkinjeRestitution2DMonodomain", CONDUCTION, "ionicModel             BuenoOrovio;", "", {},
@@ -363,8 +356,6 @@ def test_a_case_edited_to_break_a_rule_is_refused_naming_document_key_and_rule(
 
 
 @pytest.mark.parametrize(("record", "edit", "study"), [
-    # A batched cell model builds no ODE solver, so the network's cell model asks for none.
-    ("purkinjeRestitution2DMonodomain", (CONDUCTION, "solver   RKF45;", ""), {NET + "ionic.ionicModel": "StewartcompactBatched"}),
     # phiERefPoint is asked of a bidomain myocardium only under a verifier that reads it.
     ("niederer2011Bidomain", (f"{MYO}.equal", "phiERefPoint", "//"), {}),
     # eikonalMonodomainPvjCoupler reads one resistance per junction and leaves the rest.
@@ -423,8 +414,8 @@ CASE_ONLY = [
         "constant/prePacingProperties", "singleCellIonicModel", "singleCellIonicModel is 'NoSuchModel', not one of the values",
     ),
     (
-        "idealizedHeart/electroHeart/monodomain", "constant/prePacingProperties", "tolerance   1e-4;", "tolerance   1e-4;\nbatchedIntegrator rk4;",
-        "constant/prePacingProperties", "batchedIntegrator", "batchedIntegrator is 'rk4', not one of the values",
+        "idealizedHeart/electroHeart/monodomain", "constant/prePacingProperties", "tolerance   1e-4;", "tolerance   1e-4;\nODESolver { solver RL1; maxSteps 10; }",
+        "constant/prePacingProperties", "ODESolver.maxSteps", "is forbidden when ODESolver.solver in (euler, RL1, RL2)",
     ),
     (
         "idealizedHeart/electroHeart/monodomain", "constant/prePacingProperties", "    nstim2          0;\n}", "    nstim2          0;\n",
@@ -483,7 +474,7 @@ EIKONAL_HEART = "idealizedHeart/electroHeart/eikonal"
 SOLVER_LINE = "    ecgSolver eikonalECG;\n"
 TEMPLATE_BLOCK = SOLVER_LINE + (
     "    personalizedTemplates\n    {\n        nBeats 10;\n        duration 0.6;\n        dt 1e-4;\n"
-    "        ionicModelConfig\n        {\n            ionicModel TWorldcompactBatched;\n"
+    "        ionicModelConfig\n        {\n            ionicModel TWorldcompactBatched;\n            ODESolver { solver RL1; }\n"
     "            singleCellStimulus { stim_start 20; stim_period_S1 1000; stim_duration 1; stim_amplitude 60; nstim2 0; }\n"
     "        }\n    }\n"
 )
@@ -501,8 +492,8 @@ TEMPLATE_KEYS = (
     # Region states seeded from a file stand in for the beats that pace them.
     ("nBeats 10;", "regionStates system/setIonicRestartStateDict;", None, None),
     (
-        "TWorldcompactBatched", "BuenoOrovio",
-        "ionicModelConfig.solver", "is required when <domain>.personalizedTemplates.ionicModelConfig.ionicModel in (",
+        "            ODESolver { solver RL1; }\n", "",
+        "ionicModelConfig.ODESolver.solver", "is required when <domain>.personalizedTemplates.ionicModelConfig.ionicModel in (",
     ),
     ("TWorldcompactBatched", "BuenoOroviocompactBatched", None, None),
 ])

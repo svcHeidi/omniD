@@ -9,11 +9,12 @@ from omnidriver.cardiacfoam.cardiacfoam_plugin import CardiacFoamPlugin
 from omnidriver.core.plugin_interface import driver_context as _driver_context
 from omnidriver.core.runtime.provenance_inputs import enumerate_case_inputs
 from omnidriver.openfoam.environment import OpenFOAMEnvironmentPlugin
+from cardiacfoam_tutorials import TUTORIALS
 
 # Two adapters are installed side by side, so there is no ambient default
 # left to discover. A test that means cardiacFoam says so.
 _CTX = _driver_context(OpenFOAMEnvironmentPlugin(), CardiacFoamPlugin(), source="test:provenance_inputs")
-SINGLE_CELL = Path(__file__).resolve().parent / "fixtures" / "tutorials" / "electrophysiologyProtocols" / "singleCell"
+SINGLE_CELL = TUTORIALS / "electrophysiologyProtocols" / "singleCell"
 
 
 def test_system_and_constant_are_required_and_diagnostic_outputs_are_excluded(tmp_path: Path) -> None:

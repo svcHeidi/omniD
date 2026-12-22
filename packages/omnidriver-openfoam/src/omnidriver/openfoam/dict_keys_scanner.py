@@ -150,6 +150,9 @@ class DictRead:
     #: in another branch. ``compared`` is then the whole menu, and otherwise
     #: only the values the C++ happens to name.
     closed: bool = False
+    #: A presence test whose only effect is an error: ``if (d.found("old") || d.found("older")) FatalError``. The C++
+    #: names the key to refuse it, so it is no read of a setting.
+    refuses: bool = False
 
     @property
     def subdict(self) -> bool:
@@ -222,10 +225,23 @@ def source_files(source_root: Path) -> Iterator[Path]:
             yield path
 
 
+_DIGESTS: dict[tuple, str] = {}
+
+
 def source_digest(source_root: Path) -> str:
-    """The cache key: the scanner's own modules and every source file."""
+    """The cache key: the scanner's own modules and every source file. Rehashed only when a file's size or
+    modification time changes, since each plan asks it several times of the same tree."""
+    modules = (Path(__file__), Path(rtst_scanner.__file__))
+    files = (*modules, *source_files(source_root))
+    signature = (str(source_root), tuple((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in files))
+    if signature not in _DIGESTS:
+        _DIGESTS[signature] = _hashed(source_root, modules)
+    return _DIGESTS[signature]
+
+
+def _hashed(source_root: Path, modules: tuple[Path, ...]) -> str:
     digest = hashlib.sha256()
-    for module in (Path(__file__), Path(rtst_scanner.__file__)):
+    for module in modules:
         digest.update(module.read_bytes())
     for path in source_files(source_root):
         digest.update(path.relative_to(source_root).as_posix().encode())
@@ -1482,12 +1498,30 @@ def _conditional(structure: str, position: int, floor: int) -> bool:
     return False
 
 
+_FAILS = re.compile(r"\s*\{?\s*(?:Fatal(?:IO)?Error\w*|SeriousError\w*|throw\b)")
+_PRESENCE_TEST = re.compile(r"[A-Za-z_]\w*\s*(?:\(\s*\))?\s*(?:\.|->)\s*found\s*\(\s*\"[^\"]*\"\s*\)")
+
+
+def _refuses(structure: str, position: int, function: "_Function") -> bool:
+    """Whether the innermost ``if`` holding ``position`` tests nothing but presences joined by ``||`` and raises an error."""
+    heads = [
+        (match.end() - 1, close_at) for match in _IF.finditer(structure, function.start, position)
+        if (close_at := _close(structure, match.end() - 1)) > position
+    ]
+    if not heads:
+        return False
+    open_at, close_at = heads[-1]
+    rest = _PRESENCE_TEST.sub("", structure[open_at + 1:close_at])
+    return re.fullmatch(r"[\s()|]*", rest) is not None and _FAILS.match(structure, close_at + 1, function.end) is not None
+
+
 def _read(key, method, value_type, default, scope, text, position, function, relative, selected_as, structure) -> DictRead:
     return DictRead(
         key=key, method=method, type=value_type, default=default,
         scope=scope.path if scope is not None else None, root=scope.root if scope is not None else None,
         file=relative, line=_line(text, position), function=function.name, selected_as=selected_as,
         conditional=_conditional(structure, position, function.start),
+        refuses=method == "found" and _refuses(structure, position, function),
     )
 
 
@@ -1598,7 +1632,19 @@ def _anchored(read: DictRead, catalogue: tuple[str, ...], entry) -> bool:
     )
 
 
+_LOCATED: dict[tuple, dict[str, frozenset[tuple[str, ...]]]] = {}
+
+
 def locate(scan: Scan, entries: Iterable, *, document: str) -> dict[str, frozenset[tuple[str, ...]]]:
+    """:func:`_locate`, once per scan, document and catalogue: every plan asks it again of the same three."""
+    entries = tuple(entries)
+    key = (scan.digest, document, tuple((entry.driver_path, entry.source_refs) for entry in entries))
+    if key not in _LOCATED:
+        _LOCATED[key] = _locate(scan, entries, document=document)
+    return dict(_LOCATED[key])
+
+
+def _locate(scan: Scan, entries: Iterable, *, document: str) -> dict[str, frozenset[tuple[str, ...]]]:
     """Where each root sits in ``document``, whose keys ``entries``
     catalogue, as catalogue path prefixes (``$TOKEN`` and ``<name>``
     segments kept).
@@ -1709,6 +1755,19 @@ def reads_at(scan: Scan, placed: dict[str, frozenset[tuple[str, ...]]], trail: t
     return False
 
 
+def refused_keys(scan: Scan) -> frozenset[str]:
+    """The keys the scanned C++ names only to stop the run on them: every read of the key is a refusing presence test,
+    and one of them runs whenever its function does."""
+    by_key: dict[str, list[DictRead]] = {}
+    for read in scan.reads:
+        if read.key is not None:
+            by_key.setdefault(read.key, []).append(read)
+    return frozenset(
+        key for key, reads in by_key.items()
+        if all(read.refuses for read in reads) and any(not read.conditional for read in reads)
+    )
+
+
 #: The methods that fail when the key is absent: no default to fall back on.
 _REQUIRED_METHODS = {"get", "getCheck", "lookup"}
 #: Methods that test a key before it is read.
@@ -1789,11 +1848,11 @@ def _bound_spellings(entry, path: tuple[str, ...]) -> list[tuple[str, ...]]:
 
 
 def unread_entries(scan: Scan, entries: Iterable, reviewed: dict) -> list:
-    """The ``entries`` whose key the scanned C++ reads nowhere: catalogued, and
-    no longer read. A path ``reviewed`` lists under ``unseen_reads`` is read
+    """The ``entries`` whose key the scanned C++ reads nowhere, or tests only
+    to refuse: catalogued, and no longer read. A path ``reviewed`` lists under ``unseen_reads`` is read
     where the scan cannot see, and a placeholder leaf names no key."""
     unseen = {path for paths in reviewed.get("unseen_reads", {}).values() for path in paths}
-    read_keys = {read.key for read in scan.reads if read.key is not None}
+    read_keys = {read.key for read in scan.reads if read.key is not None and not read.refuses}
     return [
         entry for entry in entries
         if not _is_placeholder(slot_key(entry.driver_path).split(".")[-1])

@@ -1,5 +1,5 @@
 """The four spherical-shell manufactured-solution records against the case folders committed as fixtures
-(``fixtures/tutorials/manufacturedSolutions/<bidomain|monodomain|bathBidomain|eikonal>/sphericalShell``): each route
+(``manufacturedSolutions/<bidomain|monodomain|bathBidomain|eikonal>/sphericalShell`` in the supplied checkout): each route
 plans clean, each axis does what its ``Allrun`` option does, and a parallel run decomposes once, after the fields
 are written. Nothing runs a solver."""
 from __future__ import annotations
@@ -15,8 +15,8 @@ from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.runtime import record_execution
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
+from cardiacfoam_tutorials import TUTORIALS
 
-TUTORIALS = Path(__file__).resolve().parent / "fixtures" / "tutorials"
 BIDOMAIN, MONODOMAIN, BATH, EIKONAL = (
     "manufacturedBidomainShell", "manufacturedMonodomainShell", "manufacturedBathBidomainShell", "manufacturedEikonalShell",
 )
