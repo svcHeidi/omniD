@@ -20,10 +20,12 @@ print(json.dumps({"status": "passed" if answer.get("P8") == 42 else "failed", "s
 
 
 def _task(tmp_path, argv=None):
-    (tmp_path / "oracle.py").write_text(ORACLE)
-    argv = argv or (sys.executable, str(tmp_path / "oracle.py"), "{trial}")
+    folder = tmp_path / "task"
+    folder.mkdir(exist_ok=True)
+    (folder / "oracle.py").write_text(ORACLE)
+    argv = argv or (sys.executable, str(folder / "oracle.py"), "{trial}")
     return Task(id="t", role="runner", brief="go", programs=("solver",), tree=None, wall_seconds=60,
-                oracle=Oracle(tuple(argv), "status", ("passed",)), digest="d" * 64, folder=tmp_path)
+                oracle=Oracle(tuple(argv), "status", ("passed",)), digest="d" * 64, folder=folder)
 
 
 def _repo(tmp_path):
@@ -211,8 +213,8 @@ def test_every_path_handed_to_the_agent_is_a_real_one(tmp_path, fake_adapter):
     run_trial(task, adapter, setup, 0)
     call, real = adapter.calls[0], os.path.realpath
     agent = _folder(tmp_path) / "agent"
-    handed = [call["env"]["HOME"], call["env"]["TMPDIR"], str(call["cwd"]), *call["env"]["PATH"].split(os.pathsep),
-              *call["prompt"].split()]
+    entries = [p for p in call["env"]["PATH"].split(os.pathsep) if p not in trial.SYSTEM_PATH]
+    handed = [call["env"]["HOME"], call["env"]["TMPDIR"], str(call["cwd"]), *entries, *call["prompt"].split()]
     assert handed == [real(p) for p in handed]
     assert real(tmp_path / "solver/env.sh") in (agent / "solver-shell.sh").read_text()
     assert str((agent / "omnid-bin/omnidriver").readlink()) == real(tmp_path / "venv/bin/omnidriver")
@@ -252,6 +254,58 @@ def test_a_location_the_sandbox_does_not_hide_is_refused(tmp_path, tmp_path_fact
     with pytest.raises(ValueError, match=f"{which} .* is not hidden"):
         run_trial(task, fake_adapter(), _setup(tmp_path, "bare", **over), 0)
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("location", ["out", "task", "repo", "venv"])
+def test_a_shown_directory_inside_a_protected_location_is_refused(tmp_path, fake_adapter, location):
+    box = Sandbox(hidden=(tmp_path,), shown=(tmp_path / location / "part",), platform="darwin")
+    with pytest.raises(ValueError, match="is not hidden"):
+        run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, "bare", sandbox=box), 0)
+
+
+@pytest.mark.parametrize("which", ["output", "task folder", "omnid_repo"])
+def test_an_omnid_environment_that_contains_a_protected_location_is_refused(tmp_path, fake_adapter, which):
+    environment = tmp_path / "venv"
+    environment.mkdir()
+    task, over = _task(tmp_path), {}
+    if which == "output":
+        over["output"] = environment / "out"
+    elif which == "task folder":
+        task = Task(**{**task.__dict__, "folder": environment / "task"})
+    else:
+        over["omnid_repo"] = _repo(environment)
+    with pytest.raises(ValueError, match=f"omniD environment .* contains {which}"):
+        run_trial(task, fake_adapter(), _setup(tmp_path, "bare", **over), 0)
+
+
+@pytest.mark.parametrize("condition", ["omnid", "bare"])
+def test_the_oracle_runs_on_nothing_the_agent_can_write(tmp_path, fake_adapter, condition):
+    code = ("import json, os, shutil; print(json.dumps({'path': os.environ['PATH'].split(os.pathsep), "
+            "'home': os.environ['HOME'], 'tmp': os.environ['TMPDIR'], 'python': shutil.which('python3')}))")
+    (tmp_path / "solver/bin").mkdir(parents=True)
+    setup = _setup(tmp_path, condition, solver_path=(tmp_path / "solver/bin",))
+    seen = run_trial(_task(tmp_path, [sys.executable, "-c", code]), fake_adapter(), setup, 0)["oracle"]
+    folder = _folder(tmp_path)
+    assert seen["path"] == [str(folder / "grader-bin"), os.path.realpath(tmp_path / "solver/bin"), *trial.SYSTEM_PATH]
+    assert not [p for p in (*seen["path"], seen["home"], seen["tmp"]) if Path(p).is_relative_to(folder / "agent")]
+    assert Path(seen["home"]).parent == folder == Path(seen["tmp"]).parent
+    assert list(Path(seen["home"]).iterdir()) == []
+    assert seen["python"] == str(folder / "grader-bin/python3")
+    assert (folder / "grader-bin/python").resolve() == setup.agent_python.resolve()
+
+
+def test_an_omnid_environment_without_an_interpreter_is_refused(tmp_path, fake_adapter):
+    setup = _setup(tmp_path, "omnid")
+    (setup.omnidriver_bin.parent / "python").unlink()
+    with pytest.raises(ValueError, match="cannot import omnidriver"):
+        run_trial(_task(tmp_path), fake_adapter(), setup, 0)
+
+
+def test_a_missing_solver_shell_is_refused(tmp_path, fake_adapter):
+    task = _task(tmp_path)
+    task = Task(**{**task.__dict__, "solver_shell": str(tmp_path / "solver/absent.sh")})
+    with pytest.raises(ValueError, match="not a file"):
+        run_trial(task, fake_adapter(), _setup(tmp_path, "bare"), 0)
 
 
 def test_an_unsupported_platform_is_refused_in_both_conditions(tmp_path, fake_adapter):

@@ -36,10 +36,11 @@ class Sandbox:
             raise SandboxError("no hidden root was supplied: there is nothing to isolate the trial from")
 
     def hides(self, path: Path) -> bool:
-        """Whether the agent cannot read `path`."""
+        """Whether the agent can read nothing of `path`: it is hidden, and no shown directory holds or lies in it."""
         real = _real(path)
-        under = lambda roots: any(real.is_relative_to(_real(root)) for root in roots)
-        return under(self.hidden) and not under(self.shown)
+        if not any(real.is_relative_to(_real(root)) for root in self.hidden):
+            return False
+        return not any(real.is_relative_to(shown) or shown.is_relative_to(real) for shown in map(_real, self.shown))
 
     def profile(self, also_shown: Sequence[Path], writable: Path) -> str:
         """The profile text: `also_shown` is readable beside `shown`, `writable` is read and written."""

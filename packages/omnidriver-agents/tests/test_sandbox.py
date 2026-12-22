@@ -41,6 +41,7 @@ def test_hides_is_true_under_a_hidden_root_and_false_under_a_shown_directory(tmp
     box = _box(tmp_path)
     assert box.hides(tmp_path / "home" / "tasks") and not box.hides(tmp_path / "home" / "build" / "lib")
     assert not box.hides(tmp_path / "elsewhere")
+    assert not Sandbox(hidden=(tmp_path,), shown=box.shown, platform="darwin").hides(tmp_path / "home")
 
 
 @pytest.mark.parametrize("box", [Sandbox(hidden=(Path("/h"),), platform="linux"), Sandbox(hidden=(), platform="darwin")])
