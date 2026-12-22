@@ -186,7 +186,7 @@ eikonal coupler's explicit scheme are byte-identical (time directories and
 - In `bidirectional` mode `reactionDiffusionPvjCoupler` gives the tissue exactly the
   current the network solved (an explicit deposit) whatever the scheme. The network
   loses each junction current from the terminal node's volume `pi rho^2 L`, `rho`
-  the new key `purkinjeFibreRadius` (m, required, read with a plain `get<scalar>`) and
+  the key `purkinjeFibreRadius` (m, 2e-5 when absent) and
   `L` half of each incident edge, with `Vn'` on the Hines diagonal and `<V>` the tissue
   Vm from before the tissue solve. A cell-wise implicit term in this mode saw the
   network a step late, a spurious capacitance `dt/R` that was 94 times the tissue's

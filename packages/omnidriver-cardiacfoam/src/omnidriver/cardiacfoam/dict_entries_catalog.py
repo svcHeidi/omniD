@@ -20,12 +20,12 @@ CELL_MODEL_DOMAINS: Final[tuple[str, ...]] = ("monodomain", "bidomain", "eikonal
 #: The active-tension models that integrate states, and so read an ``ODESolver`` block.
 _INTEGRATED_TENSION_MODELS: Final[tuple[str, ...]] = tuple(name for name in ACTIVE_TENSION_MODEL_CATALOG if name != "ManufacturedElectromechanics")
 
-#: The fixed-step methods of ``ODESolver.solver``, which only a batched model integrates (``cellIntegrationPlan::adaptiveSettings``).
+#: The fixed-step methods of ``ODESolver.solver``, which only a batched model integrates.
 FIXED_STEP_METHODS: Final[tuple[str, ...]] = tuple(ODE_FIXED_STEP)
 
 
 def ode_solver_entries(path: str, at: str, model: str, models: Any, **fields: Any) -> tuple[DictEntry, ...]:
-    """``<path>ODESolver``, the one block a cell model integrates by (``cellIntegrationPlan::settings``): an OpenFOAM
+    """``<path>ODESolver``, the one block a cell model integrates by: an OpenFOAM
     ODESolver with ``absTol``, ``relTol`` and ``maxSteps``, or a fixed-step method with ``substeps``. ``at`` spells the
     same place in a rule's condition; a value of ``model`` in ``models`` requires the solver."""
     solver = at + "ODESolver.solver"
@@ -37,7 +37,7 @@ def ode_solver_entries(path: str, at: str, model: str, models: Any, **fields: An
         openfoam_table_entry(
             ODE_TABLE, driver_path=path + "ODESolver.solver", extra_values=FIXED_STEP_METHODS, menu_attributes=ODE_FIXED_STEP,
             description="The cell model's integration method: an OpenFOAM ODESolver, or the fixed-step euler, RL1 or RL2.",
-            constraints=("euler, RL1 and RL2 integrate a batched model only, and RL2 a batched ionic model only.",),
+            constraints=("euler integrates a batched model only, and RL1 and RL2 a batched ionic model only.",),
             required_when={at + model: models}, typical_value="RKF45", **common,
         ),
         DictEntry(
@@ -182,9 +182,9 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             value_kind='enum',
             enum_values=('implicit', 'explicit'),
             menu_attributes=SOLUTION_ALGORITHM,
+            default='implicit',
             typical_value='explicit',
             forbidden_when={'myocardiumModel': EIKONAL_DOMAINS},
-            required_when={'myocardiumModel': ('monodomain', 'bidomain')},
         ),
         DictEntry(
             driver_path='activationThreshold',
@@ -404,7 +404,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description='Optional myocardium-side verification hook selector.',
             source_refs=('src/electroModels/core/verificationModels/electroVerificationModel.C', 'src/verificationModels/monodomainVerification/manufacturedFDAMonodomainVerifier.H', 'src/verificationModels/bidomainVerification/manufacturedFDABidomainVerifier.H', 'src/verificationModels/bathBidomainVerification/manufacturedFDABathBidomainVerifier.H', 'src/verificationModels/eikonalVerification/manufacturedEikonalVerifier.H', 'src/verificationModels/monodomainVerification/manufacturedAnisotropicMonodomainVerifier.H', 'src/verificationModels/monodomainVerification/manufacturedShellMonodomainVerifier.H', 'src/verificationModels/bidomainVerification/manufacturedShellBidomainVerifier.H', 'src/verificationModels/eikonalVerification/manufacturedShellEikonalVerifier.H', 'src/verificationModels/eikonalVerification/manufacturedRadialEikonalVerifier.H', 'src/verificationModels/bathBidomainVerification/manufacturedShellBathBidomainVerifier.H'),
             value_kind='enum',
-            enum_values=('manufacturedFDAMonodomainVerifier', 'manufacturedFDABidomainVerifier', 'manufacturedFDABathBidomainVerifier', 'manufacturedEikonalVerifier', 'manufacturedAnisotropicMonodomainVerifier', 'manufacturedShellMonodomainVerifier', 'manufacturedShellBidomainVerifier', 'manufacturedShellEikonalVerifier', 'manufacturedRadialEikonalVerifier', 'manufacturedShellBathBidomainVerifier'),
+            enum_values=('none', 'manufacturedFDAMonodomainVerifier', 'manufacturedFDABidomainVerifier', 'manufacturedFDABathBidomainVerifier', 'manufacturedEikonalVerifier', 'manufacturedAnisotropicMonodomainVerifier', 'manufacturedShellMonodomainVerifier', 'manufacturedShellBidomainVerifier', 'manufacturedShellEikonalVerifier', 'manufacturedRadialEikonalVerifier', 'manufacturedShellBathBidomainVerifier'),
         ),
         DictEntry(
             driver_path='verificationModel.fdaBathVariant',
@@ -653,6 +653,22 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             phases=frozenset({'stimulus'}),
             description='Maximum corner of the optional eikonal seed box, given with stimulusLocationMin.',
             value_kind='vector3',
+        ),
+        DictEntry(
+            driver_path='stimulusLocationMinList',
+            phases=frozenset({'stimulus'}),
+            description='Minimum corners of several eikonal seed boxes, read in place of stimulusLocationMin.',
+            source_refs=('src/genericWriter/stimulusIO.C', 'src/electroModels/electroDomains/myocardiumDomain/eikonal/eikonalSeeds.C'),
+            value_kind='vector3_list',
+            co_required_with=('stimulusLocationMaxList',),
+        ),
+        DictEntry(
+            driver_path='stimulusLocationMaxList',
+            phases=frozenset({'stimulus'}),
+            description='Maximum corners of several eikonal seed boxes, read in place of stimulusLocationMax.',
+            source_refs=('src/genericWriter/stimulusIO.C', 'src/electroModels/electroDomains/myocardiumDomain/eikonal/eikonalSeeds.C'),
+            value_kind='vector3_list',
+            co_required_with=('stimulusLocationMinList',),
         ),
         DictEntry(
             driver_path='c0',
@@ -1241,9 +1257,9 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             phases=frozenset({'solver'}),
             description='Manufactured-solution verifier for the 1D Purkinje graph. Selects from the graphVerificationModel table, which is separate from the myocardium-side electroVerificationModel table -- hence a second type key at this scope.',
             source_refs=('src/electroModels/core/verificationModels/graphVerificationModel.C', 'src/verificationModels/monodomainVerification/manufacturedGraphVerifier.C'),
-            notes='conductionSystemDomain.C builds it only when a verificationModel sub-dict exists, but graphVerificationModel.C then reads type with get<word> -- so an existing block WITHOUT type is fatal. Unlike the eikonal table there is no "none" escape and no enabled switch: to turn it off, delete the block.',
+            notes='An absent type, or "none", selects no verifier.',
             value_kind='enum',
-            enum_values=('manufacturedGraphVerifier',),
+            enum_values=('none', 'manufacturedGraphVerifier'),
             allowed_bindings={"<network>": None},
         ),
         DictEntry(
@@ -1397,13 +1413,13 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             phases=frozenset({'physics'}),
             description="Radius [m] of the Purkinje fibre, whose cross-section pi*radius^2 times a terminal node's control length (half of each incident edge) is the volume the network loses each junction current from, so that the current the tissue receives is the current the network gives up.",
             source_refs=('src/electroModels/electroDomains/conductionSystemDomain/conductionSystemDomain.C', 'src/verificationModels/coupledVerification/coupled1D3DMonodomainVerifier.C'),
-            notes="Read with lookupOrDefault, 2e-5 m (20 um, the order of a Purkinje cell's radius) when absent, when a reactionDiffusionPvjCoupler with couplingMode bidirectional hands the network its junction conductances, and by the coupled1D3DMonodomainVerifier. A unidirectional coupling never reads it. It is a separate length from the tissue's chi, so the network's node volume does not follow from the 3D mesh, and the catalogue asks a bidirectional case to state it. The requirement is stated on any coupling being bidirectional, since a coupling's network is named in another block.",
+            notes="Read with lookupOrDefault, 2e-5 m (20 um, the order of a Purkinje cell's radius) when absent, when a reactionDiffusionPvjCoupler with couplingMode bidirectional hands the network its junction conductances, and by the coupled1D3DMonodomainVerifier. A unidirectional coupling never reads it. It is a separate length from the tissue's chi, so the network's node volume does not follow from the 3D mesh.",
             unit='m',
             value_kind='scalar',
             allowed_bindings={"<network>": None},
             exclusive_minimum=0,
+            default='2e-5',
             typical_value='2e-5',
-            required_when={'<network>.coupling.couplingMode': 'bidirectional'},
             applicable_when={'<network>.conductionSystemSolver': 'monodomain1DSolver'},
         ),
         DictEntry(
@@ -1491,9 +1507,9 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             phases=frozenset({'physics'}),
             description='Manufactured-solution verifier for the Purkinje-ventricular junction coupling, so the coupled 1D-3D case is verified as a coupled system rather than as two independent domains. Selects from the couplingVerificationModel table -- a third, separate table.',
             source_refs=('src/electroModels/core/verificationModels/couplingVerificationModel.C', 'src/verificationModels/coupledVerification/coupled1D3DMonodomainVerifier.C'),
-            notes='Not diagnostics-only: reactionDiffusionPvjCoupler.C calls updateManufacturedSource on every exchange, so it modifies the transferred current. electroDomainCoupler.C builds it only when the sub-dict exists, but type is then a fatal get<word>; no "none" value and no enabled switch.',
+            notes='Not diagnostics-only: reactionDiffusionPvjCoupler.C calls updateManufacturedSource on every exchange, so it modifies the transferred current. An absent type, or "none", selects no verifier.',
             value_kind='enum',
-            enum_values=('coupled1D3DMonodomainVerifier',),
+            enum_values=('none', 'coupled1D3DMonodomainVerifier'),
             allowed_bindings={"<network>": None},
         ),
         DictEntry(
@@ -1951,7 +1967,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description='Explicit choice of ECG verification model when no nested verificationModel block is present.',
             source_refs=('src/electroModels/core/verificationModels/ecgVerificationModel.C', 'src/electroModels/ecgModels/eikonalECG/eikonalECG.C'),
             value_kind='enum',
-            enum_values=('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier', 'manufacturedLeadFieldECGVerifier', 'manufacturedShellLeadFieldECGVerifier'),
+            enum_values=('none', 'manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier', 'manufacturedLeadFieldECGVerifier', 'manufacturedShellLeadFieldECGVerifier'),
             allowed_bindings={"<domain>": None},
         ),
         DictEntry(
@@ -1960,7 +1976,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             description='Runtime-selected ECG verification model; this nested selector takes precedence over ecgVerificationModel.',
             source_refs=('src/electroModels/core/verificationModels/ecgVerificationModel.C',),
             value_kind='enum',
-            enum_values=('manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier', 'manufacturedLeadFieldECGVerifier', 'manufacturedShellLeadFieldECGVerifier'),
+            enum_values=('none', 'manufacturedPseudoECGVerifier', 'manufacturedEikonalECGVerifier', 'manufacturedLeadFieldECGVerifier', 'manufacturedShellLeadFieldECGVerifier'),
             allowed_bindings={"<domain>": None},
         ),
         DictEntry(

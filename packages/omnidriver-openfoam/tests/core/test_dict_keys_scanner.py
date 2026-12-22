@@ -1398,9 +1398,10 @@ def test_each_catalogue_claim_the_cxx_refutes_is_reported_with_both_sides_and_fa
     (unread,) = report["unread"]
     assert unread["driver_path"] == "$PURKINJE_SLAB.depth" and unread["document"] == "setPurkinjeSlabDict"
     assert unread["note"] == "catalogued; the supplied C++ no longer reads it"
-    report = _report(tmp_path, (_entry("$PURKINJE_SLAB.thickness", required=True, source_refs=cited),),
-                     **{"setPurkinjeSlab__setPurkinjeSlab.C": SET_PURKINJE_SLAB})
-    assert "the C++ gives it a default (0.1" in report["disagreements"][0]
+    for claim in ({"required": True}, {"required_when": {"$PURKINJE_SLAB.multiplier": "3"}}):
+        report = _report(tmp_path, (_entry("$PURKINJE_SLAB.thickness", source_refs=cited, **claim),),
+                         **{"setPurkinjeSlab__setPurkinjeSlab.C": SET_PURKINJE_SLAB})
+        assert "the C++ gives it a default (0.1" in report["disagreements"][0]
 
 
 def test_a_catalogue_that_calls_optional_a_key_the_cxx_requires_is_reported(tmp_path):

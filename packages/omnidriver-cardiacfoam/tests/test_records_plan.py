@@ -1,9 +1,10 @@
 """Every record, on its native case in the supplied cardiacFOAM checkout: the case as
 authored breaks no rule and draws no warning, and each route of the record plans ``--strict`` clean with no study. Every
 other case of the checkout with an Allrun of its own plans clean as a ``--case`` folder, keys set, so a tutorial
-cardiacFOAM adds is checked with no change here. Nothing runs a solver."""
+cardiacFOAM adds is checked with no change here, as is a variant its configuration checks add. Nothing runs a solver."""
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -41,15 +42,27 @@ def _plan(record: str, tmp_path, study: dict | None = None):
 COMPLETED_BY_ITS_ALLRUN = {"manufacturedEikonal1D3DSphere"}
 
 
-#: No record's case gives its templates as ``ionicModels`` blocks.
-TEMPLATE_BLOCKS = "configurationChecks/variants/eikonalECGIonicModels"
+CHECKS = TUTORIALS / "configurationChecks"
+#: The (base, variant) cases cardiacFOAM's own configuration checks run unedited to completion.
+PASSING_VARIANTS = sorted({
+    (base, variant)
+    for _, base, variant, expected, *edits in (
+        line.split() for line in (CHECKS / "checks").read_text().splitlines() if line.strip() and not line.startswith("#")
+    )
+    if expected == "pass" and all(edit.startswith(("np=", "post=", "skip=", "needs=")) for edit in edits)
+})
 
 
-@pytest.mark.parametrize("case", [
-    *(TUTORIAL_RECORDS[name].native_case_relpath for name in RECORDS if name not in COMPLETED_BY_ITS_ALLRUN), TEMPLATE_BLOCKS,
-])
-def test_the_native_case_breaks_no_rule_and_draws_no_warning(case):
-    found = case_diagnostics(TUTORIALS / case)
+@pytest.mark.parametrize(("base", "variant"), PASSING_VARIANTS)
+def test_a_case_cardiacfoam_checks_as_passing_breaks_no_rule(base, variant, tmp_path):
+    shutil.copytree(CHECKS / "base" / base, tmp_path, dirs_exist_ok=True)
+    shutil.copytree(CHECKS / "variants" / variant, tmp_path, dirs_exist_ok=True)
+    assert [(d.level, d.code, d.source, d.field, d.message) for d in case_diagnostics(tmp_path) if d.level != "info"] == []
+
+
+@pytest.mark.parametrize("record", [name for name in RECORDS if name not in COMPLETED_BY_ITS_ALLRUN])
+def test_the_native_case_breaks_no_rule_and_draws_no_warning(record):
+    found = case_diagnostics(TUTORIALS / TUTORIAL_RECORDS[record].native_case_relpath)
     assert [(d.level, d.code, d.source, d.field, d.message) for d in found if d.level != "info"] == []
 
 

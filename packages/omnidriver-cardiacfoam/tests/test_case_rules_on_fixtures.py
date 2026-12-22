@@ -100,10 +100,6 @@ STUDY_REFUSALS = [
         CONDUCTION, "purkinjeNetwork.purkinjeFibreRadius", "must be more than 0",
     ),
     ("singleCell", {f"{CONTROL}:deltaT": 0}, CONTROL, "deltaT", "must be more than 0"),
-    (
-        "purkinjeRestitution2DMonodomain", {COUPLING + "couplingMode": "bidirectional"},
-        CONDUCTION, "purkinjeNetwork.purkinjeFibreRadius", "is required when <network>.coupling.couplingMode=bidirectional",
-    ),
     ("niederer2011", {AXIS + "beta": 2}, IONIC, "ionicHeterogeneity.gradientAxes.apicobasal.field", "is required"),
     ("purkinjeRestitution2DMonodomain", {f"{IONIC}:ionicModel": "TNNP"}, IONIC, "ionicModel", "forbidden when $ionicModels_present=True"),
     (
@@ -219,7 +215,9 @@ def test_a_study_that_breaks_a_rule_is_refused_naming_document_key_and_rule(reco
 
 
 @pytest.mark.parametrize(("record", "study"), [
-    ("purkinjeRestitution2DMonodomain", {COUPLING + "couplingMode": "bidirectional", NET + "purkinjeFibreRadius": 1.7e-5}),
+    ("purkinjeRestitution2DMonodomain", {COUPLING + "couplingMode": "bidirectional"}),
+    ("purkinjeRestitution2DMonodomain", {NET + "verificationModel.type": "none", COUPLING + "verificationModel.type": "none"}),
+    ("niederer2011Eikonal", {f"{MYO}:stimulusLocationMinList": [[0, 0, 0]], f"{MYO}:stimulusLocationMaxList": [[1e-3, 1e-3, 1e-3]]}),
     ("niederer2011", {f"{IONIC}:ionicModel": "TNNP", f"{IONIC}:ODESolver.solver": "RKF45"}),
     ("niederer2011", GRADIENT),
     # beta carries no native constraint: validateGradientAxisConfig checks only scalingMin, scalingMax and variables.
