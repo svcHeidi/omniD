@@ -84,8 +84,8 @@ def _layout(case_root: Path) -> dict:
 
 
 def region_of(case_root: Path, role: str) -> str | None:
-    """The region the case names for ``role``; ``None`` for a single-region
-    type.
+    """The region the case names for ``role``, or the role's own name as the C++ defaults it; ``None`` for a
+    single-region type.
 
     Refuses by name for an unknown role, matching every other refusal in this
     module -- an unknown role is a table/case mismatch, not a legitimate "no
@@ -102,20 +102,9 @@ def region_of(case_root: Path, role: str) -> str | None:
     entry = layout["regions"][role]
     document_path = Path(case_root) / layout["names_in"]
     try:
-        return str(FoamFile(document_path)[entry])
-    except (FileNotFoundError, KeyError, ValueError) as exc:
+        return str(FoamFile(document_path).get(entry, role))
+    except (FileNotFoundError, ValueError) as exc:
         raise PhysicsLayoutError(
             f"case {case_root} names region role {role!r} via {document_path}, "
             f"but reading it failed: {exc!r}"
         ) from exc
-
-
-def region_document(case_root: Path, role: str, name: str) -> Path | None:
-    """``constant/<region>/<name>`` for a region-split type, or
-    ``constant/<name>`` for a single-region one; ``None`` if the resolved
-    path does not exist. Raises ``PhysicsLayoutError`` (via ``region_of``)
-    for an unknown physics type or an unknown region role."""
-    region = region_of(case_root, role)
-    base = Path(case_root) / "constant"
-    path = base / region / name if region else base / name
-    return path if path.exists() else None

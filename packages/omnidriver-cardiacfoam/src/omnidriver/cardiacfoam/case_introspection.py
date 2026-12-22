@@ -10,11 +10,6 @@ from omnidriver.openfoam.function_object_fields import DEFAULT_REGION
 # active-tension model. Model-specific names come from the catalogs.
 _ELECTRO_SOLVER_FIELDS = ("Vm", "activationTime", "Iion", "phiE", "phiI", "VmGlobal")
 
-# Active-tension / electromechanics coupling fields -- this repo's own
-# catalog, always available regardless of build configuration.
-_SOLID_SOLVER_FIELDS = ("Ta", "lambda")
-
-
 def resolve_case_models(case_root: str | Path) -> dict[str, str | None]:
     """Best-effort resolution from the case's electro files. Never raises; any of the three values may be ``None``
     when a file or entry is absent. ``solver`` is ``singleCell`` or the myocardium model; ``ionic_model`` the cell
@@ -38,9 +33,6 @@ def resolve_case_models(case_root: str | Path) -> dict[str, str | None]:
 def samplable_fields(resolved: dict[str, str | None]) -> dict[str, tuple[str, ...]]:
     """Field names the resolved cardiac model exposes, by mesh region: the
     single-region case's under OpenFOAM's ``region0``."""
-    from omnidriver.cardiacfoam.active_tension_catalog import (
-        ACTIVE_TENSION_MODEL_CATALOG,
-    )
     from omnidriver.cardiacfoam.ionic_model_catalog import (
         IONIC_MODEL_CATALOG,
     )
@@ -52,22 +44,4 @@ def samplable_fields(resolved: dict[str, str | None]) -> dict[str, tuple[str, ..
         electro.update(ionic_entry.algebraic)
         electro.update(ionic_entry.recommended_exports)
 
-    solid: set[str] = set()
-    # An active-tension model is the only available signal for electromechanical
-    # coupling: a spatial EP solver alone does not imply a mechanics region, and
-    # a passive-only mechanics case (no active contraction) would be missed.
-    active_tension = resolved.get("active_tension")
-    solver = resolved.get("solver")
-    has_solid_region = (
-        active_tension is not None
-        and solver is not None
-        and solver != "singleCell"
-    )
-    if has_solid_region:
-        solid.update(_SOLID_SOLVER_FIELDS)
-        at_entry = ACTIVE_TENSION_MODEL_CATALOG.get(active_tension or "")
-        if at_entry is not None:
-            solid.update(at_entry.states)
-            solid.update(at_entry.algebraic)
-
-    return {DEFAULT_REGION: tuple(sorted(electro)), "solid": tuple(sorted(solid))}
+    return {DEFAULT_REGION: tuple(sorted(electro))}

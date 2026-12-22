@@ -9,6 +9,10 @@
     "read by physicsModel::New in the repository's modules/physicsModel, outside the scanned src": [
       "type"
     ],
+    "read by electroMechanicalModel's resolvedRegion, which builds the name as modelName + \"Region\"": [
+      "electroRegion",
+      "solidRegion"
+    ],
     "read by cellIntegrationPlan::settings from the ODESolver block of the dictionary each cell model is built from, which reaches it through a struct member the scan does not follow": [
       "$ACTIVE_TENSION.ODESolver.absTol",
       "$ACTIVE_TENSION.ODESolver.maxSteps",

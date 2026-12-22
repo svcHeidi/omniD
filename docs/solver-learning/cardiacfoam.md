@@ -1091,8 +1091,7 @@ and monodomain1D3D at N = 10. They differ here:
 - the electromechanical cases
   (`monodomainTotalLagrangianEM`, `springSupportedSlab`, `electroMechHeart`),
   `idealizedHeart/pathos/conductionBlock` and `idealizedTorso bath` have no
-  record. EM needs per-region documents: `solve_step` reads
-  `constant/electroProperties`;
+  record;
 - the four `sphericalShell` records (`manufacturedBidomainShell`, `manufacturedMonodomainShell`,
   `manufacturedBathBidomainShell`, `manufacturedEikonalShell`) name the `Allrun`'s options as axes, the one-key
   options too (`dt`, `endTime`, `phiTolerance`, `interface`, ...). Measured byte-identical to the `Allrun`

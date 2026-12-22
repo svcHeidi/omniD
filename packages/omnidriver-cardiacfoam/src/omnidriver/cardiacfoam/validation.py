@@ -63,7 +63,8 @@ def infer_virtual_presence(ctx: dict[str, Any], *, empty_blocks: "frozenset[str]
     """Set, in place, the virtual keys that a leaf of `ctx` under a block
     implies, ``$ionicModels_present``, and for each ECG domain holding ``personalizedTemplates`` the
     domain's own ``$personalizedTemplates_present`` and the block's
-    ``$regionStates_present``, false without regionStates. A block named in
+    ``$regionStates_present``, false without regionStates. Templates with ``ionicModels`` blocks require no shared key,
+    since the C++ merges what each block lacks. A block named in
     ``empty_blocks`` (the file holds it with no leaf) counts as present. Idempotent."""
     for prefix, virtual_key in _VIRTUAL_PRESENCE_TRIGGERS:
         if virtual_key in ctx:
@@ -75,9 +76,12 @@ def infer_virtual_presence(ctx: dict[str, Any], *, empty_blocks: "frozenset[str]
         ctx[existing_key.split(".singleCellStimulus.")[0] + ".$singleCellStimulus_present"] = True
     for existing_key in [key for key in ctx if _PERSONALIZED_TEMPLATES_SUFFIX in key and not key.startswith("$")]:
         domain = existing_key.split(_PERSONALIZED_TEMPLATES_SUFFIX)[0]
-        ctx[domain + ".$personalizedTemplates_present"] = True
         templates = domain + _PERSONALIZED_TEMPLATES_SUFFIX
-        ctx[templates + "$regionStates_present"] = templates + "regionStates" in ctx
+        blocks = any(key.startswith(templates + "ionicModels.") for key in ctx)
+        ctx[domain + ".$personalizedTemplates_present"] = not blocks
+        ctx[templates + "$regionStates_present"] = blocks or templates + "regionStates" in ctx
+    if ctx.get("activeTensionSignal") == "templates":
+        ctx["$activeTensionTemplates_shared"] = not any(key.startswith("activeTensionTemplates.ionicModels.") for key in ctx)
 
     if ctx.get("myocardiumModel") == "eikonal" or ctx.get("ionicModel") in HETEROGENEITY_MODELS:
         ctx[_HETEROGENEITY_SUPPORTED] = True
@@ -442,7 +446,7 @@ def _evaluate_personalized_templates(context: dict[str, Any]) -> list["StrictDia
             errors.append(_diagnostic_from_phase("physics", template_prefix + "duration", "personalizedTemplates.duration must not exceed one S1 period.", "error"))
         if nstim2 is not None and nstim2 != 0:
             errors.append(_diagnostic_from_phase("physics", template_prefix + "ionicModelConfig.singleCellStimulus.nstim2", "personalizedTemplates does not support non-zero nstim2.", "error"))
-        if not any(key.startswith("ionicHeterogeneity.") for key in context):
+        if not any(key.startswith(("ionicHeterogeneity.", template_prefix + "ionicModels.")) for key in context):
             errors.append(_diagnostic_from_phase("physics", "ionicHeterogeneity", "personalizedTemplates requires an ionicHeterogeneity block.", "error"))
 
     return errors
@@ -1211,14 +1215,16 @@ def _in_its_file(case: Any, found: "StrictDiagnostic") -> "StrictDiagnostic":
 def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDiagnostic", ...]:
     """Every rule the resolved case at ``case_root`` violates: the catalogue's relations over each electro file the
     C++ reads (ionicProperties judged as the cell model reads it, with its owner file's entries) and over
-    ``prePacingProperties`` and the Purkinje graph each network names, the keys the supplied C++ (``mapping``)
-    requires, the files' own placement (:func:`file_diagnostics`), and cardiacFOAM's cross-field rules. A case with
-    no ``electroProperties`` violates none. ``physicsProperties``' one key is judged by ``physics_layout``."""
+    ``prePacingProperties``, ``electroMechanicalProperties`` and the Purkinje graph each network names, the keys the
+    supplied C++ (``mapping``) requires, the files' own placement (:func:`file_diagnostics`), and cardiacFOAM's
+    cross-field rules. A single-region case with no ``electroProperties`` violates none. ``physicsProperties``' one
+    key is judged by ``physics_layout``."""
     from omnidriver.openfoam.case_rules import read_leaves, rule_diagnostics
 
     from .cardiacfoam_plugin import CardiacFoamPlugin
     from .electro_files import composed_context, read_electro_case
-    from .physics_layout import region_document
+    from .physics_layout import region_of
+    from .record_key_validation import documents
 
     case_root = Path(case_root)
     try:
@@ -1238,19 +1244,19 @@ def case_diagnostics(case_root: Path, *, mapping: Any = None) -> tuple["StrictDi
             catalogue=catalogue,
         )
     found += file_diagnostics(case, catalogue)
-    pre_pacing = region_document(case_root, "electro", "prePacingProperties")
-    if pre_pacing is not None:
-        relative = pre_pacing.relative_to(case_root).as_posix()
+    for name in ("prePacingProperties", "electroMechanicalProperties"):
+        relative = documents(region_of(case_root, "electro"))[name]
+        if not (case_root / relative).is_file():
+            continue
         try:
-            leaves = read_leaves(pre_pacing)
+            leaves = read_leaves(case_root / relative)
         except (OSError, ValueError, KeyError) as exc:
-            found.append(diagnostic("error", "case_unreadable", f"{pre_pacing} cannot be read: {exc}", source=relative))
+            found.append(diagnostic("error", "case_unreadable", f"{relative} cannot be read: {exc}", source=relative))
         else:
-            pacing = {**case.selectors, **leaves}
-            infer_virtual_presence(pacing)
+            held = {**case.selectors, **leaves}
+            infer_virtual_presence(held)
             found += rule_diagnostics(
-                catalogue.entries_for("prePacingProperties"), pacing,
-                document=relative, mapping=mapping, catalogue=catalogue,
+                catalogue.entries_for(name), held, document=relative, mapping=mapping, catalogue=catalogue,
             )
     context = composed_context(case)
     networks = case.relpath(CONDUCTION_SYSTEM)

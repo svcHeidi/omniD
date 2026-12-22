@@ -238,7 +238,7 @@ def make_validator(
 
     # A key of a catalogued document is checked against its entry's ``value_kind``;
     # a key the catalogue lacks passes only when the plugin's C++ reads it there
-    # (``scanned_key``). Any other ``system/`` document is written as asked,
+    # (``scanned_key``). Any other ``system/`` or ``constant/<region>/`` document is written as asked,
     # ``validated=False``, tagged by an inferred shape; anything else is refused.
     views: dict[str, Any] = {}
 
@@ -304,11 +304,11 @@ def make_validator(
                     code="catalog_rule", rule={"value_kind": kind},
                 )
             return kind, True
-        if document.startswith("system/"):
+        if document.startswith("system/") or document.startswith("constant/") and document.count("/") == 2:
             return infer_unvalidated_value_kind(value), False
         raise TutorialRecordError(
             f"{document}:{dotted} is neither a {owner}-catalogued document ({', '.join(sorted(documents))}) "
-            "nor an OpenFOAM-owned 'system/' document; refusing rather than silently treating an "
+            "nor an OpenFOAM-owned 'system/' or 'constant/<region>/' document; refusing rather than silently treating an "
             "unrecognised document as an unvalidated OpenFOAM key", code="unknown_document",
         )
 
