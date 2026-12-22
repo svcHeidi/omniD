@@ -40,3 +40,34 @@ class FakeAdapter:
 @pytest.fixture
 def fake_adapter():
     return FakeAdapter
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=cwd, check=True,
+                          capture_output=True).stdout
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A native solver repository that names omniD in a text file, a file name and a binary file."""
+    path = tmp_path / "native"
+    (path / "src").mkdir(parents=True)
+    (path / "README.md").write_text("run it\nuse omnidriver describe\n")
+    (path / "omnidriver.toml").write_text('plugin = "toy"\n')
+    (path / "data.bin").write_bytes(b"\xff\x00OmniD\xfe")
+    (path / "src/a.txt").write_text("a\n")
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+        _git(path, *args)
+    return path
+
+
+@pytest.fixture
+def patch(tmp_path, repo):
+    """The patch that takes every mention of omniD out of ``repo``."""
+    (repo / "omnidriver.toml").unlink()
+    (repo / "data.bin").unlink()
+    (repo / "README.md").write_text("run it\n")
+    path = tmp_path / "strip.patch"
+    path.write_bytes(_git(repo, "diff", "--binary"))
+    _git(repo, "checkout", "-q", "--", ".")
+    return path

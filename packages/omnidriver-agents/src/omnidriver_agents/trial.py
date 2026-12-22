@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -19,10 +18,9 @@ from .guidance import load_guidance
 from .sandbox import Sandbox
 from .shims import write_shims
 from .task import Task
-from .tree import digest_tree, export_tree
+from .tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_names, restore_file
 
 CONDITIONS = ("omnid", "bare")
-OMNID_WORD = re.compile("omnid", re.IGNORECASE)
 ORACLE_TIMEOUT = 600
 #: The omniD commands the ``omnid`` condition puts on the agent's PATH, found beside ``TrialSetup.omnidriver_bin``.
 SYSTEM_PATH = ("/usr/bin", "/bin")
@@ -132,7 +130,7 @@ def _check_isolation(task: Task, setup: TrialSetup) -> None:
             raise ValueError(f"the agent cannot read solver_shell {task.solver_shell}")
         if not Path(task.solver_shell).is_file():
             raise ValueError(f"solver_shell {task.solver_shell} is not a file")
-        if OMNID_WORD.search(Path(task.solver_shell).read_text()):
+        if names_omnid(Path(task.solver_shell).read_text()):
             raise ValueError(f"solver_shell {task.solver_shell} names omniD")
 
 
@@ -158,6 +156,23 @@ def _write_solver_shell(path: Path, solver_shell: str, shims: Path) -> None:
     # The solver's shell puts its own programs first on PATH; the shims go back in front so every launch is logged.
     path.write_text(f". {shlex.quote(os.path.realpath(solver_shell))}\n"
                     f"export PATH={shlex.quote(str(shims))}:\"$PATH\"\n")
+
+
+def _prepare_tree(task: Task, setup: TrialSetup, tree: Path) -> tuple[str, str | None]:
+    git_dir = Path(task.tree["git_dir"])
+    commit = export_tree(git_dir, task.tree["ref"], tree)
+    patch_digest = None
+    if setup.tree_patch:
+        try:
+            patch_digest = apply_patch(tree, setup.tree_patch)
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f"tree_patch {setup.tree_patch} does not apply: {exc.stderr.decode()}") from exc
+    named = omnid_names(tree)
+    if named:
+        raise ValueError(f"the tree of {task.id} still names omniD in {named}")
+    if setup.condition == "omnid":
+        restore_file(git_dir, commit, "omnidriver.toml", tree)
+    return commit, patch_digest
 
 
 def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
@@ -225,9 +240,9 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     if task.solver_shell:
         _write_solver_shell(agent / "solver-shell.sh", task.solver_shell, shims)
         brief = brief.replace("{solver_shell}", str(agent / "solver-shell.sh"))
-    tree_commit = tree_before = None
+    tree_commit = tree_patch = tree_before = None
     if task.tree:
-        tree_commit = export_tree(Path(task.tree["git_dir"]), task.tree["ref"], work / "tree")
+        tree_commit, tree_patch = _prepare_tree(task, setup, work / "tree")
         tree_before = digest_tree(work / "tree")
     solver_path = [os.path.realpath(p) for p in setup.solver_path]
     agent_path = [str(shims), str(tools), *solver_path]
@@ -274,7 +289,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "launches": len(launch_lines),
         "failed_launches": sum(1 for line in launch_lines if json.loads(line)["exit_code"] != 0),
         "refusals": _refusals(result.transcript),
-        "tree_commit": tree_commit, "tree_before": tree_before,
+        "tree_commit": tree_commit, "tree_patch": tree_patch, "tree_before": tree_before,
         "tree_after": digest_tree(work / "tree") if task.tree else None,
         "oracle": verdict, "harness_error": harness_error,
         "success": harness_error is None and "oracle_error" not in verdict

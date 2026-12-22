@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -349,6 +350,38 @@ def test_a_trial_folder_name_says_nothing_of_the_condition(tmp_path, fake_adapte
         run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, condition), 0)
     names = [p.name for p in (tmp_path / "out").iterdir()]
     assert len(names) == 2 and all(re.fullmatch(r"[0-9a-f]{32}", n) for n in names)
+
+
+def _tree_task(tmp_path, repo):
+    task = _task(tmp_path)
+    return Task(**{**task.__dict__, "tree": {"git_dir": str(repo), "ref": "HEAD"}})
+
+
+@pytest.mark.parametrize("condition", ["omnid", "bare"])
+def test_a_tree_that_still_names_omnid_fails_the_trial_before_the_agent_starts(tmp_path, fake_adapter, repo, condition):
+    adapter = fake_adapter()
+    with pytest.raises(ValueError, match="README.md"):
+        run_trial(_tree_task(tmp_path, repo), adapter, _setup(tmp_path, condition), 0)
+    assert adapter.calls == []
+
+
+def test_omnid_gets_the_toml_back_and_bare_does_not(tmp_path, fake_adapter, repo, patch):
+    for condition in ("omnid", "bare"):
+        setup = _setup(tmp_path, condition, output=tmp_path / f"out-{condition}", tree_patch=patch)
+        record = run_trial(_tree_task(tmp_path, repo), fake_adapter(), setup, 0)
+        [folder] = (tmp_path / f"out-{condition}").iterdir()
+        assert (folder / "agent/work/tree/omnidriver.toml").exists() == (condition == "omnid")
+        assert record["tree_patch"] == hashlib.sha256(patch.read_bytes()).hexdigest()
+        assert record["tree_before"] == record["tree_after"]
+
+
+def test_a_tree_patch_that_does_not_apply_is_refused(tmp_path, fake_adapter, repo):
+    bad = tmp_path / "bad.patch"
+    bad.write_text("--- a/none\n+++ b/none\n@@ -1 +1 @@\n-x\n+y\n")
+    adapter = fake_adapter()
+    with pytest.raises(ValueError, match="bad.patch does not apply"):
+        run_trial(_tree_task(tmp_path, repo), adapter, _setup(tmp_path, "bare", tree_patch=bad), 0)
+    assert adapter.calls == []
 
 
 def test_an_adapter_that_raises_still_leaves_a_record(tmp_path, fake_adapter):
