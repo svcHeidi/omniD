@@ -192,6 +192,16 @@ def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
     return verdict if isinstance(verdict, dict) else {"oracle_error": f"not a JSON object: {done.stdout[-2000:]}"}
 
 
+def _capability_error(init: dict, tools: tuple[str, ...]) -> str | None:
+    started, skills = sorted(init.get("tools") or []), init.get("skills")
+    differences = []
+    if started != sorted(tools):
+        differences.append(f"tools {started} instead of {sorted(tools)}")
+    if skills:
+        differences.append(f"skills {skills}")
+    return f"capabilities: {'; '.join(differences)}" if differences else None
+
+
 def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> dict:
     """Run ``task`` once under ``adapter`` in ``setup.condition`` and write its record."""
     if setup.condition not in CONDITIONS:
@@ -270,6 +280,8 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
                                       "PATH": oracle_path})
     except Exception as exc:
         harness_error = harness_error or f"oracle: {exc!r}"
+    if harness_error is None and result.init:
+        harness_error = _capability_error(result.init, adapter.tools)
     with (folder / "transcript.jsonl").open("w") as f:
         f.writelines(json.dumps(e) + "\n" for e in result.transcript)
     launch_lines = launches.read_text().splitlines() if launches.exists() else []
@@ -277,7 +289,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "task": task.id, "task_digest": task.digest, "role": task.role, "condition": setup.condition,
         "adapter": adapter.name, "adapter_version": adapter.version(), "index": index,
         "model_resolved": result.init.get("model"),
-        "isolation": {k: result.init.get(k) for k in ("plugins", "mcp_servers", "hooks_seen")},
+        "isolation": {k: result.init.get(k) for k in ("plugins", "mcp_servers", "tools", "skills", "hooks_seen")},
         "omnid_commit": omnid_commit, "omnid_dirty": omnid_dirty,
         "omnidriver_path": os.path.realpath(setup.omnidriver_bin),
         "omnidriver_version": _installed_version(setup.omnidriver_bin),

@@ -34,6 +34,7 @@ def parse_stream(lines: Iterable[str]) -> AdapterResult:
     system = [e for e in transcript if e.get("type") == "system"]
     start = next((e for e in system if e.get("subtype") == "init"), {})
     init = {"model": start.get("model"), "plugins": start.get("plugins"), "mcp_servers": start.get("mcp_servers"),
+            "tools": start.get("tools"), "skills": start.get("skills"),
             "hooks_seen": sum(str(e.get("subtype", "")).startswith("hook_") for e in system)} if start else {}
     final = next((e for e in reversed(transcript) if e.get("type") == "result"), None)
     if final is None:
@@ -54,13 +55,17 @@ def prepare_env(env: dict[str, str], cwd: Path) -> dict[str, str]:
 
 
 class ClaudeCodeAdapter:
+    tools = ("Bash", "Read", "Edit", "Write")
+
     def __init__(self, model: str, executable: Path):
         self.model, self.executable = model, executable
         self.name = f"claude-code:{model}"
 
     def command(self, prompt: str, system: str | None) -> list[str]:
         argv = [str(self.executable), "-p", prompt, "--model", self.model, "--output-format", "stream-json",
-                "--verbose", "--no-session-persistence", "--permission-mode", "bypassPermissions"]
+                "--verbose", "--no-session-persistence", "--permission-mode", "bypassPermissions",
+                "--tools", ",".join(self.tools), "--disable-slash-commands", "--strict-mcp-config",
+                "--setting-sources", ""]
         if system is not None:
             argv += ["--append-system-prompt", system]
         return argv

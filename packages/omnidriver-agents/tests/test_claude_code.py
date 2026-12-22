@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import time
@@ -31,6 +32,19 @@ def test_the_command_is_headless_with_the_model_and_the_guidance():
     assert "--append-system-prompt" not in adapter.command("do it", None)
 
 
+def test_the_command_pins_tools_and_loads_no_skills_settings_or_mcp():
+    argv = ClaudeCodeAdapter("m", Path("claude")).command("p", None)
+    assert argv[argv.index("--tools") + 1] == "Bash,Read,Edit,Write"
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    assert {"--disable-slash-commands", "--strict-mcp-config"} <= set(argv)
+
+
+def test_the_start_event_gives_tools_and_skills():
+    event = {"type": "system", "subtype": "init", "model": "m", "tools": ["Bash"], "skills": ["x"]}
+    init = parse_stream([json.dumps(event)]).init
+    assert init["tools"] == ["Bash"] and init["skills"] == ["x"]
+
+
 def test_a_truncated_last_line_is_counted_and_skipped():
     lines = [*FIXTURE.read_text().splitlines(), '{"type": "assis']
     result = parse_stream(lines)
@@ -44,7 +58,8 @@ def test_the_init_event_gives_model_plugins_mcp_servers_and_hook_count():
         '{"type": "system", "subtype": "hook_response"}',
         '{"type": "system", "subtype": "other"}',
     ]
-    assert parse_stream(lines).init == {"model": "m-1", "plugins": ["p"], "mcp_servers": [], "hooks_seen": 2}
+    assert parse_stream(lines).init == {"model": "m-1", "plugins": ["p"], "mcp_servers": [], "tools": None,
+                                        "skills": None, "hooks_seen": 2}
 
 
 def test_the_declared_path_is_written_for_the_login_shell_to_source(tmp_path):

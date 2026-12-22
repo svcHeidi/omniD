@@ -23,6 +23,7 @@ class AdapterResult:
 
 class Adapter(Protocol):
     name: str
+    tools: tuple[str, ...]
 
     def version(self) -> str: ...
 

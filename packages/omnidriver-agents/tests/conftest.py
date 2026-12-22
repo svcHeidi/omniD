@@ -11,9 +11,11 @@ class FakeAdapter:
     """Plays a script: each step is a shell command run in the trial folder, then a final answer."""
 
     name = "fake"
+    tools = ("Bash",)
 
     def __init__(self, commands=(), answer=None, init=None, error=None):
-        self.commands, self.answer, self.init, self.error = commands, answer, init or {}, error
+        self.commands, self.answer, self.error = commands, answer, error
+        self.init = {"tools": list(self.tools), "skills": []} if init is None else init
         self.calls, self.outputs = [], []
 
     def version(self):

@@ -81,13 +81,14 @@ def _folder(tmp_path):
 
 def test_omnid_gets_guidance_and_omnidriver_and_the_oracle_decides(tmp_path, fake_adapter):
     adapter = fake_adapter(commands=["omnidriver plan"], answer={"P8": 42},
-                           init={"model": "m-1", "plugins": [], "mcp_servers": [], "hooks_seen": 0})
+                           init={"model": "m-1", "plugins": [], "mcp_servers": [], "tools": ["Bash"], "skills": [],
+                                 "hooks_seen": 0})
     record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
     assert "router" in adapter.calls[0]["system"]
     assert [p for p, _ in record["guidance"]] == ["AGENTS.md", "agent-handbook/runner.md"]
     assert record["refusals"] == 1 and record["success"] is True
     assert record["final_text"] == "done" and record["model_resolved"] == "m-1"
-    assert record["isolation"] == {"plugins": [], "mcp_servers": [], "hooks_seen": 0}
+    assert record["isolation"] == {"plugins": [], "mcp_servers": [], "tools": ["Bash"], "skills": [], "hooks_seen": 0}
     folder = _folder(tmp_path)
     assert json.loads((folder / "task_record.json").read_text()) == record
     assert (folder / "transcript.jsonl").exists()
@@ -388,6 +389,25 @@ def test_an_adapter_that_raises_still_leaves_a_record(tmp_path, fake_adapter):
     record = run_trial(_task(tmp_path), fake_adapter(error=RuntimeError("boom")), _setup(tmp_path, "bare"), 0)
     assert "boom" in record["harness_error"] and record["success"] is False
     assert (_folder(tmp_path) / "task_record.json").exists()
+
+
+@pytest.mark.parametrize("init", [{"tools": ["Bash", "WebSearch"], "skills": []}, {"tools": ["Bash"], "skills": ["x"]}])
+def test_an_agent_that_started_with_other_tools_or_any_skill_does_not_count(tmp_path, fake_adapter, init):
+    record = run_trial(_task(tmp_path), fake_adapter(init=init), _setup(tmp_path, "bare"), 0)
+    assert record["success"] is False and record["harness_error"].startswith("capabilities:")
+    assert record["isolation"]["tools"] == init["tools"]
+
+
+def test_the_order_in_which_the_tools_are_listed_does_not_matter(tmp_path, fake_adapter):
+    adapter = fake_adapter(answer={"P8": 42}, init={"tools": ["Read", "Bash"], "skills": []})
+    adapter.tools = ("Bash", "Read")
+    record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "bare"), 0)
+    assert record["harness_error"] is None and record["success"] is True
+
+
+def test_a_trial_with_no_start_event_gets_no_capability_error(tmp_path, fake_adapter):
+    record = run_trial(_task(tmp_path), fake_adapter(init={}), _setup(tmp_path, "bare"), 0)
+    assert record["harness_error"] is None
 
 
 def test_the_oracle_alone_gets_the_oracle_env(tmp_path, fake_adapter):
