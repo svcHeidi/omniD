@@ -44,8 +44,8 @@ TIME_COUPLING_SCHEME: Final = {
     "sbdf2": _claim(
         [
             _source(
-                _DOMAIN + "myocardiumDomain.H", "Is there enough Iion history for the second-order source extrapolation?",
-                "sbdf2 extrapolates the ionic current at the end of the step from its two previous levels",
+                _DOMAIN + "myocardiumDomain.H", "return usesSbdf2Scheme() && stepsThisRun() >= 3;",
+                "sbdf2 extrapolates the ionic current from the third step of the run, once it has two previous levels",
             ),
             _source(
                 _DOMAIN + "myocardiumDomain.C", "supports both second-order couplings",
@@ -117,14 +117,14 @@ SOLUTION_ALGORITHM: Final = {
 ODE_FIXED_STEP: Final = {
     "euler": _claim(
         [
-            _source(_BATCHED + "batchedIonicCoreCUDA.H", "Explicit Euler step over args.dt of every state", "the method is the explicit Euler step"),
+            _source(_BATCHED + "batchedKernelExecution.H", "kernel.dtSubstep*scratch.rateValues[stateI];", "the method is the explicit Euler step"),
             {"kind": "method", "claim": "formal_order", "reading": "the first order is the explicit Euler method's own; the source states no order"},
         ],
         formal_order={"time": 1},
     ),
     "RL1": _claim(
         [_source(
-            _BATCHED + "batchedDeviceKernel.H", "Whether a Rush-Larsen step advances stateI by Euler",
+            _BATCHED + "batchedKernelExecution.H", "result[stateI] = rushLarsenStep(y0, steadyState, tau, dt);",
             "RL1 is the Rush-Larsen update: the gates, and the fast and coupled states a model marks, take an exponential "
             "or linearly implicit update, every other state the explicit Euler step; the source states no order",
         )],
