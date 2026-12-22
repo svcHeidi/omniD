@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from .adapters.claude_code import ClaudeCodeAdapter
+from .sandbox import Sandbox
 from .summary import summarize
 from .task import load_task
 from .trial import CONDITIONS, TrialSetup, _git, run_trial
@@ -38,7 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--omnidriver", type=Path, required=True)
     run.add_argument("--claude", type=Path, required=True)
     run.add_argument("--agent-python", type=Path, required=True)
-    run.add_argument("--agent-home", type=Path, required=True)
+    run.add_argument("--hide", type=Path, action="append", required=True)
+    run.add_argument("--show", type=Path, action="append", default=[])
+    run.add_argument("--tree-patch", type=Path)
     run.add_argument("--oracle-env-file", type=Path)
     run.add_argument("--solver-path", type=Path, action="append", default=[])
     run.add_argument("--env", action="append", default=[])
@@ -58,12 +61,13 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(oracle_env, dict) or not all(isinstance(v, str) for v in oracle_env.values()):
             raise SystemExit(f"--oracle-env-file {args.oracle_env_file}: expected a JSON object of strings")
     task = load_task(args.task, _pairs(args.input, "--input"))
+    sandbox = Sandbox(hidden=tuple(args.hide), shown=tuple(args.show))
     for model in args.model:
         adapter = ClaudeCodeAdapter(model=model, executable=args.claude)
         for condition in args.condition:
             setup = TrialSetup(output=args.output, condition=condition, omnid_repo=args.omnid_repo,
                                omnidriver_bin=args.omnidriver, agent_python=args.agent_python,
-                               agent_home=args.agent_home, solver_path=tuple(args.solver_path),
+                               sandbox=sandbox, tree_patch=args.tree_patch, solver_path=tuple(args.solver_path),
                                extra_env=_pairs(args.env, "--env"), oracle_env=oracle_env)
             for index in range(args.repeats):
                 record = run_trial(task, adapter, setup, index)

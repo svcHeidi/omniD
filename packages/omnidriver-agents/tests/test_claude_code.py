@@ -1,4 +1,5 @@
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -53,6 +54,24 @@ def test_the_declared_path_is_written_for_the_login_shell_to_source(tmp_path):
     assert env["CLAUDE_ENV_FILE"] == str(tmp_path / "trial" / "claude-env.sh")
     assert (tmp_path / "trial" / "claude-env.sh").read_text() == "export PATH='/a b:/c'\n"
     assert env["HOME"] == "/h"
+
+
+def test_the_agent_is_started_behind_the_launcher(tmp_path, monkeypatch):
+    started = []
+
+    class Process:
+        def __init__(self, argv, **kwargs):
+            started.append(argv)
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+    monkeypatch.setattr(subprocess, "Popen", Process)
+    work = tmp_path / "trial" / "work"
+    work.mkdir(parents=True)
+    adapter = ClaudeCodeAdapter("m", Path("/x/claude"))
+    adapter.run("p", None, work, {"PATH": "/bin"}, 1, launcher=["/x/sandbox", "-f", "p.sb"])
+    assert started == [["/x/sandbox", "-f", "p.sb", *adapter.command("p", None)]]
 
 
 FAKE_CLAUDE = """#!/bin/sh

@@ -8,7 +8,7 @@ import os
 import shlex
 import signal
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from . import AdapterResult
@@ -68,8 +68,10 @@ class ClaudeCodeAdapter:
     def version(self) -> str:
         return subprocess.run([str(self.executable), "--version"], capture_output=True, text=True).stdout.strip()
 
-    def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int) -> AdapterResult:
-        proc = subprocess.Popen(self.command(prompt, system), cwd=cwd, env=prepare_env(env, cwd), text=True,
+    def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int,
+            launcher: Sequence[str] = ()) -> AdapterResult:
+        argv = [*launcher, *self.command(prompt, system)]
+        proc = subprocess.Popen(argv, cwd=cwd, env=prepare_env(env, cwd), text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
         timed_out = False
         try:

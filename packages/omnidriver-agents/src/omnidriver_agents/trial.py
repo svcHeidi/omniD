@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -15,11 +16,13 @@ from pathlib import Path
 
 from .adapters import Adapter, AdapterResult
 from .guidance import load_guidance
+from .sandbox import Sandbox
 from .shims import write_shims
 from .task import Task
 from .tree import digest_tree, export_tree
 
 CONDITIONS = ("omnid", "bare")
+OMNID_WORD = re.compile("omnid", re.IGNORECASE)
 ORACLE_TIMEOUT = 600
 #: The omniD commands the ``omnid`` condition puts on the agent's PATH, found beside ``TrialSetup.omnidriver_bin``.
 SYSTEM_PATH = ("/usr/bin", "/bin")
@@ -36,10 +39,16 @@ class TrialSetup:
     omnid_repo: Path
     omnidriver_bin: Path
     agent_python: Path
-    agent_home: Path
+    sandbox: Sandbox
+    tree_patch: Path | None = None
     solver_path: tuple[Path, ...] = ()
     extra_env: dict[str, str] = field(default_factory=dict)
     oracle_env: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def omnid_environment(self) -> Path:
+        """The environment that installs ``omnidriver_bin``."""
+        return self.omnidriver_bin.parent.parent
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -87,13 +96,33 @@ def _omnidriver_on(path: str) -> list[str]:
     return sorted(name for name in names if shutil.which(name, path=path))
 
 
-def _installed_version(omnidriver_bin: Path) -> str | None:
-    """The version the environment of ``omnidriver_bin`` has installed, read from its distribution metadata by that
-    environment's own interpreter, so the harness imports nothing of omniD."""
-    done = subprocess.run([str(omnidriver_bin.parent / "python"), "-c",
-                           "from importlib.metadata import version; print(version('omnidriver'))"],
-                          capture_output=True, text=True)
+def _ask_environment(omnidriver_bin: Path, code: str) -> str | None:
+    """What ``code`` prints under the interpreter beside ``omnidriver_bin``, so the harness imports nothing of omniD."""
+    # -I keeps the harness's directory and PYTHONPATH out of the answer.
+    done = subprocess.run([str(omnidriver_bin.parent / "python"), "-I", "-c", code], capture_output=True, text=True)
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def _installed_version(omnidriver_bin: Path) -> str | None:
+    return _ask_environment(omnidriver_bin, "from importlib.metadata import version; print(version('omnidriver'))")
+
+
+def _check_isolation(task: Task, setup: TrialSetup) -> None:
+    sandbox, environment = setup.sandbox, setup.omnid_environment
+    sandbox.check()
+    for name, path in (("output", setup.output), ("task folder", task.folder), ("omnid_repo", setup.omnid_repo),
+                       ("omniD environment", environment)):
+        if not sandbox.hides(path):
+            raise ValueError(f"{name} {path} is not hidden from the agent")
+    imported = _ask_environment(setup.omnidriver_bin, "import omnidriver; print(omnidriver.__file__)")
+    if imported is None or not Path(os.path.realpath(imported)).is_relative_to(os.path.realpath(environment)):
+        raise ValueError(f"{environment} imports omnidriver from {imported}: an editable or foreign install would not "
+                         "be readable in the sandbox")
+    if task.solver_shell:
+        if sandbox.hides(Path(task.solver_shell)):
+            raise ValueError(f"the agent cannot read solver_shell {task.solver_shell}")
+        if OMNID_WORD.search(Path(task.solver_shell).read_text()):
+            raise ValueError(f"solver_shell {task.solver_shell} names omniD")
 
 
 def _field(data: dict, dotted: str):
@@ -116,7 +145,8 @@ def _strips_library_path(python: Path, platform: str) -> bool:
 
 def _write_solver_shell(path: Path, solver_shell: str, shims: Path) -> None:
     # The solver's shell puts its own programs first on PATH; the shims go back in front so every launch is logged.
-    path.write_text(f". {shlex.quote(solver_shell)}\nexport PATH={shlex.quote(str(shims))}:\"$PATH\"\n")
+    path.write_text(f". {shlex.quote(os.path.realpath(solver_shell))}\n"
+                    f"export PATH={shlex.quote(str(shims))}:\"$PATH\"\n")
 
 
 def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
@@ -140,9 +170,9 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     """Run ``task`` once under ``adapter`` in ``setup.condition`` and write its record."""
     if setup.condition not in CONDITIONS:
         raise ValueError(f"condition {setup.condition!r} is not one of {CONDITIONS}")
-    for name in ("output", "agent_home"):
-        if _inside_repository(getattr(setup, name)):
-            raise ValueError(f"{name} {getattr(setup, name)} is inside a git repository")
+    _check_isolation(task, setup)
+    if _inside_repository(setup.output):
+        raise ValueError(f"output {setup.output} is inside a git repository")
     if task.programs and _strips_library_path(setup.agent_python, sys.platform):
         raise ValueError(f"agent_python {setup.agent_python} is under System Integrity Protection, which strips "
                          "DYLD_* from what its shims start")
@@ -158,44 +188,52 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
             raise ValueError(f"{setup.omnidriver_bin.parent} holds no {absent}")
     omnid_commit = _git(setup.omnid_repo, "rev-parse", "HEAD")
     omnid_dirty = bool(_git(setup.omnid_repo, "status", "--porcelain"))
-    folder = setup.output / uuid.uuid4().hex
-    work, shims, tools, omnid_bin = folder / "work", folder / "shims", folder / "tools", folder / "omnid-bin"
-    work.mkdir(parents=True)
-    setup.agent_home.mkdir(parents=True, exist_ok=True)
-    tools.mkdir()
-    omnid_bin.mkdir()
+    # The sandbox allows real paths only, so everything handed to the agent is spelled that way.
+    folder = Path(os.path.realpath(setup.output)) / uuid.uuid4().hex
+    agent = folder / "agent"
+    work, home, tmp, shims, tools = (agent / name for name in ("work", "home", "tmp", "shims", "tools"))
+    for directory in (work, home, tmp, tools):
+        directory.mkdir(parents=True)
     for name in ("python3", "python"):
         (tools / name).symlink_to(setup.agent_python)
-    for name in ENTRY_POINTS:
-        (omnid_bin / name).symlink_to(setup.omnidriver_bin.parent / name)
-    launches = folder / "launches.jsonl"
+    entry_points = Path(os.path.realpath(setup.omnidriver_bin.parent))
+    grader_bin, omnid_bin = folder / "grader-bin", agent / "omnid-bin"
+    for bin_dir in (grader_bin, omnid_bin) if setup.condition == "omnid" else (grader_bin,):
+        bin_dir.mkdir()
+        for name in ENTRY_POINTS:
+            (bin_dir / name).symlink_to(entry_points / name)
+    launches = agent / "launches.jsonl"
     write_shims(shims, task.programs, launches, setup.agent_python)
     brief = task.brief
     if task.solver_shell:
-        _write_solver_shell(folder / "solver-shell.sh", task.solver_shell, shims)
-        brief = brief.replace("{solver_shell}", str(folder / "solver-shell.sh"))
+        _write_solver_shell(agent / "solver-shell.sh", task.solver_shell, shims)
+        brief = brief.replace("{solver_shell}", str(agent / "solver-shell.sh"))
     tree_commit = tree_before = None
     if task.tree:
         tree_commit = export_tree(Path(task.tree["git_dir"]), task.tree["ref"], work / "tree")
         tree_before = digest_tree(work / "tree")
-    agent_path = [str(shims), str(tools), *map(str, setup.solver_path)]
+    agent_path = [str(shims), str(tools), *map(os.path.realpath, setup.solver_path)]
     if setup.condition == "omnid":
         agent_path.append(str(omnid_bin))
-    env = {**setup.extra_env, "HOME": str(setup.agent_home), "SHELL": "/bin/bash",
+    env = {**setup.extra_env, "HOME": str(home), "TMPDIR": str(tmp), "SHELL": "/bin/bash",
            "PATH": os.pathsep.join([*agent_path, *SYSTEM_PATH])}
     guidance = load_guidance(setup.omnid_repo, task.role) if setup.condition == "omnid" else None
+    profile = folder / "sandbox.sb"
+    shown = [setup.omnid_environment] if setup.condition == "omnid" else []
+    profile.write_text(setup.sandbox.profile(also_shown=shown, writable=agent))
     harness_error = None
     start = time.monotonic()
     try:
         result = adapter.run(brief.replace("{trial}", str(work)), guidance.text if guidance else None,
-                             work, env, task.wall_seconds)
+                             work, env, task.wall_seconds, launcher=setup.sandbox.launcher(profile))
     except Exception as exc:
         harness_error = f"adapter: {exc!r}"
         result = AdapterResult(final_text="", transcript=[], turns=0, cost_usd=None, is_error=True)
     seconds = round(time.monotonic() - start, 3)
     verdict = {}
     try:
-        verdict = _judge(task, work, {**env, **setup.oracle_env, "PATH": os.pathsep.join([str(omnid_bin), env["PATH"]])})
+        oracle_path = os.pathsep.join([str(grader_bin), env["PATH"]])
+        verdict = _judge(task, work, {**env, **setup.oracle_env, "PATH": oracle_path})
     except Exception as exc:
         harness_error = harness_error or f"oracle: {exc!r}"
     with (folder / "transcript.jsonl").open("w") as f:

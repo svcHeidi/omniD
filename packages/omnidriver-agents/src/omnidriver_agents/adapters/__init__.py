@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -25,4 +26,5 @@ class Adapter(Protocol):
 
     def version(self) -> str: ...
 
-    def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int) -> AdapterResult: ...
+    def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int,
+            launcher: Sequence[str] = ()) -> AdapterResult: ...

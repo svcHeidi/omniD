@@ -19,8 +19,8 @@ class FakeAdapter:
     def version(self):
         return "fake-1"
 
-    def run(self, prompt, system, cwd, env, wall_seconds):
-        self.calls.append({"prompt": prompt, "system": system, "env": env})
+    def run(self, prompt, system, cwd, env, wall_seconds, launcher=()):
+        self.calls.append({"prompt": prompt, "system": system, "cwd": cwd, "env": env, "launcher": list(launcher)})
         if self.error:
             raise self.error
         transcript = []

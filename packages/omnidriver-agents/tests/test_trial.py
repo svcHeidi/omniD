@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from omnidriver_agents import trial
+from omnidriver_agents.sandbox import Sandbox
 from omnidriver_agents.task import Oracle, Task
 from omnidriver_agents.trial import TrialSetup, _git, _refusals, run_trial
 
@@ -21,7 +23,7 @@ def _task(tmp_path, argv=None):
     (tmp_path / "oracle.py").write_text(ORACLE)
     argv = argv or (sys.executable, str(tmp_path / "oracle.py"), "{trial}")
     return Task(id="t", role="runner", brief="go", programs=("solver",), tree=None, wall_seconds=60,
-                oracle=Oracle(tuple(argv), "status", ("passed",)), digest="d" * 64)
+                oracle=Oracle(tuple(argv), "status", ("passed",)), digest="d" * 64, folder=tmp_path)
 
 
 def _repo(tmp_path):
@@ -45,20 +47,27 @@ def _python(tmp_path, exit_code, name="python"):
     return path
 
 
+def _environment_python(tmp_path, imported):
+    """The omniD environment's interpreter: it reports ``imported`` as omniD's file, and a version."""
+    python = tmp_path / "venv" / "bin" / "python"
+    python.write_text(f"#!/bin/sh\ncase \"$*\" in *omnidriver.__file__*) echo {shlex.quote(str(imported))};; "
+                      "*) echo 9.9.9;; esac\n")
+    python.chmod(0o755)
+
+
 def _setup(tmp_path, condition, **over):
-    omnid_bin = tmp_path / "venv-bin"
-    omnid_bin.mkdir(exist_ok=True)
+    omnid_bin = tmp_path / "venv" / "bin"
+    omnid_bin.mkdir(parents=True, exist_ok=True)
     (omnid_bin / "omnidriver").write_text(
         "#!/bin/sh\necho '{\"status\": \"failed\", \"code\": \"x\", \"error\": \"x\"}'\n")
     (omnid_bin / "omnidriver-verify").write_text("#!/bin/sh\necho '{\"status\": \"ok\"}'\n")
-    (omnid_bin / "python").write_text("#!/bin/sh\necho 9.9.9\n")
-    for name in ("omnidriver", "omnidriver-verify", "python"):
-        (omnid_bin / name).chmod(0o755)
     (omnid_bin / "pytest").write_text("#!/bin/sh\n")
-    (omnid_bin / "pytest").chmod(0o755)
+    for name in ("omnidriver", "omnidriver-verify", "pytest"):
+        (omnid_bin / name).chmod(0o755)
+    _environment_python(tmp_path, os.path.realpath(tmp_path / "venv/lib/omnidriver/__init__.py"))
     fields = dict(output=tmp_path / "out", condition=condition, omnid_repo=_repo(tmp_path),
                   omnidriver_bin=omnid_bin / "omnidriver", agent_python=_python(tmp_path, 1),
-                  agent_home=tmp_path / "home")
+                  sandbox=Sandbox(hidden=(tmp_path,), shown=(tmp_path / "solver",), platform="darwin"))
     return TrialSetup(**{**fields, **over})
 
 
@@ -99,9 +108,9 @@ def test_both_conditions_get_the_supplied_python_and_a_shim_that_cannot_import_o
         interpreter = adapter.outputs[0].strip()[2:]
         assert interpreter == str(setup.agent_python)
         assert subprocess.run([interpreter, "-c", "import omnidriver"]).returncode != 0
-        assert adapter.outputs[1].strip() == str(folder / "tools/python3")
-        assert adapter.outputs[2].strip() == str(folder / "tools/python")
-        assert (folder / "tools/python3").resolve() == setup.agent_python.resolve()
+        assert adapter.outputs[1].strip() == str(folder / "agent/tools/python3")
+        assert adapter.outputs[2].strip() == str(folder / "agent/tools/python")
+        assert (folder / "agent/tools/python3").resolve() == setup.agent_python.resolve()
 
 
 def test_an_agent_python_that_imports_omnidriver_is_refused(tmp_path, fake_adapter):
@@ -119,13 +128,14 @@ def test_a_solver_started_after_the_solver_shell_still_goes_through_its_shim(tmp
     real.mkdir()
     (real / "solver").write_text("#!/bin/sh\necho solved\n")
     (real / "solver").chmod(0o755)
-    (tmp_path / "env.sh").write_text(f"export PATH={real}:$PATH\n")
+    (tmp_path / "solver").mkdir()
+    (tmp_path / "solver/env.sh").write_text(f"export PATH={real}:$PATH\n")
     task = _task(tmp_path)
-    task = Task(**{**task.__dict__, "brief": "source {solver_shell}", "solver_shell": str(tmp_path / "env.sh")})
+    task = Task(**{**task.__dict__, "brief": "source {solver_shell}", "solver_shell": str(tmp_path / "solver/env.sh")})
     adapter = fake_adapter(commands=[". ../solver-shell.sh && solver"])
     record = run_trial(task, adapter, _setup(tmp_path, "bare", agent_python=_base_python()), 0)
     folder = _folder(tmp_path)
-    assert adapter.calls[0]["prompt"] == f"source {folder / 'solver-shell.sh'}"
+    assert adapter.calls[0]["prompt"] == f"source {folder / 'agent/solver-shell.sh'}"
     assert adapter.outputs == ["solved\n"]
     assert record["launches"] == 1 and record["failed_launches"] == 0
 
@@ -142,10 +152,11 @@ def test_omnid_puts_only_the_omnid_entry_points_on_the_path(tmp_path, fake_adapt
                                      "command -v omnidriver-verify"])
     run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
     folder = _folder(tmp_path)
-    assert adapter.outputs == ["none\n", f"{folder}/tools/python3\n", f"{folder}/omnid-bin/omnidriver\n",
-                               f"{folder}/omnid-bin/omnidriver-verify\n"]
-    assert (folder / "omnid-bin/omnidriver").is_symlink()
-    assert sorted(p.name for p in (folder / "omnid-bin").iterdir()) == ["omnidriver", "omnidriver-verify"]
+    agent = folder / "agent"
+    assert adapter.outputs == ["none\n", f"{agent}/tools/python3\n", f"{agent}/omnid-bin/omnidriver\n",
+                               f"{agent}/omnid-bin/omnidriver-verify\n"]
+    assert (agent / "omnid-bin/omnidriver").is_symlink()
+    assert sorted(p.name for p in (agent / "omnid-bin").iterdir()) == ["omnidriver", "omnidriver-verify"]
 
 
 def test_omnid_refuses_an_install_that_lacks_an_entry_point(tmp_path, fake_adapter):
@@ -156,7 +167,7 @@ def test_omnid_refuses_an_install_that_lacks_an_entry_point(tmp_path, fake_adapt
 
 
 def test_bare_refuses_a_solver_path_that_resolves_omnidriver(tmp_path, fake_adapter):
-    setup = _setup(tmp_path, "bare", solver_path=(tmp_path / "venv-bin",))
+    setup = _setup(tmp_path, "bare", solver_path=(tmp_path / "venv" / "bin",))
     with pytest.raises(ValueError, match="omnidriver"):
         run_trial(_task(tmp_path), fake_adapter(), setup, 0)
 
@@ -170,21 +181,112 @@ def test_the_record_names_the_omnid_that_ran_and_the_mentions_of_its_repository(
     assert record["omnid_repo_mentions"] == 1
 
 
-def test_the_agent_gets_a_dedicated_home_and_a_fixed_shell(tmp_path, fake_adapter):
+def test_bare_has_no_omnid_commands_anywhere_the_agent_can_see(tmp_path, fake_adapter):
+    run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, "bare"), 0)
+    agent = _folder(tmp_path) / "agent"
+    assert not [p for p in agent.rglob("*") if p.name.startswith("omnidriver")]
+    assert (_folder(tmp_path) / "grader-bin" / "omnidriver").is_symlink()
+
+
+def test_each_trial_gets_an_empty_home_and_its_own_tmp_inside_the_agent_folder(tmp_path, fake_adapter):
     adapter = fake_adapter()
-    setup = _setup(tmp_path, "bare", extra_env={"HOME": "/evil", "DYLD_LIBRARY_PATH": "/lib"})
+    setup = _setup(tmp_path, "bare", extra_env={"HOME": "/evil", "TMPDIR": "/evil", "DYLD_LIBRARY_PATH": "/lib"})
     run_trial(_task(tmp_path), adapter, setup, 0)
-    env = adapter.calls[0]["env"]
-    assert (env["HOME"], env["SHELL"], env["DYLD_LIBRARY_PATH"]) == (str(setup.agent_home), "/bin/bash", "/lib")
+    agent, env = _folder(tmp_path) / "agent", adapter.calls[0]["env"]
+    assert env["HOME"] == str(agent / "home") and env["TMPDIR"] == str(agent / "tmp")
+    assert (env["SHELL"], env["DYLD_LIBRARY_PATH"]) == ("/bin/bash", "/lib")
+    assert list((agent / "home").iterdir()) == [] and (agent / "tmp").is_dir()
 
 
-@pytest.mark.parametrize("which", ["output", "agent_home"])
-def test_a_folder_inside_a_repository_is_refused(tmp_path, fake_adapter, which):
+def test_every_path_handed_to_the_agent_is_a_real_one(tmp_path, fake_adapter):
+    (tmp_path / "solver/bin").mkdir(parents=True)
+    (tmp_path / "solver/env.sh").write_text("")
+    (tmp_path / "link").symlink_to(tmp_path)
+    link = tmp_path / "link"
+    task = _task(tmp_path)
+    task = Task(**{**task.__dict__, "brief": "{solver_shell} {trial}", "solver_shell": str(link / "solver/env.sh")})
+    setup = _setup(tmp_path, "omnid", output=link / "out", solver_path=(link / "solver/bin",),
+                   omnidriver_bin=link / "venv/bin/omnidriver")
+    adapter = fake_adapter()
+    run_trial(task, adapter, setup, 0)
+    call, real = adapter.calls[0], os.path.realpath
+    agent = _folder(tmp_path) / "agent"
+    handed = [call["env"]["HOME"], call["env"]["TMPDIR"], str(call["cwd"]), *call["env"]["PATH"].split(os.pathsep),
+              *call["prompt"].split()]
+    assert handed == [real(p) for p in handed]
+    assert real(tmp_path / "solver/env.sh") in (agent / "solver-shell.sh").read_text()
+    assert str((agent / "omnid-bin/omnidriver").readlink()) == real(tmp_path / "venv/bin/omnidriver")
+
+
+def test_the_agent_is_started_under_the_trial_profile(tmp_path, fake_adapter):
+    adapter = fake_adapter()
+    run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
+    folder = _folder(tmp_path)
+    assert adapter.calls[0]["launcher"] == ["/usr/bin/sandbox-exec", "-f", str(folder / "sandbox.sb")]
+    profile = (folder / "sandbox.sb").read_text()
+    assert f'(allow file-read* file-write* (subpath "{os.path.realpath(folder / "agent")}"))' in profile
+
+
+def test_the_omnid_environment_is_shown_in_omnid_only(tmp_path, fake_adapter):
+    for condition in ("omnid", "bare"):
+        run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, condition), 0)
+    profiles = {json.loads((f / "task_record.json").read_text())["condition"]: (f / "sandbox.sb").read_text()
+                for f in (tmp_path / "out").iterdir()}
+    env_root = os.path.realpath(_setup(tmp_path, "omnid").omnidriver_bin.parent.parent)
+    assert f'(allow file-read* (subpath "{env_root}"))' in profiles["omnid"]
+    assert env_root not in profiles["bare"]
+
+
+@pytest.mark.parametrize("which", ["output", "task folder", "omnid_repo", "omniD environment"])
+def test_a_location_the_sandbox_does_not_hide_is_refused(tmp_path, tmp_path_factory, fake_adapter, which):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    task, over = _task(tmp_path), {}
+    if which == "output":
+        over["output"] = elsewhere / "out"
+    elif which == "task folder":
+        task = Task(**{**task.__dict__, "folder": elsewhere})
+    elif which == "omnid_repo":
+        over["omnid_repo"] = _repo(elsewhere)
+    else:
+        over["sandbox"] = Sandbox(hidden=(tmp_path,), shown=(tmp_path / "venv",), platform="darwin")
+    with pytest.raises(ValueError, match=f"{which} .* is not hidden"):
+        run_trial(task, fake_adapter(), _setup(tmp_path, "bare", **over), 0)
+    assert not (tmp_path / "out").exists()
+
+
+def test_an_unsupported_platform_is_refused_in_both_conditions(tmp_path, fake_adapter):
+    for condition in ("omnid", "bare"):
+        setup = _setup(tmp_path, condition, sandbox=Sandbox(hidden=(tmp_path,), platform="linux"))
+        with pytest.raises(ValueError, match="linux"):
+            run_trial(_task(tmp_path), fake_adapter(), setup, 0)
+
+
+def test_an_omnid_environment_that_imports_from_outside_itself_is_refused(tmp_path, fake_adapter):
+    setup = _setup(tmp_path, "omnid")
+    _environment_python(tmp_path, tmp_path / "repo/omnidriver/__init__.py")
+    with pytest.raises(ValueError, match="editable"):
+        run_trial(_task(tmp_path), fake_adapter(), setup, 0)
+
+
+@pytest.mark.parametrize("name, text, reason", [("env.sh", "", "cannot read"),
+                                                ("solver/env.sh", "# Pass to OmniDriver\n", "names omniD")])
+def test_a_solver_shell_the_agent_cannot_read_or_that_names_omnid_is_refused(tmp_path, fake_adapter, name, text,
+                                                                             reason):
+    shell = tmp_path / name
+    shell.parent.mkdir(exist_ok=True)
+    shell.write_text(text)
+    task = _task(tmp_path)
+    task = Task(**{**task.__dict__, "solver_shell": str(shell)})
+    with pytest.raises(ValueError, match=reason):
+        run_trial(task, fake_adapter(), _setup(tmp_path, "bare"), 0)
+
+
+def test_an_output_folder_inside_a_repository_is_refused(tmp_path, fake_adapter):
     root = tmp_path / "gitroot"
     root.mkdir()
     subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-    setup = _setup(tmp_path, "bare", **{which: root / "inside"})
-    with pytest.raises(ValueError, match=which):
+    setup = _setup(tmp_path, "bare", output=root / "inside")
+    with pytest.raises(ValueError, match="inside a git repository"):
         run_trial(_task(tmp_path), fake_adapter(), setup, 0)
 
 
