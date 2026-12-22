@@ -13,10 +13,10 @@ def _enum(path: str, values: tuple[str, ...]) -> DictEntry:
     return DictEntry(driver_path=path, description="", value_kind="enum", enum_values=values)
 
 
-def _report(values: tuple[str, ...], mode: str = "strict", registrations=_REGISTRATIONS) -> dict:
+def _report(values: tuple[str, ...], mode: str = "strict", registrations=_REGISTRATIONS, **rule) -> dict:
     return runtime_selection_report(
         registrations, entries=(_enum("ionicModel", values),),
-        mapping={"by_path": {"ionicModel": {"base": "ionicModel", "mode": mode}}},
+        mapping={"by_path": {"ionicModel": {"base": "ionicModel", "mode": mode, **rule}}},
     )
 
 
@@ -39,6 +39,7 @@ def test_a_menu_value_no_table_registers_is_a_disagreement_unless_polymorphic():
         "ionicModel: menu lists ['Gone'], which ionicModel does not register",
     ]
     assert _report(("Stewart", "TNNP", "Gone"), mode="polymorphic")["disagreements"] == []
+    assert _report(("Stewart", "TNNP", "none"), also=["none"])["disagreements"] == []
     assert _report(("TNNP",), registrations={})["disagreements"] == [
         "ionicModel: menu drawn from ionicModel, but no addToRunTimeSelectionTable(ionicModel, ...) exists",
     ]

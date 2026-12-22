@@ -2002,9 +2002,9 @@ def catalog_report(
                     f"{entry.driver_path}: catalogue value_kind {entry.value_kind!r}; the C++ reads "
                     + ", ".join(sorted({f"{read.type} ({read.file}:{read.line})" for read in typed}))
                 )
-            if entry.required and reads and all(read.default is not None for read in reads):
+            if (entry.required or entry.required_when) and reads and all(read.default is not None for read in reads):
                 disagreements.append(
-                    f"{entry.driver_path}: catalogue says required; the C++ gives it a default ("
+                    f"{entry.driver_path}: catalogue says required{'' if entry.required else ' when a selector asks for it'}; the C++ gives it a default ("
                     + ", ".join(sorted({f"{read.default} at {read.file}:{read.line}" for read in reads})) + ")"
                 )
             catalogued_default = _default_value(entry.default, cxx=False) if entry.default else None
@@ -2108,7 +2108,7 @@ def registered_menus(reviewed: dict, scan: Scan, entries: Iterable) -> dict[str,
     by_path = reviewed.get("runtime_selection", {}).get("by_path", {})
     listed = {entry.driver_path: entry.enum_values for entry in entries}
     return {
-        path: frozenset(scan.registrations.get(rule["base"], {})) | (
+        path: frozenset(scan.registrations.get(rule["base"], {})) | frozenset(rule.get("also", ())) | (
             frozenset(listed.get(path, ())) if rule.get("mode") == "polymorphic" else frozenset()
         )
         for path, rule in by_path.items() if rule.get("mode") != "subset"

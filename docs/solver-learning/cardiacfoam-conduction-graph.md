@@ -141,7 +141,7 @@ A coupling is `domainCouplings.<name>` with `electroDomainCoupler` and
   `w/(R*V_sphere)` on the cell's own `Vm`, for both tissue algorithms. In
   `bidirectional` mode the tissue receives exactly the current the network
   solved, whatever the scheme, and the network loses it from the node volume
-  `pi rho^2 L`, `rho` being `purkinjeFibreRadius`, which that mode requires.
+  `pi rho^2 L`, `rho` being `purkinjeFibreRadius` (2e-5 m when absent).
   Native main (PR #51) applied the current to the network without a volume,
   and its implicit scheme was explicit for the explicit tissue; the
   measurements before and after PR #53's fixes are in

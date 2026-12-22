@@ -18,7 +18,9 @@ selects actions.
    abstraction; add to core only for a reproduced generic defect. For
    OpenFOAM dictionaries and utilities, start from the scan
    (`omnidriver catalog --uncatalogued`, `--unread`) and keep the catalogue
-   and manifests against it. Do not hand-copy keys the scan can list.
+   and manifests against it. Do not hand-copy keys the scan can list. An entry
+   refuses only what the solver refuses: a key the solver defaults is optional,
+   with that `default`.
 5. Validate with `omnidriver plan --strict`, a focused native run with
    explicitly named inputs, and `omnidriver check` on the record's
    conformance study.

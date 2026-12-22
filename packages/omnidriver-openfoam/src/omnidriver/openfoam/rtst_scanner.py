@@ -157,8 +157,9 @@ def runtime_selection_report(
 
     ``registrations`` is ``{base: {registered name: derived class}}``;
     ``mapping`` is the reviewed ``runtime_selection`` section: ``by_path``
-    (``driver_path`` -> ``{"base", "mode"}``), ``not_runtime_selected``
-    (``driver_path`` -> why) and ``internal_bases`` (base -> why). A menu
+    (``driver_path`` -> ``{"base", "mode"}``, and ``also``: words the selector
+    takes without the table), ``not_runtime_selected`` (``driver_path`` -> why)
+    and ``internal_bases`` (base -> why). A menu
     value no table registers, a mapped table that no longer exists, an
     unclassified enum or a stale mapping entry is a contradiction; a name a
     table registers that the menu lacks, and a table nothing maps, are
@@ -185,11 +186,12 @@ def runtime_selection_report(
             disagreements.append(f"{path}: menu drawn from {base}, but no addToRunTimeSelectionTable({base}, ...) exists")
         else:
             registered = set(registrations[base])
+            offered = registered | set(rule.get("also", ()))
             catalogued = set(enums[path].enum_values)
-            values[path] = sorted(registered)
-            if mode != "polymorphic" and catalogued - registered:
+            values[path] = sorted(offered)
+            if mode != "polymorphic" and catalogued - offered:
                 disagreements.append(
-                    f"{path}: menu lists {sorted(catalogued - registered)}, which {base} does not register"
+                    f"{path}: menu lists {sorted(catalogued - offered)}, which {base} does not register"
                 )
             if mode != "subset":
                 uncatalogued += [

@@ -15,8 +15,7 @@ from omnidriver.core.planning_types import StrictDiagnostic, diagnostic
 _SRC = "src/electroModels/"
 _DOMAIN = _SRC + "electroDomains/myocardiumDomain/"
 _MONODOMAIN = _SRC + "myocardiumModels/monodomainSolver/monodomainSolver.C"
-_INTEGRATOR = "src/cellOdeModels/cellIntegrators/cellIntegrator.C"
-_INTEGRATOR_HEADER = "src/cellOdeModels/cellIntegrators/cellIntegrator.H"
+_BATCHED = "src/ionicModels/ionicModel/"
 _TEMPORAL_README = "tutorials/manufacturedSolutions/monodomain/cube/setup/studies/temporalConvergence/README.md"
 
 
@@ -45,8 +44,8 @@ TIME_COUPLING_SCHEME: Final = {
     "sbdf2": _claim(
         [
             _source(
-                _DOMAIN + "myocardiumDomain.H", "Is there enough Iion history for the second-order source extrapolation?",
-                "sbdf2 extrapolates the ionic current at the end of the step from its two previous levels",
+                _DOMAIN + "myocardiumDomain.H", "return usesSbdf2Scheme() && stepsThisRun() >= 3;",
+                "sbdf2 extrapolates the ionic current from the third step of the run, once it has two previous levels",
             ),
             _source(
                 _DOMAIN + "myocardiumDomain.C", "supports both second-order couplings",
@@ -118,24 +117,25 @@ SOLUTION_ALGORITHM: Final = {
 ODE_FIXED_STEP: Final = {
     "euler": _claim(
         [
-            _source(_INTEGRATOR, 'if (name == "euler") return cellComponentIntegrator::euler;', "the method is the explicit Euler step"),
+            _source(_BATCHED + "batchedKernelExecution.H", "kernel.dtSubstep*scratch.rateValues[stateI];", "the method is the explicit Euler step"),
             {"kind": "method", "claim": "formal_order", "reading": "the first order is the explicit Euler method's own; the source states no order"},
         ],
         formal_order={"time": 1},
     ),
     "RL1": _claim(
         [_source(
-            _INTEGRATOR_HEADER, "// euler, RL1 (rushLarsen) and RL2 (rushLarsen2) in ODESolver.",
-            "RL1 is the Rush-Larsen update: a state takes the exponential update where the model supplies its gate "
-            "coefficients, every other state the explicit Euler step; the source states no order",
+            _BATCHED + "batchedKernelExecution.H", "result[stateI] = rushLarsenStep(y0, steadyState, tau, dt);",
+            "RL1 is the Rush-Larsen update: the gates, and the fast and coupled states a model marks, take an exponential "
+            "or linearly implicit update, every other state the explicit Euler step; the source states no order",
         )],
         conditions=[
-            "only the states whose model supplies gate coefficients take the exponential update; the others take the explicit Euler step",
+            "a batched ionic model only",
+            "only the gates and the states a model marks as fast or coupled avoid the explicit Euler step",
         ],
     ),
     "RL2": _claim(
         [
-            _source(_INTEGRATOR_HEADER, "integrated by the batched ionic kernels only", "only a batched ionic model runs RL2"),
+            _source(_BATCHED + "batchedIonicModel.H", '{cellOdeMethods::rushLarsen2, "RL2"}', "only a batched ionic model offers RL2"),
             _source(
                 "CHANGELOG.md", "second-order Rush–Larsen, for an ionic model integrated on its own",
                 "the authors state RL2 second order in time, for an ionic model integrated without an active-tension model",

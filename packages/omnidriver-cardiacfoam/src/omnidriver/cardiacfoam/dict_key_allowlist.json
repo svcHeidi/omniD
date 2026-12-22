@@ -13,7 +13,7 @@
       "electroRegion",
       "solidRegion"
     ],
-    "read by cellIntegrationPlan::settings from the ODESolver block of the dictionary each cell model is built from, which reaches it through a struct member the scan does not follow": [
+    "read from the ODESolver block of the dictionary each cell model is built from, which reaches it through a struct member the scan does not follow": [
       "$ACTIVE_TENSION.ODESolver.absTol",
       "$ACTIVE_TENSION.ODESolver.maxSteps",
       "$ACTIVE_TENSION.ODESolver.relTol",
@@ -62,7 +62,7 @@
     ]
   },
   "runtime_selection": {
-    "description": "Which C++ selection table (addToRunTimeSelectionTable) each catalogue enum draws its menu from. by_path: the table and how the menu relates to it (strict: the same names; subset: a curated part; polymorphic: several tables share the selector). not_runtime_selected: enums whose values are plain words. internal_bases: tables no catalogue enum selects directly.",
+    "description": "Which C++ selection table (addToRunTimeSelectionTable) each catalogue enum draws its menu from. by_path: the table and how the menu relates to it (strict: the same names; subset: a curated part; polymorphic: several tables share the selector); also: the words the selector takes without a table lookup. not_runtime_selected: enums whose values are plain words. internal_bases: tables no catalogue enum selects directly.",
     "by_path": {
       "electroMechanicalModel": {
         "base": "electroMechanicalModel",
@@ -94,16 +94,19 @@
       },
       "verificationModel.type": {
         "base": "electroVerificationModel",
-        "mode": "polymorphic"
+        "mode": "polymorphic",
+        "also": ["none"]
       },
       "<network>.verificationModel.type": {
         "base": "graphVerificationModel",
         "mode": "strict",
+        "also": ["none"],
         "why": "The Purkinje graph and the PVJ coupling each have their own verifier table, separate from the myocardium-side electroVerificationModel."
       },
       "<network>.coupling.verificationModel.type": {
         "base": "couplingVerificationModel",
-        "mode": "strict"
+        "mode": "strict",
+        "also": ["none"]
       },
       "<domain>.ecgSolver": {
         "base": "ecgSolver",
@@ -112,11 +115,13 @@
       "<domain>.ecgVerificationModel": {
         "base": "ecgVerificationModel",
         "mode": "polymorphic",
+        "also": ["none"],
         "why": "ecgVerificationModel.H declares a runtime selection table; the bath/pseudo/eikonal verifiers register against the same base."
       },
       "<domain>.verificationModel.type": {
         "base": "ecgVerificationModel",
         "mode": "strict",
+        "also": ["none"],
         "why": "ecgVerificationModel.C reads verificationModel.type (lookupOrDefault<word>, 'none' when absent)."
       },
       "<network>.conductionSystemSolver": {
