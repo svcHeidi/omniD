@@ -40,6 +40,12 @@ class FakeAdapter:
 
 
 @pytest.fixture
+def tmp_path(tmp_path_factory):
+    # pytest names the folder after the test, and a bare trial is refused under a path that names omniD.
+    return tmp_path_factory.mktemp("trial")
+
+
+@pytest.fixture
 def fake_adapter():
     return FakeAdapter
 

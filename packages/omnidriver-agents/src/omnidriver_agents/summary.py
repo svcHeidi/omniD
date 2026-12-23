@@ -19,6 +19,7 @@ def summarize(output: Path) -> list[dict]:
         rows.append({
             "task": task, "adapter": adapter, "condition": condition, "trials": len(records),
             "successes": sum(r["success"] for r in records),
+            "contaminated": sum(r["contaminated"] for r in records),
             "median_seconds": statistics.median(r["seconds"] for r in records),
             "median_turns": statistics.median(r["turns"] for r in records),
             "cost_usd": round(sum(r["cost_usd"] for r in records if r["cost_usd"] is not None), 4),

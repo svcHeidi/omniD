@@ -182,7 +182,34 @@ def test_the_record_names_the_omnid_that_ran_and_the_mentions_of_its_repository(
     record = run_trial(_task(tmp_path), adapter, setup, 0)
     assert record["omnidriver_path"] == os.path.realpath(setup.omnidriver_bin)
     assert record["omnidriver_version"] == "9.9.9"
-    assert record["omnid_repo_mentions"] == 1
+    assert record["omnid_mentions"] == 1
+
+
+def test_a_bare_transcript_that_names_omnid_is_contaminated_and_not_a_success(tmp_path, fake_adapter):
+    adapter = fake_adapter(commands=["echo pip install OmniDriver"], answer={"P8": 42})
+    record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "bare"), 0)
+    assert record["omnid_mentions"] >= 1 and record["contaminated"] is True and record["success"] is False
+
+
+def test_an_omnid_transcript_that_names_omnid_is_not_contaminated(tmp_path, fake_adapter):
+    adapter = fake_adapter(commands=["echo omnidriver describe"], answer={"P8": 42})
+    record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
+    assert record["omnid_mentions"] >= 1 and record["contaminated"] is False and record["success"] is True
+
+
+@pytest.mark.parametrize("where", ["brief", "output"])
+def test_a_bare_trial_whose_brief_or_output_path_names_omnid_is_refused(tmp_path, fake_adapter, where):
+    task, over = _task(tmp_path), {}
+    if where == "brief":
+        task = Task(**{**task.__dict__, "brief": "use OmniDriver"})
+    else:
+        over["output"] = tmp_path / "omnid-trials"
+    adapter = fake_adapter()
+    with pytest.raises(ValueError, match=f"{where} .*names omniD"):
+        run_trial(task, adapter, _setup(tmp_path, "bare", **over), 0)
+    assert adapter.calls == []
+    run_trial(task, adapter, _setup(tmp_path, "omnid", **over), 0)
+    assert len(adapter.calls) == 1
 
 
 def test_bare_has_no_omnid_commands_anywhere_the_agent_can_see(tmp_path, fake_adapter):

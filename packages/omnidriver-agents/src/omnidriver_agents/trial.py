@@ -83,9 +83,10 @@ def _refusals(transcript: list[dict]) -> int:
 
 
 def _mentions(transcript: list[dict], repo: Path) -> int:
-    """Events of the transcript that name the omniD repository by either spelling of its path."""
+    """Events of the transcript that name omniD, or its repository by either spelling of the path."""
     spellings = {str(repo), str(repo.resolve())}
-    return sum(1 for event in transcript if any(path in json.dumps(event) for path in spellings))
+    texts = [json.dumps(event) for event in transcript]
+    return sum(1 for text in texts if names_omnid(text) or any(path in text for path in spellings))
 
 
 def _omnidriver_on(path: str) -> list[str]:
@@ -111,6 +112,10 @@ def _installed_version(omnidriver_bin: Path) -> str | None:
 def _check_isolation(task: Task, setup: TrialSetup) -> None:
     sandbox, environment = setup.sandbox, setup.omnid_environment
     sandbox.check()
+    if setup.condition == "bare":
+        for name, text in (("brief", task.brief), ("output", os.path.realpath(setup.output))):
+            if names_omnid(text):
+                raise ValueError(f"{name} {text!r} of a bare trial names omniD")
     protected = (("output", setup.output), ("task folder", task.folder), ("omnid_repo", setup.omnid_repo))
     for name, path in (*protected, ("omniD environment", environment)):
         if not sandbox.hides(path):
@@ -285,6 +290,8 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     with (folder / "transcript.jsonl").open("w") as f:
         f.writelines(json.dumps(e) + "\n" for e in result.transcript)
     launch_lines = launches.read_text().splitlines() if launches.exists() else []
+    mentions = _mentions(result.transcript, setup.omnid_repo)
+    contaminated = setup.condition == "bare" and mentions > 0
     record = {
         "task": task.id, "task_digest": task.digest, "role": task.role, "condition": setup.condition,
         "adapter": adapter.name, "adapter_version": adapter.version(), "index": index,
@@ -293,7 +300,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "omnid_commit": omnid_commit, "omnid_dirty": omnid_dirty,
         "omnidriver_path": os.path.realpath(setup.omnidriver_bin),
         "omnidriver_version": _installed_version(setup.omnidriver_bin),
-        "omnid_repo_mentions": _mentions(result.transcript, setup.omnid_repo),
+        "omnid_mentions": mentions, "contaminated": contaminated,
         "guidance": [list(f) for f in guidance.files] if guidance else [],
         "seconds": seconds, "turns": result.turns, "cost_usd": result.cost_usd, "usage": result.usage,
         "is_error": result.is_error, "timed_out": result.timed_out, "undecodable_lines": result.undecodable_lines,
@@ -304,7 +311,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "tree_commit": tree_commit, "tree_patch": tree_patch, "tree_before": tree_before,
         "tree_after": digest_tree(work / "tree") if task.tree else None,
         "oracle": verdict, "harness_error": harness_error,
-        "success": harness_error is None and "oracle_error" not in verdict
+        "success": not contaminated and harness_error is None and "oracle_error" not in verdict
         and _field(verdict, task.oracle.pass_field) in task.oracle.pass_values,
     }
     (folder / "task_record.json").write_text(json.dumps(record, indent=2) + "\n")
