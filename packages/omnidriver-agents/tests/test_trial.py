@@ -37,8 +37,10 @@ def _repo(tmp_path):
     (repo / "agent-handbook").mkdir(parents=True)
     (repo / "AGENTS.md").write_text("router")
     (repo / "agent-handbook/runner.md").write_text("runner")
+    (repo / "AGENT_GUIDE.md").write_text("guide")
     (repo / "agent-handbook/guidance-manifest.yaml").write_text(
-        "version: 1\ncommon: [AGENTS.md]\nroles:\n  runner:\n    required: [agent-handbook/runner.md]\n")
+        "version: 1\ncommon: [AGENTS.md]\nroles:\n  runner:\n    required: [agent-handbook/runner.md]\n"
+        "    optional: [AGENT_GUIDE.md]\n")
     for args in (["init", "-q"], ["add", "."], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"]):
         subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
     return repo
@@ -87,13 +89,22 @@ def test_omnid_gets_guidance_and_omnidriver_and_the_oracle_decides(tmp_path, fak
                                  "hooks_seen": 0})
     record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
     assert "router" in adapter.calls[0]["system"]
-    assert [p for p, _ in record["guidance"]] == ["AGENTS.md", "agent-handbook/runner.md"]
+    assert [p for p, _ in record["guidance"]] == ["AGENTS.md", "agent-handbook/runner.md", "AGENT_GUIDE.md"]
     assert record["refusals"] == 1 and record["success"] is True
     assert record["final_text"] == "done" and record["model_resolved"] == "m-1"
     assert record["isolation"] == {"plugins": [], "mcp_servers": [], "tools": ["Bash"], "skills": [], "hooks_seen": 0}
     folder = _folder(tmp_path)
     assert json.loads((folder / "task_record.json").read_text()) == record
     assert (folder / "transcript.jsonl").exists()
+
+
+def test_omnid_can_open_the_documents_its_guidance_cites(tmp_path, fake_adapter):
+    adapter = fake_adapter()
+    record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
+    cited = _folder(tmp_path) / "agent" / "guidance"
+    assert (cited / "AGENT_GUIDE.md").read_text() == "guide"
+    assert adapter.calls[0]["system"].startswith(f"The documents this guidance cites are in {cited}.\n")
+    assert record["guidance"][-1] == ["AGENT_GUIDE.md", hashlib.sha256(b"guide").hexdigest()]
 
 
 def test_bare_gets_no_guidance_and_no_omnidriver(tmp_path, fake_adapter):
@@ -103,6 +114,7 @@ def test_bare_gets_no_guidance_and_no_omnidriver(tmp_path, fake_adapter):
     assert "omnid-bin" not in adapter.calls[0]["env"]["PATH"]
     assert adapter.outputs == ["absent\n"]
     assert record["guidance"] == [] and record["success"] is False
+    assert not (_folder(tmp_path) / "agent" / "guidance").exists()
 
 
 def test_both_conditions_get_the_supplied_python_and_a_shim_that_cannot_import_omnidriver(tmp_path, fake_adapter):

@@ -89,6 +89,7 @@ A trial folder splits into what the agent may see and what it may not.
     shims/          logging wrappers of the task's programs
     tools/          the interpreter as python and python3
     omnid-bin/      omnid condition only
+    guidance/       omnid condition only: the documents the guidance cites
     solver-shell.sh the wrapper that sources the task's solver_shell file
     tmp/            TMPDIR
     launches.jsonl  written by the shims, so the agent can write it too
@@ -197,8 +198,12 @@ agent's stderr in `stderr_tail`, where a login or sandbox failure is read.
 
 ### Guidance
 
-Guidance stays as it is: the `omnid` condition receives the manifest's files
-for the task's role, `bare` receives none. The rule that makes this fair is on
+The `omnid` condition receives the manifest's `common` files and the `required`
+files of the task's role as injected text. The role's `optional` files, which
+that text cites and the hidden checkout holds, are written to `agent/guidance/`
+under their repository paths, and the first line of the text names the folder.
+`bare` receives none of this. The record's `guidance` lists each file of both
+kinds with its hash, and a listed file that does not exist refuses the trial. The rule that makes this fair is on
 the task: a brief carries every rule of the task itself (scratch directory,
 what not to modify, what to report), and guidance carries only how to use
 omniD. Separating the tool from its guidance is the knowledge-only condition of

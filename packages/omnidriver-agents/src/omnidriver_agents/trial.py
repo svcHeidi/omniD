@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .adapters import Adapter, AdapterResult
-from .guidance import load_guidance
+from .guidance import Guidance, load_guidance
 from .sandbox import Sandbox
 from .shims import write_shims
 from .task import Task
@@ -215,6 +215,16 @@ def _prepare_tree(task: Task, setup: TrialSetup, tree: Path) -> tuple[str, str |
     return commit, patch_digest
 
 
+def _place_cited(guidance: Guidance, folder: Path) -> str:
+    """Write the documents the guidance cites into ``folder``; return the text to inject."""
+    if not guidance.optional:
+        return guidance.text
+    for relpath, _, data in guidance.optional:
+        (folder / relpath).parent.mkdir(parents=True, exist_ok=True)
+        (folder / relpath).write_bytes(data)
+    return f"The documents this guidance cites are in {folder}.\n\n{guidance.text}"
+
+
 def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
     argv = [a.replace("{trial}", str(work)) for a in task.oracle.argv]
     try:
@@ -345,13 +355,14 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     env = {**setup.extra_env, "HOME": str(home), "TMPDIR": str(tmp), "SHELL": "/bin/bash",
            "PATH": os.pathsep.join([*agent_path, *SYSTEM_PATH])}
     guidance = load_guidance(setup.omnid_repo, task.role) if setup.condition == "omnid" else None
+    system = _place_cited(guidance, agent / "guidance") if guidance else None
     profile = folder / "sandbox.sb"
     shown = [setup.omnid_environment] if setup.condition == "omnid" else []
     profile.write_text(setup.sandbox.profile(also_shown=shown, writable=agent))
     harness_error = None
     start = time.monotonic()
     try:
-        result = adapter.run(brief.replace("{trial}", str(work)), guidance.text if guidance else None,
+        result = adapter.run(brief.replace("{trial}", str(work)), system,
                              work, env, task.wall_seconds, launcher=setup.sandbox.launcher(profile))
     except Exception as exc:
         harness_error = f"adapter: {exc!r}"
@@ -394,7 +405,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "omnidriver_path": os.path.realpath(setup.omnidriver_bin),
         "omnidriver_version": _installed_version(setup.omnidriver_bin),
         "omnid_mentions": mentions, "contaminated": contaminated,
-        "guidance": [list(f) for f in guidance.files] if guidance else [],
+        "guidance": [list(f[:2]) for f in (*guidance.files, *guidance.optional)] if guidance else [],
         "seconds": seconds, "turns": result.turns, "cost_usd": result.cost_usd, "usage": result.usage,
         "is_error": result.is_error, "timed_out": result.timed_out, "undecodable_lines": result.undecodable_lines,
         "final_text": result.final_text, "stderr_tail": result.stderr_tail,
