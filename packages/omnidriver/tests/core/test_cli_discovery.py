@@ -151,6 +151,8 @@ def test_a_named_catalog_or_item_that_is_not_there_is_refused_listing_what_is(ca
     assert "no item 'gamma'" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "models", "--item", "gamma"])
     assert "--named" in refusal(capsys, ["catalog", "--plugin", NAMED, "--item", "alpha"])
     assert "['models']" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named"])
+    assert "['models']" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", ""])
+    assert "['models']" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "models_nosuch"])
     assert "takes no --document" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "models", "--key", "x"])
 
 
@@ -163,9 +165,12 @@ def test_a_name_that_spells_one_catalog_selects_it_and_an_entry_beside_it_is_no_
 def test_a_name_that_spells_two_catalogs_or_none_selects_nothing():
     catalogs = {"ionic_model_catalog": {}, "ionic_current_catalog": {}}
     assert _catalog_spelled("ionicModels", catalogs) == "ionic_model_catalog"
-    for name in ("ionic", "x", "catalog"):
+    assert _catalog_spelled("ionicCurrent", catalogs) == "ionic_current_catalog"
+    for name in ("i", "x", "catalog", "", "ionic_model_TNNP"):
         with pytest.raises(TutorialRecordError, match="the stack has"):
             _catalog_spelled(name, catalogs)
+    with pytest.raises(TutorialRecordError, match="the stack has"):
+        _catalog_spelled("Rule", {"rule": {}, "rules": {}})
 
 
 def test_a_benchmarks_folder_that_cannot_be_read_is_refused_as_json(capsys, tmp_path):

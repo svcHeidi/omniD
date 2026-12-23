@@ -53,15 +53,21 @@ def _plugin_catalogs(driver_context: "DriverContext") -> dict[str, Any]:
     }
 
 
+_CATALOG_SUFFIXES = ("", "s", "model", "models")
+
+
 def _catalog_spelled(name: str, catalogs: Mapping[str, Any]) -> str:
-    """The one catalog ``name`` spells: its name, or the only one whose name starts ``name`` or that ``name`` starts,
-    case, separators and the word ``catalog`` aside."""
+    """The one catalog ``name`` spells: its name, or the only one whose name differs from ``name`` by case,
+    separators, the word ``catalog`` and a trailing ``s``, ``model`` or ``models`` on either."""
     if name in catalogs:
         return name
     bare = {catalog: re.sub(r"[_\-\s]|catalog", "", catalog.lower()) for catalog in (*catalogs, name)}
     spelled = [
         catalog for catalog in catalogs
-        if bare[name] and (bare[catalog].startswith(bare[name]) or bare[name].startswith(bare[catalog]))
+        if bare[name] and bare[catalog] and any(
+            longer.startswith(shorter) and longer[len(shorter):] in _CATALOG_SUFFIXES
+            for longer, shorter in ((bare[name], bare[catalog]), (bare[catalog], bare[name]))
+        )
     ]
     if len(spelled) != 1:
         raise TutorialRecordError(f"no named catalog {name!r}; the stack has {sorted(catalogs)}")

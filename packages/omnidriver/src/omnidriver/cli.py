@@ -900,11 +900,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--named",
         metavar="CATALOG",
         nargs="?",
-        const="?",
+        const="",
         help=(
             "For action=catalog: print one of the stack's named catalogs in full (`describe` lists each "
-            "catalog's items by name); no --entry needed. A name that spells one catalog selects it; with no "
-            "name, or one that spells none, the refusal lists them."
+            "catalog's items by name). A catalog is selected by its name or, case, separators and the word "
+            "'catalog' aside, by that name with or without a trailing 's', 'model' or 'models'; no name, or one "
+            "that selects none or two, is refused listing them. An --entry or --case beside it is not read."
         ),
     )
     parser.add_argument(
@@ -991,13 +992,13 @@ def _validate_args(parser: argparse.ArgumentParser, args) -> None:
     for flag_name, message in _FLAG_ERRORS_BY_ACTION.get(args.action, ()):
         if getattr(args, flag_name):
             parser.error(message)
-    if (args.document or args.key or args.group or args.uncatalogued or args.unread or args.named or args.item) and args.action != "catalog":
+    if (args.document or args.key or args.group or args.uncatalogued or args.unread or args.named is not None or args.item) and args.action != "catalog":
         parser.error("--document/--key/--group/--uncatalogued/--unread/--named/--item are only valid with action=catalog")
     if args.group and (args.document or args.key):
         parser.error("--group lists one reachable group; it takes no --document/--key")
-    if args.item and not args.named:
+    if args.item and args.named is None:
         parser.error("--item names an entry of the catalog --named selects")
-    if args.named and (args.document or args.key or args.group or args.uncatalogued or args.unread):
+    if args.named is not None and (args.document or args.key or args.group or args.uncatalogued or args.unread):
         parser.error("--named prints a catalog of the whole stack; it takes no --document/--key/--group/--uncatalogued/--unread")
     if (args.record or args.checks or args.regression) and args.action != "check":
         parser.error("--record/--checks/--regression are only valid with action=check")
@@ -1120,7 +1121,7 @@ def _validate_args(parser: argparse.ArgumentParser, args) -> None:
                      "run in the solver's shell after building")
     if args.action == "describe" and not args.entry and not args.case and (args.parallel is not None or args.inputs):
         parser.error("--parallel/--input preview a record: pass --entry or --case, or omit them to list the stack")
-    if not args.run_document and not args.entry and not args.case and not (args.uncatalogued or args.unread or args.named) and args.action not in {
+    if not args.run_document and not args.entry and not args.case and not (args.uncatalogued or args.unread or args.named is not None) and args.action not in {
         "sweep-plan", "sweep-run", "compare", "env", "scan", "build-record", "check", "describe",
     }:
         parser.error("--entry or --case is required (or use --run-document with action=run/step)")
@@ -1366,7 +1367,7 @@ def _dispatch(parser: argparse.ArgumentParser, args) -> int:
     if args.action == "scan" or args.uncatalogued or args.unread:
         return _scan_or_uncatalogued(args, driver_context)
 
-    if args.named:
+    if args.named is not None:
         try:
             print(json.dumps(named_catalog(driver_context, args.named, args.item), indent=2))
         except TutorialRecordError as exc:
