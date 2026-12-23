@@ -8,9 +8,11 @@ from unittest import mock
 import pytest
 
 from omnidriver.cli import main
+from omnidriver.core.introspection import _catalog_spelled
 from omnidriver.core.plugin_discovery import discover_plugins
 from omnidriver.core.quantities.errors import PointReferenceError
 from omnidriver.core.repository import REPOSITORY_FILE
+from omnidriver.core.tutorial_records import TutorialRecordError
 from plugins.toy import write_toy_native_case
 
 from cli_refusal import refusal
@@ -148,7 +150,22 @@ def test_a_named_catalog_or_item_that_is_not_there_is_refused_listing_what_is(ca
     assert "['models']" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "nosuch"])
     assert "no item 'gamma'" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "models", "--item", "gamma"])
     assert "--named" in refusal(capsys, ["catalog", "--plugin", NAMED, "--item", "alpha"])
-    assert "takes no --entry" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "models", "--entry", "x"])
+    assert "['models']" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named"])
+    assert "takes no --document" in refusal(capsys, ["catalog", "--plugin", NAMED, "--named", "models", "--key", "x"])
+
+
+@pytest.mark.parametrize("spelling", ["Model", "model_catalog", "models_catalog"])
+def test_a_name_that_spells_one_catalog_selects_it_and_an_entry_beside_it_is_no_error(spelling, capsys):
+    code, payload = _run(capsys, "catalog", "--plugin", NAMED, "--named", spelling, "--entry", "x", "--item", "beta")
+    assert code == 0 and (payload["catalog"], payload["content"]) == ("models", {"models": {"states": ["v"]}})
+
+
+def test_a_name_that_spells_two_catalogs_or_none_selects_nothing():
+    catalogs = {"ionic_model_catalog": {}, "ionic_current_catalog": {}}
+    assert _catalog_spelled("ionicModels", catalogs) == "ionic_model_catalog"
+    for name in ("ionic", "x", "catalog"):
+        with pytest.raises(TutorialRecordError, match="the stack has"):
+            _catalog_spelled(name, catalogs)
 
 
 def test_a_benchmarks_folder_that_cannot_be_read_is_refused_as_json(capsys, tmp_path):

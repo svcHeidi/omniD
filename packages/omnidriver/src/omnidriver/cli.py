@@ -899,9 +899,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--named",
         metavar="CATALOG",
+        nargs="?",
+        const="?",
         help=(
             "For action=catalog: print one of the stack's named catalogs in full (`describe` lists each "
-            "catalog's items by name); no --entry needed."
+            "catalog's items by name); no --entry needed. A name that spells one catalog selects it; with no "
+            "name, or one that spells none, the refusal lists them."
         ),
     )
     parser.add_argument(
@@ -994,8 +997,8 @@ def _validate_args(parser: argparse.ArgumentParser, args) -> None:
         parser.error("--group lists one reachable group; it takes no --document/--key")
     if args.item and not args.named:
         parser.error("--item names an entry of the catalog --named selects")
-    if args.named and (args.entry or args.case or args.document or args.key or args.group or args.uncatalogued or args.unread):
-        parser.error("--named prints a catalog of the whole stack; it takes no --entry/--case/--document/--key/--group/--uncatalogued/--unread")
+    if args.named and (args.document or args.key or args.group or args.uncatalogued or args.unread):
+        parser.error("--named prints a catalog of the whole stack; it takes no --document/--key/--group/--uncatalogued/--unread")
     if (args.record or args.checks or args.regression) and args.action != "check":
         parser.error("--record/--checks/--regression are only valid with action=check")
     if args.benchmarks and args.action not in {"check", "describe"}:
