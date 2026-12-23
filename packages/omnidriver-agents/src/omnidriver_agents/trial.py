@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -215,6 +216,46 @@ def _judge(task: Task, work: Path, env: dict[str, str]) -> dict:
     return verdict if isinstance(verdict, dict) else {"oracle_error": f"not a JSON object: {done.stdout[-2000:]}"}
 
 
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _escaping_link(agent: Path, work: Path, supplied: Sequence[str | Path]) -> Path | None:
+    """``work`` or a link in it that resolves outside the agent's folder and the supplied directories."""
+    # ``agent`` is already real and the agent can replace it with a link, so it is not resolved again.
+    allowed = [agent, *(Path(os.path.realpath(path)) for path in supplied)]
+
+    def outside(path: Path) -> bool:
+        return not any(Path(os.path.realpath(path)).is_relative_to(root) for root in allowed)
+
+    if outside(work):
+        return work
+    # A folder that cannot be listed may still be traversed by the oracle, so it is an error.
+    for top, folders, files in os.walk(work, onerror=_raise):
+        for name in (*folders, *files):
+            path = Path(top) / name
+            if path.is_symlink() and outside(path):
+                return path
+    return None
+
+
+def _read_launches(log: Path) -> tuple[int, int, int]:
+    """The launches, failed launches and undecodable lines of the log, which the agent can write."""
+    if log.is_symlink() or (log.exists() and not log.is_file()):
+        raise ValueError(f"{log} is not a plain file")
+    lines = log.read_bytes().splitlines() if log.exists() else []
+    records = []
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    failed = sum(record.get("exit_code") not in (0, None) for record in records)
+    return len(records), failed, len(lines) - len(records)
+
+
 def _capability_error(init: dict, tools: tuple[str, ...]) -> str | None:
     started, skills = sorted(init.get("tools") or []), init.get("skills")
     differences = []
@@ -298,18 +339,32 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         harness_error = f"adapter: {exc!r}"
         result = AdapterResult(final_text="", transcript=[], turns=0, cost_usd=None, is_error=True)
     seconds = round(time.monotonic() - start, 3)
-    verdict = {}
+    verdict, contained = {}, False
     try:
-        oracle_path = os.pathsep.join([str(grader_bin), *solver_path, *SYSTEM_PATH])
-        verdict = _judge(task, work, {**env, "HOME": str(grader_home), "TMPDIR": str(grader_tmp), **setup.oracle_env,
-                                      "PATH": oracle_path})
+        # The oracle is not sandboxed: a link the agent planted would let it read for the agent.
+        link = _escaping_link(agent, work, [*solver_path, *setup.sandbox.shown])
+        if link:
+            harness_error = harness_error or f"oracle: not run, {link} links out of the trial"
+        else:
+            contained = True
+            oracle_path = os.pathsep.join([str(grader_bin), *solver_path, *SYSTEM_PATH])
+            verdict = _judge(task, work, {**env, "HOME": str(grader_home), "TMPDIR": str(grader_tmp),
+                                          **setup.oracle_env, "PATH": oracle_path})
     except Exception as exc:
         harness_error = harness_error or f"oracle: {exc!r}"
     if harness_error is None and result.init:
         harness_error = _capability_error(result.init, adapter.tools)
     with (folder / "transcript.jsonl").open("w") as f:
         f.writelines(json.dumps(e) + "\n" for e in result.transcript)
-    launch_lines = launches.read_text().splitlines() if launches.exists() else []
+    launched = failed = undecodable = refusals = 0
+    tree_after = None
+    try:
+        launched, failed, undecodable = _read_launches(launches)
+        refusals = _refusals(result.transcript)
+        # A tree behind a link out of the trial is not walked: it may be the whole disk.
+        tree_after = digest_tree(work / "tree") if task.tree and contained else None
+    except Exception as exc:
+        harness_error = harness_error or f"record: {exc!r}"
     mentions = _mentions(result.transcript, setup.omnid_repo)
     contaminated = setup.condition == "bare" and mentions > 0
     record = {
@@ -325,11 +380,10 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "seconds": seconds, "turns": result.turns, "cost_usd": result.cost_usd, "usage": result.usage,
         "is_error": result.is_error, "timed_out": result.timed_out, "undecodable_lines": result.undecodable_lines,
         "final_text": result.final_text,
-        "launches": len(launch_lines),
-        "failed_launches": sum(1 for line in launch_lines if json.loads(line)["exit_code"] != 0),
-        "refusals": _refusals(result.transcript),
+        "launches": launched, "failed_launches": failed, "undecodable_launches": undecodable,
+        "refusals": refusals,
         "tree_commit": tree_commit, "tree_patch": tree_patch, "tree_before": tree_before,
-        "tree_after": digest_tree(work / "tree") if task.tree else None,
+        "tree_after": tree_after,
         "oracle": verdict, "harness_error": harness_error,
         "success": not contaminated and harness_error is None and "oracle_error" not in verdict
         and _field(verdict, task.oracle.pass_field) in task.oracle.pass_values,

@@ -520,6 +520,60 @@ def test_an_oracle_that_times_out_is_an_oracle_error(tmp_path, fake_adapter, mon
     assert "oracle_error" in record["oracle"] and record["success"] is False
 
 
+@pytest.mark.parametrize("plant, named", [
+    ("ln -s {secret} answer.json", "answer.json"),
+    ("mkdir results && ln -s ../../../../secret.json results/P8", "results/P8"),
+    ("ln -s /nowhere/at-all dangling", "dangling"),
+    ("cd .. && rmdir work && ln -s {hidden} work", "work"),
+])
+def test_a_link_out_of_the_trial_keeps_the_oracle_from_running(tmp_path, fake_adapter, plant, named):
+    secret = tmp_path / "secret.json"
+    secret.write_text('{"P8": 42}')
+    command = plant.format(secret=secret, hidden=tmp_path / "task")
+    record = run_trial(_task(tmp_path), fake_adapter(commands=[command]), _setup(tmp_path, "bare"), 0)
+    assert record["harness_error"].startswith("oracle:") and named in record["harness_error"]
+    assert record["oracle"] == {} and record["success"] is False
+
+
+def test_links_inside_the_trial_and_into_supplied_directories_are_followed(tmp_path, fake_adapter):
+    for name in ("solver", "tools-used"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "lib").write_text("")
+    command = (f"ln -s {tmp_path}/solver/lib shown && ln -s {tmp_path}/tools-used/lib path && "
+               "ln -s ../home home && echo x > real && ln -s real near")
+    setup = _setup(tmp_path, "bare", solver_path=(tmp_path / "tools-used",))
+    record = run_trial(_task(tmp_path), fake_adapter(commands=[command], answer={"P8": 42}), setup, 0)
+    assert record["harness_error"] is None and record["success"] is True
+
+
+def test_a_folder_the_harness_cannot_list_keeps_the_oracle_from_running(tmp_path, fake_adapter):
+    adapter = fake_adapter(commands=["mkdir shut && chmod 111 shut"], answer={"P8": 42})
+    record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "bare"), 0)
+    assert record["harness_error"].startswith("oracle:") and record["success"] is False
+
+
+def test_only_a_decoded_launch_with_a_non_zero_exit_is_a_failed_launch(tmp_path, fake_adapter):
+    lines = r'''printf '\377\n{"exit_code": 2}\n{"exit_code": 0}\nnot json\n[1]\n' > ../launches.jsonl'''
+    record = run_trial(_task(tmp_path), fake_adapter(commands=[lines]), _setup(tmp_path, "bare"), 0)
+    assert (record["launches"], record["failed_launches"], record["undecodable_launches"]) == (2, 1, 3)
+    assert record["harness_error"] is None
+
+
+@pytest.mark.parametrize("plant", ["mkfifo ../launches.jsonl", "ln -s /dev/zero ../launches.jsonl",
+                                   "mkdir ../launches.jsonl"])
+def test_a_launch_log_that_is_no_plain_file_is_a_harness_error_in_a_written_record(tmp_path, fake_adapter, plant):
+    record = run_trial(_task(tmp_path), fake_adapter(commands=[plant]), _setup(tmp_path, "bare"), 0)
+    assert record["harness_error"].startswith("record:") and record["success"] is False
+    assert (_folder(tmp_path) / "task_record.json").exists()
+
+
+def test_a_tree_the_harness_cannot_digest_still_leaves_a_record(tmp_path, fake_adapter, repo, patch):
+    adapter = fake_adapter(commands=["chmod 000 tree/src/a.txt"], answer={"P8": 42})
+    record = run_trial(_tree_task(tmp_path, repo), adapter, _setup(tmp_path, "bare", tree_patch=patch), 0)
+    assert record["harness_error"].startswith("record:") and record["tree_after"] is None
+    assert record["success"] is False and (_folder(tmp_path) / "task_record.json").exists()
+
+
 def test_git_failure_is_raised(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         _git(tmp_path, "rev-parse", "HEAD")
