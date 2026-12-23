@@ -12,12 +12,14 @@ Run a record a solver's stack already declares, selected with `--repo` or
 7. `omnidriver-verify`, for a verification task (`AGENT_GUIDE.md`: "Verifying against a manufactured solution: `omnidriver-verify`").
 
 Rules:
-- Work through `omnidriver`. A case is set up by `plan`, `step` or a sweep and
-  the solver is started by `run` or `sweep-run`; do not edit a case's
-  dictionaries or start the solver yourself. A case edited by hand gets none
-  of the catalogue's values or checks.
-- A refusal is not the end of a case. It names the key and the values the
-  catalogue offers; set one through the study and plan again.
+- Work through `omnidriver`. A case is set up by `plan` or a sweep and edited
+  by `step --apply`; the solver is started by `run`, `step` or `sweep-run`. Do
+  not edit a case's dictionaries or start the solver yourself: a case edited
+  by hand gets none of the catalogue's values or checks.
+- A refusal is not the end of a case: read its `code` and `refusals`, correct
+  the study and plan again. Where the correction selects a model or other
+  physics the task does not fix, follow the closest native case or report it
+  as open, and state the choice either way.
 - Stage only. The native case and supplied inputs are never written; the
   scratch root is supplied, never invented.
 - Report the commands, the steps completed and failed, the artifacts, the run
