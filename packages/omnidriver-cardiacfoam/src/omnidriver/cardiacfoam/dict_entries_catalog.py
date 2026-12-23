@@ -76,6 +76,7 @@ ACTIVE_TENSION_MODELS_BY_IONIC_MODEL: Final[dict[str, tuple[str, ...]]] = {
     name: tuple(
         model for model, active in ACTIVE_TENSION_MODEL_CATALOG.items()
         if active.drive_signal != "Cai" or entry.supplies_cai
+        if not active.verification_only or entry.model_type == "manufactured"
     )
     for name, entry in IONIC_MODEL_CATALOG.items()
 }
@@ -2166,6 +2167,7 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=(
                 'A model whose drive_signal (active_tension_models) is Cai needs an ionicModel with a Cai state '
                 '(ionicModel::hasSignal).',
+                'A verification_only model (active_tension_models) goes with a manufactured ionicModel.',
             ),
             menu_when={"ionicModel": ACTIVE_TENSION_MODELS_BY_IONIC_MODEL},
             required=True,

@@ -40,6 +40,9 @@ class ActiveTensionModelEntry:
     aliases: tuple[str, ...] = ()
     """Alternative names for this model."""
 
+    verification_only: bool = False
+    """True for a model that exists for a manufactured solution: only a manufactured ionic model is offered it."""
+
     @property
     def output_variables(self) -> tuple[str, ...]:
         """The names ``outputVariables.activeTension`` may list: the states, the algebraic variables and
@@ -172,5 +175,6 @@ ACTIVE_TENSION_MODEL_CATALOG: Final[dict[str, ActiveTensionModelEntry]] = {
         recommended_exports=("Ta",),
         description="Manufactured active-tension model for electromechanics verification.",
         notes="Verification-only model used by the total-Lagrangian electromechanics MMS.",
+        verification_only=True,
     ),
 }
