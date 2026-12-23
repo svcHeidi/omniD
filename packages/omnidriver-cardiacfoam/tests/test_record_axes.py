@@ -18,7 +18,7 @@ from omnidriver.cardiacfoam.records.manufactured_solution_axes import case_value
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
-from cardiacfoam_tutorials import TUTORIALS
+from cardiacfoam_tutorials import TUTORIALS, copied_case
 
 ELECTRO, MYOCARDIUM, IONIC, CONDUCTION, TORSO, ECG = (
     f"constant/{name}Properties" for name in ("electro", "myocardium", "ionic", "conductionSystem", "torso", "ecg")
@@ -735,9 +735,9 @@ def test_every_derivation_of_every_record_that_plans_is_read_back_or_refused_by_
 
 
 def test_a_case_with_no_chi_refuses_the_derivation_that_needs_it_by_name(tmp_path):
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
-    sphere = cases_root / TUTORIAL_RECORDS["manufacturedEikonal1D3DSphere"].native_case_relpath
+    relpath = TUTORIAL_RECORDS["manufacturedEikonal1D3DSphere"].native_case_relpath
+    cases_root = copied_case(tmp_path, relpath)
+    sphere = cases_root / relpath
     myocardium = sphere / "constant" / "myocardiumProperties"
     chi = "chi                 [ 0 -1 0 0 0 0 0 ] 140000;"
     assert chi in myocardium.read_text()

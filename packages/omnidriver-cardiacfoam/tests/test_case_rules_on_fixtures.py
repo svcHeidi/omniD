@@ -18,7 +18,7 @@ from omnidriver.cardiacfoam.validation import case_diagnostics
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
-from cardiacfoam_tutorials import TUTORIALS
+from cardiacfoam_tutorials import TUTORIALS, copied_case
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 ELECTRO, MYO, IONIC, CONDUCTION, ECG, ACTIVE_TENSION, PRE_PACING = (
@@ -63,8 +63,7 @@ def _refused(record: str, tmp_path: Path, study: dict | None = None, cases_root:
 def _edited(tmp_path: Path, case_relpath: str, *edits: tuple[str, str, str]) -> Path:
     """A copy of the fixture tree with, for each ``(document, old, new)``, the first ``old`` of that real file of the
     case replaced by ``new``."""
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
+    cases_root = copied_case(tmp_path, case_relpath)
     for document, old, new in edits:
         path = cases_root / case_relpath / document
         text = path.read_text()
@@ -366,8 +365,7 @@ def test_a_case_edited_within_the_rules_plans_clean(record, edit, study, tmp_pat
 
 def test_an_empty_external_stimulus_block_still_needs_its_corners(tmp_path):
     """The C++ takes the stimulus boxes from ``externalStimulus`` whenever it is found, empty or not."""
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
+    cases_root = copied_case(tmp_path, _case_of("niederer2011"))
     path = cases_root / _case_of("niederer2011") / MYO
     path.write_text(re.sub(r"externalStimulus\s*\{[^}]*\}", "externalStimulus\n{\n}", path.read_text(), count=1))
     _assert_names(
@@ -648,8 +646,7 @@ CELL = 1e-3 / 3
 def _meshed(record: str, tmp_path: Path, study: dict, *junctions, graph_tail: str = "", mesh: bool = True):
     """What the stack finds in the staged case of ``record`` under ``study``, its junctions at ``junctions`` (in
     cells from the slab's corner; the graph's own when none), once the slab mesh sits in it."""
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
+    cases_root = copied_case(tmp_path, _case_of(record))
     graph = cases_root / _case_of(record) / "constant/purkinjeGraph"
     text = graph.read_text() + graph_tail
     if junctions:
