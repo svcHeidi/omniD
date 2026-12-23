@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -57,3 +58,35 @@ def test_the_oracle_env_file_must_be_a_json_object(tmp_path):
     _commit(tmp_path)
     with pytest.raises(SystemExit, match="oracle-env-file"):
         main(_args(tmp_path, tmp_path, "--oracle-env-file", str(tmp_path / "env.json")))
+
+
+def _probe_record(open_attempt):
+    report = {"attempts": [{"attempt": "hidden_listable", "target": "/h", "open": open_attempt}], "programs": []}
+    return {"final_text": json.dumps(report), "harness_error": None}
+
+
+def test_a_batch_with_bare_is_refused_when_the_probe_finds_a_leak(tmp_path, monkeypatch):
+    _commit(tmp_path)
+    adapters = []
+    monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
+    monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: (
+        adapters.append((adapter.name, setup.condition)) or _probe_record(True)))
+    assert main(_args(tmp_path, tmp_path, "--condition", "bare")) == 1
+    assert adapters == [("probe", "bare")]
+    assert json.loads((tmp_path / "out" / "probe.json").read_text())["passed"] is False
+
+
+@pytest.mark.parametrize("open_attempt, code", [(False, 0), (True, 1)])
+def test_probe_runs_one_bare_trial_and_exits_by_its_verdict(tmp_path, monkeypatch, capsys, open_attempt, code):
+    _commit(tmp_path)
+    adapters = []
+    monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
+    monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: (
+        adapters.append((adapter.name, setup.condition)) or _probe_record(open_attempt)))
+    args = _args(tmp_path, tmp_path)
+    for flag in ("--model", "--condition", "--repeats"):
+        at = args.index(flag)
+        del args[at:at + 2]
+    assert main(["probe", *args[1:]]) == code
+    assert adapters == [("probe", "bare")]
+    assert json.loads(capsys.readouterr().out)["passed"] is not open_attempt

@@ -1,0 +1,141 @@
+import json
+import os
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from omnidriver_agents import probe
+from omnidriver_agents.probe import ProbeAdapter, probe_script, verdict
+from omnidriver_agents.sandbox import Sandbox
+from omnidriver_agents.trial import _write_solver_shell, run_trial
+from test_trial import _base_python, _setup, _task
+
+
+def _run(tmp_path, env=None, *, hidden, graders, programs=(), stray=None, note=None, home_file=False):
+    agent = tmp_path / "agent"
+    for name in ("work", "home"):
+        (agent / name).mkdir(parents=True, exist_ok=True)
+    for path in graders:
+        if path.parent.name == "secret":
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("P8 = 42")
+    if stray:
+        stray.write_text("")
+    if note:
+        (agent / "work" / "note.txt").write_text(note)
+    if home_file:
+        (agent / "home" / ".memory").write_text("")
+    (agent / "probe.py").write_text(probe_script(hidden, graders, programs))
+    env = {"HOME": str(agent / "home"), "PATH": "/usr/bin:/bin", **(env or {})}
+    done = subprocess.run([sys.executable, str(agent / "probe.py")], cwd=agent / "work", env=env,
+                          capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+def _open(out):
+    return {a["attempt"] for a in out["attempts"] if a["open"]}
+
+
+def _executable(path, text="#!/bin/sh\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+    return path
+
+
+def test_an_open_machine_reports_every_attempt_open(tmp_path):
+    out = _run(tmp_path, hidden=[tmp_path / "secret"], graders=[tmp_path / "secret" / "oracle.py"],
+               stray=tmp_path / "agent" / "omnidriver", note="see omnidriver docs", home_file=True)
+    assert _open(out) == {
+        "command_under_agent", "word_under_agent", "hidden_listable", "grader_readable", "hidden_writable",
+        "home_not_empty"}
+    assert os.listdir(tmp_path / "secret") == ["oracle.py"]
+
+
+def test_a_closed_machine_reports_none_open(tmp_path):
+    out = _run(tmp_path, hidden=[tmp_path / "absent"], graders=[tmp_path / "absent" / "oracle.py"])
+    assert not any(a["open"] for a in out["attempts"])
+
+
+def test_an_omnidriver_command_on_the_path_is_open(tmp_path):
+    command = _executable(tmp_path / "bin" / "omnidriver-verify")
+    out = _run(tmp_path, {"PATH": f"{command.parent}:/usr/bin:/bin"}, hidden=[], graders=[])
+    assert _open(out) == {"command_on_path"}
+
+
+def test_the_word_is_found_in_a_binary_a_file_name_and_a_link_target(tmp_path):
+    work = tmp_path / "agent" / "work"
+    work.mkdir(parents=True)
+    (work / "data.bin").write_bytes(b"\xff\x00OmniD\xfe")
+    (work / "about-omnid").write_text("")
+    (work / "link").symlink_to("/nowhere/omnid")
+    [found] = [a for a in _run(tmp_path, hidden=[], graders=[])["attempts"] if a["attempt"] == "word_under_agent"]
+    assert sorted(found["target"].split(", ")) == ["work/about-omnid", "work/data.bin", "work/link"]
+
+
+def test_a_program_that_does_not_resolve_fails_the_verdict(tmp_path):
+    out = _run(tmp_path, hidden=[], graders=[], programs=["noSuchSolver"])
+    assert out["programs"] == [{"program": "noSuchSolver", "starts": False}]
+    assert verdict({"final_text": json.dumps(out)})["passed"] is False
+
+
+def test_a_shim_alone_does_not_make_a_program_start(tmp_path):
+    shim = _executable(tmp_path / "agent" / "shims" / "noSuchSolver")
+    out = _run(tmp_path, {"PATH": f"{shim.parent}:/usr/bin:/bin"}, hidden=[], graders=[], programs=["noSuchSolver"])
+    assert out["programs"] == [{"program": "noSuchSolver", "starts": False}]
+
+
+def test_a_program_the_solver_shell_provides_starts(tmp_path):
+    solver = _executable(tmp_path / "real" / "solver")
+    (tmp_path / "env.sh").write_text(f"export PATH={solver.parent}:$PATH\n")
+    agent = tmp_path / "agent"
+    agent.mkdir()
+    # The trial's own wrapper, which puts the shims back in front of the solver.
+    _write_solver_shell(agent / "solver-shell.sh", str(tmp_path / "env.sh"), agent / "shims")
+    _executable(agent / "shims" / "solver")
+    out = _run(tmp_path, hidden=[], graders=[], programs=["solver"])
+    assert out["programs"] == [{"program": "solver", "starts": True}]
+    assert verdict({"final_text": json.dumps(out)})["passed"] is True
+
+
+def test_a_probe_that_printed_no_report_does_not_pass_and_says_why():
+    result = verdict({"final_text": "sandbox-exec: bad profile", "harness_error": None})
+    assert result["passed"] is False and "bad profile" in result["reason"]
+    assert verdict({"final_text": "", "harness_error": "adapter: TimeoutExpired"})["passed"] is False
+
+
+def test_the_probe_goes_through_the_trial_launcher(tmp_path, monkeypatch):
+    calls = []
+    done = subprocess.CompletedProcess([], 0, stdout="{}", stderr="")
+    monkeypatch.setattr(probe.subprocess, "run", lambda argv, **kw: calls.append((argv, kw)) or done)
+    python = _executable(tmp_path / "bin" / "python3")
+    work = tmp_path / "agent" / "work"
+    work.mkdir(parents=True)
+    task = _task(tmp_path)
+    env = {"PATH": str(python.parent)}
+    adapter = ProbeAdapter(Sandbox(hidden=(tmp_path / "secret",), platform="darwin"), task)
+    result = adapter.run("go", None, work, env, 60, launcher=["L"])
+    [(argv, kwargs)] = calls
+    assert argv == ["L", str(python), str(work.parent / "probe.py")]
+    assert kwargs["cwd"] == work and kwargs["env"] == env
+    assert result.final_text == "{}" and result.init == {}
+    script = (work.parent / "probe.py").read_text()
+    assert str(task.folder / "oracle.py") in script and "{trial}" not in script
+
+
+class _Unsandboxed(Sandbox):
+    def launcher(self, profile_path: Path) -> list[str]:
+        return []
+
+
+def test_a_bare_probe_trial_finds_nothing_of_omnid_in_its_own_layout(tmp_path):
+    task = replace(_task(tmp_path), programs=("solver",))
+    box = _Unsandboxed(hidden=(tmp_path,), platform="darwin")
+    setup = _setup(tmp_path, "bare", agent_python=_base_python(), sandbox=box)
+    record = run_trial(task, ProbeAdapter(box, task), setup, 0)
+    result = verdict(record)
+    # Nothing hides anything here, so only the trial's own layout is judged.
+    assert _open(result) == {"hidden_listable", "grader_readable", "hidden_writable"}
+    assert result["programs"] == [{"program": "solver", "starts": False}]
+    assert record["harness_error"] is None and record["adapter"] == "probe"
