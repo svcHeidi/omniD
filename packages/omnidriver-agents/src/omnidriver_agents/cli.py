@@ -70,7 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         return TrialSetup(output=args.output, condition=condition, omnid_repo=args.omnid_repo,
                           omnidriver_bin=args.omnidriver, agent_python=args.agent_python,
                           sandbox=sandbox, tree_patch=args.tree_patch, solver_path=tuple(args.solver_path),
-                          extra_env=_pairs(args.env, "--env"), oracle_env=oracle_env)
+                          extra_env=_pairs(args.env, "--env"), oracle_env=oracle_env,
+                          oracle_env_file=args.oracle_env_file)
 
     def probe() -> dict:
         return verdict(run_trial(task, ProbeAdapter(sandbox, task), setup_for("bare"), 0))

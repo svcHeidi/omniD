@@ -42,6 +42,7 @@ class TrialSetup:
     solver_path: tuple[Path, ...] = ()
     extra_env: dict[str, str] = field(default_factory=dict)
     oracle_env: dict[str, str] = field(default_factory=dict)
+    oracle_env_file: Path | None = None
 
     @property
     def omnid_environment(self) -> Path:
@@ -109,14 +110,29 @@ def _installed_version(omnidriver_bin: Path) -> str | None:
     return _ask_environment(omnidriver_bin, "from importlib.metadata import version; print(version('omnidriver'))")
 
 
+def _handed_to_the_agent(task: Task, setup: TrialSetup) -> list[tuple[str, str]]:
+    """The supplied texts and paths an agent can read in its brief, environment or trial folder."""
+    handed = [("brief", task.brief), ("output", os.path.realpath(setup.output))]
+    handed += [("env", text) for pair in setup.extra_env.items() for text in pair]
+    handed += [("solver_path", os.path.realpath(path)) for path in setup.solver_path]
+    # The interpreter is linked and named in shebangs as supplied, so both spellings show.
+    handed += [("agent_python", str(setup.agent_python)), ("agent_python", os.path.realpath(setup.agent_python))]
+    if task.solver_shell:
+        handed.append(("solver_shell", os.path.realpath(task.solver_shell)))
+    return handed
+
+
 def _check_isolation(task: Task, setup: TrialSetup) -> None:
     sandbox, environment = setup.sandbox, setup.omnid_environment
     sandbox.check()
     if setup.condition == "bare":
-        for name, text in (("brief", task.brief), ("output", os.path.realpath(setup.output))):
+        for name, text in _handed_to_the_agent(task, setup):
             if names_omnid(text):
                 raise ValueError(f"{name} {text!r} of a bare trial names omniD")
-    protected = (("output", setup.output), ("task folder", task.folder), ("omnid_repo", setup.omnid_repo))
+    protected = [("output", setup.output), ("task folder", task.folder), ("omnid_repo", setup.omnid_repo)]
+    optional = (("tree git_dir", task.tree and task.tree["git_dir"]), ("tree patch", setup.tree_patch),
+                ("oracle env file", setup.oracle_env_file))
+    protected += [(name, Path(path)) for name, path in optional if path]
     for name, path in (*protected, ("omniD environment", environment)):
         if not sandbox.hides(path):
             raise ValueError(f"{name} {path} is not hidden from the agent")
@@ -213,6 +229,8 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
     """Run ``task`` once under ``adapter`` in ``setup.condition`` and write its record."""
     if setup.condition not in CONDITIONS:
         raise ValueError(f"condition {setup.condition!r} is not one of {CONDITIONS}")
+    if setup.tree_patch and not task.tree:
+        raise ValueError(f"tree_patch {setup.tree_patch} was supplied for task {task.id}, which has no tree")
     _check_isolation(task, setup)
     if _inside_repository(setup.output):
         raise ValueError(f"output {setup.output} is inside a git repository")

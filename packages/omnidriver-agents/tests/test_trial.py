@@ -213,6 +213,35 @@ def test_a_bare_trial_whose_brief_or_output_path_names_omnid_is_refused(tmp_path
     assert len(adapter.calls) == 1
 
 
+@pytest.mark.parametrize("where", ["env name", "env value", "solver_path", "agent_python", "linked agent_python",
+                                   "solver_shell"])
+def test_a_bare_trial_that_would_hand_the_agent_omnid_by_name_is_refused(tmp_path, fake_adapter, where):
+    named = tmp_path / "solver" / "omnid-kit"
+    named.mkdir(parents=True)
+    (named / "env.sh").write_text("")
+    task, over = _task(tmp_path), {}
+    if where == "env name":
+        over["extra_env"] = {"OMNIDRIVER_SCRATCH_DIR": "/s"}
+    elif where == "env value":
+        over["extra_env"] = {"PYTHONPATH": "/x/OmniDriver"}
+    elif where == "solver_path":
+        (tmp_path / "solver/bin").symlink_to(named)
+        over["solver_path"] = (tmp_path / "solver/bin",)
+    elif where == "agent_python":
+        over["agent_python"] = _python(named, 1)
+    elif where == "linked agent_python":
+        (tmp_path / "omnid-python").symlink_to(_python(tmp_path, 1, "py"))
+        over["agent_python"] = tmp_path / "omnid-python"
+    else:
+        task = Task(**{**task.__dict__, "solver_shell": str(named / "env.sh")})
+    adapter = fake_adapter()
+    with pytest.raises(ValueError, match=f"{where.removeprefix('linked ').split()[0]}.*names omniD"):
+        run_trial(task, adapter, _setup(tmp_path, "bare", **over), 0)
+    assert adapter.calls == []
+    run_trial(task, adapter, _setup(tmp_path, "omnid", **over), 0)
+    assert len(adapter.calls) == 1
+
+
 def test_bare_has_no_omnid_commands_anywhere_the_agent_can_see(tmp_path, fake_adapter):
     run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, "bare"), 0)
     agent = _folder(tmp_path) / "agent"
@@ -269,7 +298,8 @@ def test_the_omnid_environment_is_shown_in_omnid_only(tmp_path, fake_adapter):
     assert env_root not in profiles["bare"]
 
 
-@pytest.mark.parametrize("which", ["output", "task folder", "omnid_repo", "omniD environment"])
+@pytest.mark.parametrize("which", ["output", "task folder", "omnid_repo", "omniD environment", "tree git_dir",
+                                   "tree patch", "oracle env file"])
 def test_a_location_the_sandbox_does_not_hide_is_refused(tmp_path, tmp_path_factory, fake_adapter, which):
     elsewhere = tmp_path_factory.mktemp("elsewhere")
     task, over = _task(tmp_path), {}
@@ -279,6 +309,12 @@ def test_a_location_the_sandbox_does_not_hide_is_refused(tmp_path, tmp_path_fact
         task = Task(**{**task.__dict__, "folder": elsewhere})
     elif which == "omnid_repo":
         over["omnid_repo"] = _repo(elsewhere)
+    elif which == "tree git_dir":
+        task = _tree_task(tmp_path, elsewhere)
+    elif which == "tree patch":
+        task, over["tree_patch"] = _tree_task(tmp_path, tmp_path / "native"), elsewhere / "strip.patch"
+    elif which == "oracle env file":
+        over["oracle_env_file"] = elsewhere / "oracle.json"
     else:
         over["sandbox"] = Sandbox(hidden=(tmp_path,), shown=(tmp_path / "venv",), platform="darwin")
     with pytest.raises(ValueError, match=f"{which} .* is not hidden"):
@@ -286,11 +322,13 @@ def test_a_location_the_sandbox_does_not_hide_is_refused(tmp_path, tmp_path_fact
     assert not (tmp_path / "out").exists()
 
 
-@pytest.mark.parametrize("location", ["out", "task", "repo", "venv"])
+@pytest.mark.parametrize("location", ["out", "task", "repo", "venv", "native", "strip.patch", "oracle.json"])
 def test_a_shown_directory_inside_a_protected_location_is_refused(tmp_path, fake_adapter, location):
     box = Sandbox(hidden=(tmp_path,), shown=(tmp_path / location / "part",), platform="darwin")
+    setup = _setup(tmp_path, "bare", sandbox=box, tree_patch=tmp_path / "strip.patch",
+                   oracle_env_file=tmp_path / "oracle.json")
     with pytest.raises(ValueError, match="is not hidden"):
-        run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, "bare", sandbox=box), 0)
+        run_trial(_tree_task(tmp_path, tmp_path / "native"), fake_adapter(), setup, 0)
 
 
 @pytest.mark.parametrize("which", ["output", "task folder", "omnid_repo"])
@@ -429,6 +467,11 @@ def test_a_tree_patch_that_does_not_apply_is_refused(tmp_path, fake_adapter, rep
     with pytest.raises(ValueError, match="bad.patch does not apply"):
         run_trial(_tree_task(tmp_path, repo), adapter, _setup(tmp_path, "bare", tree_patch=bad), 0)
     assert adapter.calls == []
+
+
+def test_a_tree_patch_for_a_task_without_a_tree_is_refused(tmp_path, fake_adapter):
+    with pytest.raises(ValueError, match="has no tree"):
+        run_trial(_task(tmp_path), fake_adapter(), _setup(tmp_path, "bare", tree_patch=tmp_path / "p.patch"), 0)
 
 
 def test_an_adapter_that_raises_still_leaves_a_record(tmp_path, fake_adapter):

@@ -60,6 +60,18 @@ def test_the_oracle_env_file_must_be_a_json_object(tmp_path):
         main(_args(tmp_path, tmp_path, "--oracle-env-file", str(tmp_path / "env.json")))
 
 
+def test_the_oracle_env_file_reaches_the_trial_by_path_and_content(tmp_path, monkeypatch):
+    _commit(tmp_path)
+    (tmp_path / "env.json").write_text('{"SECRET": "s"}')
+    setups = []
+    record = dict.fromkeys(("task", "adapter", "condition", "index", "success", "seconds"))
+    monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
+    monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: setups.append(setup) or record)
+    main(_args(tmp_path, tmp_path, "--oracle-env-file", str(tmp_path / "env.json")))
+    [setup] = setups
+    assert (setup.oracle_env_file, setup.oracle_env) == (tmp_path / "env.json", {"SECRET": "s"})
+
+
 def _probe_record(open_attempt):
     report = {"attempts": [{"attempt": "hidden_listable", "target": "/h", "open": open_attempt}], "programs": []}
     return {"final_text": json.dumps(report), "harness_error": None}
