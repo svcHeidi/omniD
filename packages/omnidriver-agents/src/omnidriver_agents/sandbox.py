@@ -1,3 +1,5 @@
+"""The macOS sandbox profile a trial's agent runs under."""
+
 from __future__ import annotations
 
 import os
@@ -18,6 +20,13 @@ def _real(path: Path) -> Path:
 def _quoted(path: Path) -> str:
     text = str(path).replace("\\", "\\\\").replace('"', '\\"')
     return f'"{text}"'
+
+
+# The devices a shell and its pipes write to.
+_DEVICE_WRITES = ('(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") '
+                  '(regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/"))')
+# A program started by launchd, Launch Services or an Apple event runs outside the profile.
+_SERVICE_DENIES = ("(deny job-creation)", "(deny lsopen)", "(deny appleevent-send)")
 
 
 @dataclass(frozen=True)
@@ -43,7 +52,7 @@ class Sandbox:
         return not any(real.is_relative_to(shown) or shown.is_relative_to(real) for shown in map(_real, self.shown))
 
     def profile(self, also_shown: Sequence[Path], writable: Path) -> str:
-        """The profile text: `also_shown` is readable beside `shown`, `writable` is read and written."""
+        """The profile text: `also_shown` is readable beside `shown`; only `writable` and the devices are written."""
         hidden = [_real(root) for root in self.hidden]
         readable = [_real(path) for path in (*self.shown, *also_shown)]
         writable = _real(writable)
@@ -58,10 +67,13 @@ class Sandbox:
         lines = [
             "(version 1)",
             "(allow default)",
-            *(f"(deny file-read* file-write* (subpath {_quoted(root)}))" for root in hidden),
+            *(f"(deny file-read* (subpath {_quoted(root)}))" for root in hidden),
             *(f"(allow file-read-metadata (literal {_quoted(parent)}))" for parent in ancestors),
             *(f"(allow file-read* (subpath {_quoted(path)}))" for path in readable),
+            "(deny file-write*)",
             f"(allow file-read* file-write* (subpath {_quoted(writable)}))",
+            _DEVICE_WRITES,
+            *_SERVICE_DENIES,
         ]
         return "\n".join(lines) + "\n"
 

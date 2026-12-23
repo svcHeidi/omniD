@@ -13,11 +13,28 @@ def _box(tmp_path, **over):
 def test_the_profile_denies_hidden_roots_then_allows_shown_ones_and_the_writable_folder(tmp_path):
     text = _box(tmp_path).profile(also_shown=[tmp_path / "home" / "env"], writable=tmp_path / "home" / "t" / "agent")
     home = os.path.realpath(tmp_path / "home")
-    deny = text.index(f'(deny file-read* file-write* (subpath "{home}"))')
+    deny = text.index(f'(deny file-read* (subpath "{home}"))')
     assert text.startswith("(version 1)\n(allow default)\n")
     assert deny < text.index(f'(allow file-read* (subpath "{home}/build"))')
     assert f'(allow file-read* (subpath "{home}/env"))' in text
-    assert f'(allow file-read* file-write* (subpath "{home}/t/agent"))' in text
+
+
+def test_writes_are_denied_everywhere_but_the_writable_folder_and_the_shell_devices(tmp_path):
+    lines = _box(tmp_path).profile(also_shown=[], writable=tmp_path / "home" / "t" / "agent").splitlines()
+    home = os.path.realpath(tmp_path / "home")
+    tail = lines[lines.index("(deny file-write*)"):]
+    assert tail[:3] == [
+        "(deny file-write*)",
+        f'(allow file-read* file-write* (subpath "{home}/t/agent"))',
+        '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") '
+        '(regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/"))',
+    ]
+    assert [line for line in lines if line.startswith("(allow") and "file-write" in line] == tail[1:3]
+
+
+def test_no_program_can_be_started_outside_the_profile_by_a_system_service(tmp_path):
+    lines = _box(tmp_path).profile(also_shown=[], writable=tmp_path / "agent").splitlines()
+    assert lines[-3:] == ["(deny job-creation)", "(deny lsopen)", "(deny appleevent-send)"]
 
 
 def test_every_ancestor_of_a_shown_directory_inside_a_hidden_root_keeps_its_metadata(tmp_path):
