@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
@@ -52,11 +53,31 @@ def _plugin_catalogs(driver_context: "DriverContext") -> dict[str, Any]:
     }
 
 
+_CATALOG_SUFFIXES = ("", "s", "model", "models")
+
+
+def _catalog_spelled(name: str, catalogs: Mapping[str, Any]) -> str:
+    """The one catalog ``name`` spells: its name, or the only one whose name differs from ``name`` by case,
+    separators, the word ``catalog`` and a trailing ``s``, ``model`` or ``models`` on either."""
+    if name in catalogs:
+        return name
+    bare = {catalog: re.sub(r"[_\-\s]|catalog", "", catalog.lower()) for catalog in (*catalogs, name)}
+    spelled = [
+        catalog for catalog in catalogs
+        if bare[name] and bare[catalog] and any(
+            longer.startswith(shorter) and longer[len(shorter):] in _CATALOG_SUFFIXES
+            for longer, shorter in ((bare[name], bare[catalog]), (bare[catalog], bare[name]))
+        )
+    ]
+    if len(spelled) != 1:
+        raise TutorialRecordError(f"no named catalog {name!r}; the stack has {sorted(catalogs)}")
+    return spelled[0]
+
+
 def named_catalog(driver_context: "DriverContext", name: str, item: str | None = None) -> dict[str, Any]:
     """One named catalog in full, or, with ``item``, the entry of that name in each of its tables."""
     catalogs = _serialize(dict(driver_context.stack.call("get_named_catalogs")))
-    if name not in catalogs:
-        raise TutorialRecordError(f"no named catalog {name!r}; the stack has {sorted(catalogs)}")
+    name = _catalog_spelled(name, catalogs)
     catalog = catalogs[name]
     if item is None:
         return {"catalog": name, "content": catalog}
