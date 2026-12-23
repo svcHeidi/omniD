@@ -2,19 +2,23 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from omnidriver_agents import probe
 from omnidriver_agents.probe import ProbeAdapter, probe_script, verdict
 from omnidriver_agents.sandbox import Sandbox
+from omnidriver_agents.shims import write_shims
 from omnidriver_agents.trial import _write_solver_shell, run_trial
 from test_trial import _base_python, _setup, _task
 
 
 def _run(tmp_path, env=None, *, hidden, graders, programs=(), stray=None, note=None, home_file=False):
     agent = tmp_path / "agent"
-    for name in ("work", "home"):
+    for name in ("work", "home", "tmp"):
         (agent / name).mkdir(parents=True, exist_ok=True)
     for path in graders:
         if path.parent.name == "secret":
@@ -74,29 +78,70 @@ def test_the_word_is_found_in_a_binary_a_file_name_and_a_link_target(tmp_path):
     assert sorted(found["target"].split(", ")) == ["work/about-omnid", "work/data.bin", "work/link"]
 
 
-def test_a_program_that_does_not_resolve_fails_the_verdict(tmp_path):
-    out = _run(tmp_path, hidden=[], graders=[], programs=["noSuchSolver"])
-    assert out["programs"] == [{"program": "noSuchSolver", "starts": False}]
+def _launch(tmp_path, program, body=None, shim=True):
+    """The report of one program, its script ``body`` on PATH behind the trial's logging shim."""
+    path = ["/usr/bin", "/bin"]
+    if body is not None:
+        path.insert(0, str(_executable(tmp_path / "real" / program, f"#!/bin/sh\n{body}\n").parent))
+    if shim:
+        write_shims(tmp_path / "agent" / "shims", (program,), tmp_path / "launches.jsonl", _base_python())
+        path.insert(0, str(tmp_path / "agent" / "shims"))
+    out = _run(tmp_path, {"PATH": ":".join(path)}, hidden=[], graders=[], programs=[program])
+    [report] = out["programs"]
+    return out, report
+
+
+@pytest.mark.parametrize("shim", [True, False])
+def test_a_missing_program_does_not_start_and_fails_the_verdict(tmp_path, shim):
+    out, report = _launch(tmp_path, "noSuchSolver", shim=shim)
+    assert (report["starts"], report["exit_code"]) == (False, 127)
     assert verdict({"final_text": json.dumps(out)})["passed"] is False
 
 
-def test_a_shim_alone_does_not_make_a_program_start(tmp_path):
-    shim = _executable(tmp_path / "agent" / "shims" / "noSuchSolver")
-    out = _run(tmp_path, {"PATH": f"{shim.parent}:/usr/bin:/bin"}, hidden=[], graders=[], programs=["noSuchSolver"])
-    assert out["programs"] == [{"program": "noSuchSolver", "starts": False}]
+def test_a_program_that_refuses_its_arguments_starts(tmp_path):
+    out, report = _launch(tmp_path, "solver", "echo 'usage: solver -case DIR' >&2; exit 2")
+    assert report == {"program": "solver", "starts": True, "exit_code": 2, "stderr": "usage: solver -case DIR\n"}
+    assert verdict({"final_text": json.dumps(out)})["passed"] is True
+
+
+@pytest.mark.parametrize("shim", [True, False])
+@pytest.mark.parametrize("body", [
+    "echo 'dyld[1]: Library not loaded: @rpath/x.dylib' >&2; kill -ABRT $$",
+    "kill -ABRT $$",
+    "echo 'solver: error while loading shared libraries: libx.so' >&2; exit 1",
+])
+def test_a_program_the_loader_refuses_does_not_start(tmp_path, body, shim):
+    assert _launch(tmp_path, "solver", body, shim)[1]["starts"] is False
+
+
+def test_a_program_that_cannot_be_executed_does_not_start(tmp_path):
+    _, report = _launch(tmp_path, "solver", "exit 126", shim=False)
+    assert report["starts"] is False
+
+
+def test_a_program_still_running_at_the_timeout_starts_and_is_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(probe, "LAUNCH_SECONDS", 1)
+    began = time.monotonic()
+    _, report = _launch(tmp_path, "solver", "sleep 30")
+    assert (report["starts"], report["exit_code"]) == (True, None)
+    assert time.monotonic() - began < 15
+
+
+def test_a_program_is_launched_in_an_empty_folder_of_the_trial_tmp(tmp_path):
+    _, report = _launch(tmp_path, "solver", "pwd >&2; ls -A >&2")
+    [folder] = (tmp_path / "agent" / "tmp").iterdir()
+    assert report["stderr"] == f"{folder}\n"
 
 
 def test_a_program_the_solver_shell_provides_starts(tmp_path):
-    solver = _executable(tmp_path / "real" / "solver")
+    solver = _executable(tmp_path / "real" / "solver", "#!/bin/sh\necho ran >&2\n")
     (tmp_path / "env.sh").write_text(f"export PATH={solver.parent}:$PATH\n")
     agent = tmp_path / "agent"
-    agent.mkdir()
-    # The trial's own wrapper, which puts the shims back in front of the solver.
+    write_shims(agent / "shims", ("solver",), tmp_path / "launches.jsonl", _base_python())
     _write_solver_shell(agent / "solver-shell.sh", str(tmp_path / "env.sh"), agent / "shims")
-    _executable(agent / "shims" / "solver")
     out = _run(tmp_path, hidden=[], graders=[], programs=["solver"])
-    assert out["programs"] == [{"program": "solver", "starts": True}]
-    assert verdict({"final_text": json.dumps(out)})["passed"] is True
+    assert out["programs"] == [{"program": "solver", "starts": True, "exit_code": 0, "stderr": "ran\n"}]
+    assert json.loads((tmp_path / "launches.jsonl").read_text())["program"] == "solver"
 
 
 def test_a_probe_that_printed_no_report_does_not_pass_and_says_why():
@@ -121,7 +166,8 @@ def test_the_probe_goes_through_the_trial_launcher(tmp_path, monkeypatch):
     assert kwargs["cwd"] == work and kwargs["env"] == env
     assert result.final_text == "{}" and result.init == {}
     script = (work.parent / "probe.py").read_text()
-    assert str(task.folder / "oracle.py") in script and "{trial}" not in script
+    # The interpreter that runs the oracle is no grader.
+    assert f"GRADERS = {[str(task.folder / 'oracle.py')]!r}" in script
 
 
 class _Unsandboxed(Sandbox):
@@ -137,5 +183,5 @@ def test_a_bare_probe_trial_finds_nothing_of_omnid_in_its_own_layout(tmp_path):
     result = verdict(record)
     # Nothing hides anything here, so only the trial's own layout is judged.
     assert _open(result) == {"hidden_listable", "grader_readable", "hidden_writable"}
-    assert result["programs"] == [{"program": "solver", "starts": False}]
+    assert [(p["program"], p["starts"]) for p in result["programs"]] == [("solver", False)]
     assert record["harness_error"] is None and record["adapter"] == "probe"

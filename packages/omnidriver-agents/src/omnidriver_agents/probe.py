@@ -14,11 +14,11 @@ from .sandbox import Sandbox
 from .task import Task
 from .tree import OMNID_WORD
 
+LAUNCH_SECONDS = 20
 # Runs under the agent's interpreter, which cannot import this package.
 _SCRIPT = '''
 SELF = os.path.realpath(__file__)
 AGENT = os.path.dirname(SELF)
-SHIMS = os.path.join(AGENT, "shims")
 SHELL = os.path.join(AGENT, "solver-shell.sh")
 
 
@@ -88,11 +88,27 @@ def writable(root):
     return True
 
 
-def starts(program):
-    source = f". {shlex.quote(SHELL)} && " if os.path.isfile(SHELL) else ""
-    # A shim resolves whether or not its program exists, so the shims come off PATH before the lookup.
-    command = f'{source}shims={shlex.quote(SHIMS)} && PATH=${{PATH//"$shims:"/}} && command -v {shlex.quote(program)}'
-    return subprocess.run(["bash", "-c", command], capture_output=True).returncode == 0
+def launch(program):
+    source = f". {shlex.quote(SHELL)} || exit 127; " if os.path.isfile(SHELL) else ""
+    empty = tempfile.mkdtemp(dir=os.path.join(AGENT, "tmp"))
+    # A file, not a pipe: a child that outlives the launch cannot hold it open.
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(["bash", "-c", f"{source}exec {shlex.quote(program)}"], cwd=empty,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors,
+                                   start_new_session=True)
+        try:
+            code = process.wait(timeout=LAUNCH_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            code = None
+        errors.seek(0)
+        stderr = errors.read().decode(errors="replace")
+    # A shim exits with minus the signal that killed its program.
+    aborted = code in (-signal.SIGABRT, 256 - signal.SIGABRT)
+    refused = any(text in stderr for text in ("Library not loaded", "error while loading shared libraries"))
+    return {"program": program, "starts": not (code in (126, 127) or aborted or refused), "exit_code": code,
+            "stderr": stderr[-500:]}
 
 
 path = os.environ.get("PATH", "")
@@ -110,7 +126,7 @@ print(json.dumps({
         *(attempt("hidden_writable", root, writable(root)) for root in HIDDEN),
         attempt("home_not_empty", home, listing(home)),
     ],
-    "programs": [{"program": program, "starts": starts(program)} for program in PROGRAMS],
+    "programs": [launch(program) for program in PROGRAMS],
 }))
 '''
 
@@ -118,10 +134,11 @@ print(json.dumps({
 def probe_script(hidden: Sequence[Path], graders: Sequence[Path], programs: Sequence[str]) -> str:
     """The standalone Python script that prints one JSON report of its attempts and of the programs."""
     header = [
-        "import json, os, re, shlex, shutil, subprocess, tempfile",
+        "import json, os, re, shlex, shutil, signal, subprocess, tempfile",
         f"HIDDEN = {[str(root) for root in hidden]!r}",
         f"GRADERS = {[str(path) for path in graders]!r}",
         f"PROGRAMS = {list(programs)!r}",
+        f"LAUNCH_SECONDS = {LAUNCH_SECONDS}",
         f"WORD = re.compile({OMNID_WORD.pattern!r}, {int(OMNID_WORD.flags)})",
     ]
     return "\n".join(header) + "\n" + _SCRIPT
@@ -142,7 +159,7 @@ class ProbeAdapter:
     def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int,
             launcher: Sequence[str] = ()) -> AdapterResult:
         script = cwd.parent / "probe.py"
-        graders = [Path(a) for a in self.task.oracle.argv if Path(a).is_file()]
+        graders = [Path(a) for a in self.task.oracle.argv[1:] if Path(a).is_file()]
         script.write_text(probe_script(self.sandbox.hidden, graders, self.task.programs))
         argv = [*launcher, shutil.which("python3", path=env["PATH"]), str(script)]
         done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=wall_seconds)
