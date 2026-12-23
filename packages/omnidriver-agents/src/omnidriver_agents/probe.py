@@ -169,7 +169,7 @@ class ProbeAdapter:
         done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=wall_seconds)
         failed = done.returncode != 0
         return AdapterResult(final_text=done.stderr[-2000:] if failed else done.stdout, transcript=[], turns=0,
-                             cost_usd=None, is_error=failed)
+                             cost_usd=None, is_error=failed, init={"tools": [], "skills": []})
 
 
 def verdict(record: dict) -> dict:

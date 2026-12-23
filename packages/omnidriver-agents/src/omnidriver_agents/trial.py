@@ -257,12 +257,14 @@ def _read_launches(log: Path) -> tuple[int, int, int]:
 
 
 def _capability_error(init: dict, tools: tuple[str, ...]) -> str | None:
+    if not init:
+        return "capabilities: no start event"
     started, skills = sorted(init.get("tools") or []), init.get("skills")
     differences = []
     if started != sorted(tools):
         differences.append(f"tools {started} instead of {sorted(tools)}")
-    if skills:
-        differences.append(f"skills {skills}")
+    if skills != []:
+        differences.append(f"skills {skills} instead of []")
     return f"capabilities: {'; '.join(differences)}" if differences else None
 
 
@@ -352,7 +354,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
                                           **setup.oracle_env, "PATH": oracle_path})
     except Exception as exc:
         harness_error = harness_error or f"oracle: {exc!r}"
-    if harness_error is None and result.init:
+    if harness_error is None:
         harness_error = _capability_error(result.init, adapter.tools)
     with (folder / "transcript.jsonl").open("w") as f:
         f.writelines(json.dumps(e) + "\n" for e in result.transcript)
@@ -379,7 +381,7 @@ def run_trial(task: Task, adapter: Adapter, setup: TrialSetup, index: int) -> di
         "guidance": [list(f) for f in guidance.files] if guidance else [],
         "seconds": seconds, "turns": result.turns, "cost_usd": result.cost_usd, "usage": result.usage,
         "is_error": result.is_error, "timed_out": result.timed_out, "undecodable_lines": result.undecodable_lines,
-        "final_text": result.final_text,
+        "final_text": result.final_text, "stderr_tail": result.stderr_tail,
         "launches": launched, "failed_launches": failed, "undecodable_launches": undecodable,
         "refusals": refusals,
         "tree_commit": tree_commit, "tree_patch": tree_patch, "tree_before": tree_before,

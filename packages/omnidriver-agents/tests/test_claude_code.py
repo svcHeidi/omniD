@@ -97,6 +97,17 @@ sleep 30
 """
 
 
+def test_the_last_of_the_agent_stderr_is_kept(tmp_path):
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\nprintf '%03000d' 0 >&2\nprintf '\\377 not logged in' >&2\nexit 1\n")
+    claude.chmod(0o755)
+    work = tmp_path / "trial" / "work"
+    work.mkdir(parents=True)
+    result = ClaudeCodeAdapter("m", claude).run("p", None, work, {"PATH": "/usr/bin:/bin"}, 30)
+    assert result.is_error and result.init == {}
+    assert len(result.stderr_tail) == 2000 and result.stderr_tail.endswith("not logged in")
+
+
 def test_a_timeout_kills_the_whole_process_group(tmp_path):
     claude = tmp_path / "claude"
     claude.write_text(FAKE_CLAUDE)

@@ -19,6 +19,7 @@ class AdapterResult:
     timed_out: bool = False
     undecodable_lines: int = 0
     init: dict = field(default_factory=dict)
+    stderr_tail: str = ""
 
 
 class Adapter(Protocol):

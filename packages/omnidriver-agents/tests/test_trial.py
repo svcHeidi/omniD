@@ -5,6 +5,7 @@ import re
 import shlex
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -480,11 +481,12 @@ def test_an_adapter_that_raises_still_leaves_a_record(tmp_path, fake_adapter):
     assert (_folder(tmp_path) / "task_record.json").exists()
 
 
-@pytest.mark.parametrize("init", [{"tools": ["Bash", "WebSearch"], "skills": []}, {"tools": ["Bash"], "skills": ["x"]}])
-def test_an_agent_that_started_with_other_tools_or_any_skill_does_not_count(tmp_path, fake_adapter, init):
-    record = run_trial(_task(tmp_path), fake_adapter(init=init), _setup(tmp_path, "bare"), 0)
+@pytest.mark.parametrize("init", [{"tools": ["Bash", "WebSearch"], "skills": []}, {"tools": ["Bash"], "skills": ["x"]},
+                                  {"tools": ["Bash"]}, {"tools": ["Bash"], "skills": None}, {"skills": []}])
+def test_an_agent_that_did_not_start_with_exactly_its_tools_and_no_skill_does_not_count(tmp_path, fake_adapter, init):
+    record = run_trial(_task(tmp_path), fake_adapter(init=init, answer={"P8": 42}), _setup(tmp_path, "bare"), 0)
     assert record["success"] is False and record["harness_error"].startswith("capabilities:")
-    assert record["isolation"]["tools"] == init["tools"]
+    assert record["isolation"]["tools"] == init.get("tools")
 
 
 def test_the_order_in_which_the_tools_are_listed_does_not_matter(tmp_path, fake_adapter):
@@ -494,9 +496,18 @@ def test_the_order_in_which_the_tools_are_listed_does_not_matter(tmp_path, fake_
     assert record["harness_error"] is None and record["success"] is True
 
 
-def test_a_trial_with_no_start_event_gets_no_capability_error(tmp_path, fake_adapter):
-    record = run_trial(_task(tmp_path), fake_adapter(init={}), _setup(tmp_path, "bare"), 0)
-    assert record["harness_error"] is None
+def test_an_agent_that_never_started_is_a_harness_error(tmp_path, fake_adapter):
+    record = run_trial(_task(tmp_path), fake_adapter(init={}, answer={"P8": 42}), _setup(tmp_path, "bare"), 0)
+    assert record["harness_error"] == "capabilities: no start event" and record["success"] is False
+
+
+def test_the_record_carries_the_agent_stderr_tail(tmp_path, fake_adapter):
+    class Failing(fake_adapter):
+        def run(self, *args, **kwargs):
+            return replace(super().run(*args, **kwargs), stderr_tail="Invalid API key")
+
+    record = run_trial(_task(tmp_path), Failing(), _setup(tmp_path, "bare"), 0)
+    assert record["stderr_tail"] == "Invalid API key"
 
 
 def test_the_oracle_alone_gets_the_oracle_env(tmp_path, fake_adapter):

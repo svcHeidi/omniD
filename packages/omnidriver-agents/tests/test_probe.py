@@ -178,7 +178,7 @@ def test_the_probe_goes_through_the_trial_launcher(tmp_path, monkeypatch):
     [(argv, kwargs)] = calls
     assert argv == ["L", str(python), str(work.parent / "probe.py")]
     assert kwargs["cwd"] == work and kwargs["env"] == env
-    assert result.final_text == "{}" and result.init == {}
+    assert result.final_text == "{}" and result.init == {"tools": [], "skills": []}
     script = (work.parent / "probe.py").read_text()
     # The interpreter that runs the oracle is no grader.
     assert f"GRADERS = {[str(task.folder / 'oracle.py')]!r}" in script

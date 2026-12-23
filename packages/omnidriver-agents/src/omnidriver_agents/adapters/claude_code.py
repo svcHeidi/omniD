@@ -13,6 +13,8 @@ from pathlib import Path
 
 from . import AdapterResult
 
+STDERR_KEPT = 2000
+
 
 def parse_stream(lines: Iterable[str]) -> AdapterResult:
     """One ``stream-json`` transcript; the ``result`` line carries turns, cost, usage and the final text.
@@ -76,11 +78,11 @@ class ClaudeCodeAdapter:
     def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int,
             launcher: Sequence[str] = ()) -> AdapterResult:
         argv = [*launcher, *self.command(prompt, system)]
-        proc = subprocess.Popen(argv, cwd=cwd, env=prepare_env(env, cwd), text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        proc = subprocess.Popen(argv, cwd=cwd, env=prepare_env(env, cwd), text=True, errors="replace",
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         timed_out = False
         try:
-            out, _ = proc.communicate(timeout=wall_seconds)
+            out, err = proc.communicate(timeout=wall_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
             with contextlib.suppress(ProcessLookupError):
@@ -91,8 +93,9 @@ class ClaudeCodeAdapter:
                 pass
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
-            out, _ = proc.communicate()
+            out, err = proc.communicate()
         result = parse_stream(out.splitlines())
+        result.stderr_tail = err[-STDERR_KEPT:]
         if timed_out:
             result.timed_out, result.is_error = True, True
         return result
