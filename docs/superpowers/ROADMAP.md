@@ -45,6 +45,10 @@ What is true now and what is open. Evidence about a solver is in
 6. **Fixtures or a supplied checkout.** cardiacFOAM's test fixtures are
    copies of its dictionaries and go stale with each layout change; tests could
    instead read a supplied checkout, as the verifier reads cardiac-mms.
+7. **The first isolated agent batch**
+   (`specs/2026-12-22-agent-trial-isolation.md`) waits on: the trials folder's
+   own changes ("Outside this repository"), the owner's review of the tree
+   patch, and a first `omnidriver-agents probe` run on the trial machine.
 
 ## omniD work, unblocked
 
@@ -79,6 +83,10 @@ What is true now and what is open. Evidence about a solver is in
   they belong in its `applications/scripts`.
 - **The ionic catalogue's `states`/`algebraic`/`constants` lists** restate
   the C++ `io*Names()` accessors (drift-gated, not derived).
+- **Agent harness limits:** the agent interpreter's readability in the sandbox
+  is not checked before a trial; the editable-install refusal covers
+  `omnidriver`, not its plugin packages; a start event without a `skills` key
+  passes the capability check; the probe's trial also runs the task's oracle.
 
 ## Measured before it is built
 
