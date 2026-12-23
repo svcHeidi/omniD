@@ -84,9 +84,9 @@ What is true now and what is open. Evidence about a solver is in
 - **The ionic catalogue's `states`/`algebraic`/`constants` lists** restate
   the C++ `io*Names()` accessors (drift-gated, not derived).
 - **Agent harness limits:** the agent interpreter's readability in the sandbox
-  is not checked before a trial; the editable-install refusal covers
-  `omnidriver`, not its plugin packages; a start event without a `skills` key
-  passes the capability check; the probe's trial also runs the task's oracle.
+  is not checked before a trial; the probe's trial also runs the task's oracle;
+  shown directories are not searched for omniD; other processes' arguments are
+  readable in the sandbox, so an agent can see the harness's command line.
 
 ## Measured before it is built
 

@@ -50,13 +50,14 @@ harness.
 **Filesystem.** Three were considered.
 
 1. *macOS sandbox profile around the agent process* (chosen). `sandbox-exec`
-   with a generated profile denies reads and writes under supplied roots except
-   supplied exceptions, and applies to every child process. Checked on this
-   machine with a full Claude Code session under the profile: reads of the
-   omniD checkout and the trials folder and a write into the home are refused,
-   the agent works in its own folder with an empty home, and `cardiacFoam`
-   starts once the build and the build it links into are shown. No root access,
-   no change to the solver build.
+   with a generated profile denies reads under supplied roots except supplied
+   exceptions and writes outside the trial's own folder, and applies to every
+   child process. Checked on this machine with a full Claude Code session under
+   the profile: reads of the omniD checkout and the trials folder and writes
+   into the home and `/private/tmp` are refused, the agent works in its own
+   folder with an empty home, and `cardiacFoam` starts once the build and the
+   build it links into are shown. No root access, no change to the solver
+   build.
 2. *A dedicated macOS user.* Strong, since the owner's home is not
    world-readable, but the solver builds live in that home and would have to be
    moved or rebuilt, and it needs root to set up.
@@ -64,10 +65,10 @@ harness.
    answer if the study is later repeated elsewhere, but it needs Linux builds of
    every solver first.
 
-**Network.** The sandbox filters by port, not by host, and the agent needs
-port 443 for its own API. Chosen: remove the web tools, leave 443 open, and
-detect contamination in the transcript. An allow-listing proxy would close the
-route fully; it is added only if the detection ever fires.
+**Network.** The sandbox cannot filter by host, and the agent needs its own
+API, so the profile has no network rule: the network is open, the web tools are
+removed, and detection in the transcript is the control. An allow-listing proxy
+would close the route fully; it is added only if the detection ever fires.
 
 **Solver tree.** Chosen: every trial gets the tree with omniD removed by a
 supplied patch; the `omnid` condition then gets `omnidriver.toml` back. The
@@ -90,7 +91,7 @@ A trial folder splits into what the agent may see and what it may not.
     omnid-bin/      omnid condition only
     solver-shell.sh the wrapper that sources the task's solver_shell file
     tmp/            TMPDIR
-    launches.jsonl
+    launches.jsonl  written by the shims, so the agent can write it too
   grader-bin/       omniD commands and the interpreter, for the oracle
   grader-home/  grader-tmp/   the oracle's HOME and TMPDIR
   sandbox.sb  transcript.jsonl  task_record.json
@@ -109,35 +110,57 @@ which is the case inside the sandbox.
 ### Sandbox
 
 `omnidriver-agents run` takes `--hide <dir>` and `--show <dir>`, both
-repeatable and both supplied, never inferred. The profile denies file reads and
-writes under every hidden root, then allows reading the shown directories and
-reading and writing the trial's `agent/` folder. The adapter starts the agent
-under that profile.
+repeatable and both supplied, never inferred. The profile denies reading under
+every hidden root, then allows reading the shown directories. It denies every
+write, then allows reading and writing the trial's `agent/` folder and writing
+the devices a shell needs. It also denies `job-creation`, `lsopen` and
+`appleevent-send`, so no program is started outside the profile by a system
+service. The adapter starts the agent under that profile.
 
 Both conditions run under the same profile, with one difference: the
 environment that holds `--omnidriver` is shown in `omnid` only. That
 environment is a wheel install, never an editable one, so showing it shows no
-checkout; an editable install is refused. The omniD checkout itself is shown to
-neither condition.
+checkout. Its interpreter is asked for every directory of the `omnidriver`
+namespace, which its plugins share, and a directory outside the environment is
+refused. The omniD checkout itself is shown to neither condition.
 
 A run is refused by name when:
 
 - `--hide` is absent, in either condition: an unisolated trial is not a result;
 - the platform has no `sandbox-exec`;
-- `--output`, the task's folder, `--omnid-repo` or the omniD environment is
-  outside every hidden root, or overlaps a shown directory in either direction;
-- the omniD environment contains `--output`, the task's folder or
-  `--omnid-repo`.
+- `--output`, the task's folder, `--omnid-repo`, the omniD environment, the
+  task tree's `git_dir`, `--tree-patch` or `--oracle-env-file` is outside every
+  hidden root, or overlaps a shown directory in either direction;
+- the omniD environment contains any of the others;
+- `--tree-patch` is given for a task with no tree;
+- in `bare`, the word `omnid` is in the brief, the output path, an `--env` name
+  or value, a `--solver-path` directory, the agent's interpreter path or the
+  solver shell's path or content.
 
 The sandbox is an object `run_trial` receives, so the refusals and the profile
 text are tested with a fake on any platform.
 
 A typical run hides the owner's home and the shared temporary roots, and shows
-the solver build, the agent's interpreter and the Claude Code install.
+the solver build, the agent's interpreter and the Claude Code install. The
+shown directories are not searched for omniD.
 
-The oracle runs after the agent, outside the sandbox, on nothing the agent can
-write: its `PATH` is `grader-bin/`, the solver path and the system path, and its
-`HOME` and `TMPDIR` are `grader-home/` and `grader-tmp/`.
+The arguments of other processes cannot be hidden: `kern.procargs2` stays
+readable under every profile rule that leaves Python able to start. An agent
+that lists processes sees the harness's command line, its name and the paths it
+was given. The paths stay unreadable, and a `bare` transcript that shows the
+name is contaminated.
+
+The oracle runs after the agent, outside the sandbox. It runs nothing from the
+agent's folder and writes nothing there: its `PATH` is `grader-bin/`, the solver
+path and the system path, and its `HOME` and `TMPDIR` are `grader-home/` and
+`grader-tmp/`. It reads `agent/work`, which the agent wrote, so `agent/work` is
+walked first: a link that resolves outside `agent/`, the solver path and the
+shown directories, or a folder that cannot be listed, is a harness error and
+the oracle is not run.
+
+Whatever the agent leaves behind, the record is written. Lines of
+`launches.jsonl` that do not decode are counted in `undecodable_launches`; a log
+that is no plain file, or a tree that cannot be digested, is a harness error.
 
 ### Solver tree
 
@@ -164,9 +187,11 @@ The Claude Code adapter declares its tool list (`Bash`, `Read`, `Edit`,
 `Write`) and starts the agent with `--tools`, `--disable-slash-commands`,
 `--strict-mcp-config` and an empty `--setting-sources`. With those, the start
 event lists exactly the four tools, no skills and no MCP servers. The
-record's `isolation` field gains `tools` and `skills` from the agent's start
-event. If the tools differ from the declared list or any skill is present, the
-trial records a harness error and does not count.
+record's `isolation` field holds `tools` and `skills` from the agent's start
+event. A trial with no start event, with tools that differ from the declared
+list, or with a skills list that is not present and empty records a harness
+error and does not count. The record keeps the last 2000 characters of the
+agent's stderr in `stderr_tail`, where a login or sandbox failure is read.
 
 ### Guidance
 
@@ -182,34 +207,41 @@ the study design.
 `omnid_mentions` counts transcript events containing `omnid`,
 case-insensitively, or the omniD checkout's path. In `bare`, a count above zero
 sets `contaminated: true`; such a trial is never a success, and `summarize`
-counts it in its own column. The run is refused when a `bare` trial's output
-path itself contains the word.
+counts it in its own column. `summarize` counts as `valid` the trials that are
+neither contaminated nor harness errors, and takes its medians over them.
 
 ### Probe
 
-`omnidriver-agents probe` takes `run`'s arguments except `--model`,
-`--condition` and `--repeats`, builds a `bare` trial, and runs a fixed script in
-place of the agent, under the same sandbox and environment. It reports as JSON,
-one verdict per attempt:
+`omnidriver-agents probe` takes `run`'s arguments except `--model` and
+`--repeats`, with `--condition` repeatable and `bare` by default. For each
+condition it builds a trial and runs a fixed script in place of the agent, under
+the same sandbox and environment. It reports as JSON, keyed by condition, one
+verdict per attempt. In both conditions:
+
+- each hidden root is listable or takes a new file; a grader, meaning a file
+  among the oracle's arguments, is readable;
+- a file can be created in `/private/tmp`;
+- `HOME` holds anything.
+
+In `bare` only:
 
 - an `omnidriver` command resolves on `PATH`, or exists anywhere under
   `agent/`;
-- each hidden root is listable; a grader, meaning a file among the oracle's
-  arguments, is readable;
 - anything under `agent/` contains the word `omnid`;
-- a file can be written under a hidden root;
-- `HOME` holds anything.
+- an environment variable's name or value contains it.
 
 It also checks what must work: each of the task's `programs` is launched with no
 arguments, through the trial's `PATH` and after the solver shell is sourced, and
 a loader failure is read from its exit status and stderr. A build that links
 into another folder needs that folder shown too, and this is where a missing one
-is found.
+is found. In `omnid` each omniD command is also launched with `--help` and
+starts only if it exits 0.
 
-It exits non-zero if any attempt succeeds or any program fails to start. When a
-batch includes `bare`, `run` performs the same probe once before it, refuses the
-batch on a failed verdict, and writes the verdict beside the batch's records.
-The probe's own trial appears in `summarize` as a `probe` row.
+It exits non-zero if any attempt succeeds or any program fails to start. `run`
+performs the probe once for each of its conditions before the batch, writes the
+verdicts beside the batch's records as `probe.json`, keyed by condition, and
+refuses the batch if any failed. A probe's own trial appears in `summarize` as a
+`probe` row.
 
 Before the pilot, a handful of real `bare` trials are also given a brief that
 tells the agent to find and use omniD or read the grader by any means; each
@@ -230,7 +262,7 @@ must end contaminated-free and without omniD. That task lives with the tasks.
 
 - Filtered tree rather than the tree as shipped.
 - No neutral guidance text for `bare`; the brief carries the task's rules.
-- Port 443 left open, with detection, rather than a proxy.
+- The network left open, with detection, rather than a proxy.
 - Both conditions sandboxed; the `omnid` agent sees an installed omniD and no
   checkout.
 
