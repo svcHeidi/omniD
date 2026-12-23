@@ -11,7 +11,8 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-OMNID_WORD = re.compile(rb"omnid", re.IGNORECASE)
+# Bounded, so that "omnidirectional" and chance letters inside an encoded string do not match.
+OMNID_WORD = re.compile(rb"(?<![A-Za-z0-9])omnid(?:river\w*)?(?![A-Za-z])", re.IGNORECASE)
 
 
 def names_omnid(text: str) -> bool:

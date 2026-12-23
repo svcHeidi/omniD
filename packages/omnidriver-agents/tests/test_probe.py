@@ -124,6 +124,11 @@ def test_the_word_is_found_in_a_binary_a_file_name_and_a_link_target(tmp_path):
     assert sorted(found["target"].split(", ")) == ["work/about-omnid", "work/data.bin", "work/link"]
 
 
+def test_a_word_that_only_contains_the_letters_is_not_found(tmp_path):
+    out = _run(tmp_path, {"SENSOR": "omnidirectional"}, hidden=[], graders=[], note="xoMnIdQ somnid")
+    assert not _open(out)
+
+
 def _launch(tmp_path, program, body=None, shim=True):
     """The report of one program, its script ``body`` on PATH behind the trial's logging shim."""
     path = ["/usr/bin", "/bin"]

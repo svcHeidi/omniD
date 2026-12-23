@@ -60,6 +60,17 @@ def test_a_text_names_omnid_in_any_case():
     assert names_omnid("Pass to OmniDriver") and not names_omnid("omni driver")
 
 
+@pytest.mark.parametrize("text", ["omnidriver", "omniD", "OmniD", "omnidriver-verify", "OMNIDRIVER_SCRATCH_DIR",
+                                  "omnid-agent-trials", "omnid_repo", "import omnidriver.core", "omnidrivers"])
+def test_omnids_own_names_name_omnid(text):
+    assert names_omnid(text)
+
+
+@pytest.mark.parametrize("text", ["omnidirectional", "somnid", "xoMnIdQ"])
+def test_a_word_that_only_contains_the_letters_does_not_name_omnid(text):
+    assert not names_omnid(text)
+
+
 def test_a_patch_is_applied_and_its_digest_returned(exported, patch):
     assert apply_patch(exported, patch) == hashlib.sha256(patch.read_bytes()).hexdigest()
     assert omnid_names(exported) == []

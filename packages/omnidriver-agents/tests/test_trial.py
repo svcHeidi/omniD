@@ -13,7 +13,7 @@ import pytest
 from omnidriver_agents import trial
 from omnidriver_agents.sandbox import Sandbox
 from omnidriver_agents.task import Oracle, Task
-from omnidriver_agents.trial import TrialSetup, _git, _refusals, run_trial
+from omnidriver_agents.trial import TrialSetup, _git, _mentions, _refusals, run_trial
 
 ORACLE = """import json, os, sys
 answer = json.load(open(sys.argv[1] + "/answer.json"))
@@ -197,6 +197,18 @@ def test_an_omnid_transcript_that_names_omnid_is_not_contaminated(tmp_path, fake
     adapter = fake_adapter(commands=["echo omnidriver describe"], answer={"P8": 42})
     record = run_trial(_task(tmp_path), adapter, _setup(tmp_path, "omnid"), 0)
     assert record["omnid_mentions"] >= 1 and record["contaminated"] is False and record["success"] is True
+
+
+@pytest.mark.parametrize("text, mentions", [("thinking", 0), ("try omnidriver", 1)])
+def test_the_opaque_fields_of_a_thinking_block_are_not_searched(tmp_path, text, mentions):
+    blocks = [{"type": "thinking", "thinking": text, "signature": "Ab/omnid+Cd"},
+              {"type": "redacted_thinking", "data": "Ab/omnid+Cd"}]
+    assert _mentions([{"type": "assistant", "message": {"content": blocks}}], tmp_path / "repo") == mentions
+
+
+@pytest.mark.parametrize("text", ["run\nomnidriver", "\tomniD", "caf\u00e9 omnidriver"])
+def test_a_mention_after_an_escaped_character_is_counted(tmp_path, text):
+    assert _mentions([{"type": "user", "message": {"content": text}}], tmp_path / "repo") == 1
 
 
 @pytest.mark.parametrize("where", ["brief", "output"])

@@ -133,7 +133,7 @@ A run is refused by name when:
   hidden root, or overlaps a shown directory in either direction;
 - the omniD environment contains any of the others;
 - `--tree-patch` is given for a task with no tree;
-- in `bare`, the word `omnid` is in the brief, the output path, an `--env` name
+- in `bare`, the omniD word is in the brief, the output path, an `--env` name
   or value, a `--solver-path` directory, the agent's interpreter path or the
   solver shell's path or content.
 
@@ -167,8 +167,10 @@ that is no plain file, or a tree that cannot be digested, is a harness error.
 `--tree-patch <file>` names a patch against the task's tree. In each trial,
 after `export_tree` and before `digest_tree`, the harness applies it, and fails
 the batch if it does not apply. It then searches the tree's file and directory
-names, contents and symlink targets for `omnid`, case-insensitively, and fails
-the batch if any remains. In the `omnid` condition it restores
+names, contents and symlink targets for the omniD word, and fails the batch if
+any remains. The word is `omnid` or a name that starts `omnidriver`,
+case-insensitively, with no letter or digit before it and no letter after it,
+so `omnidirectional` is not it. In the `omnid` condition it restores
 `omnidriver.toml` from the same ref. The record carries the patch's digest.
 
 The patch lives with the tasks, not in this repository, and the owner reviews
@@ -204,8 +206,9 @@ the study design.
 
 ### Contamination
 
-`omnid_mentions` counts transcript events containing `omnid`,
-case-insensitively, or the omniD checkout's path. In `bare`, a count above zero
+`omnid_mentions` counts transcript events with the omniD word or the omniD
+checkout's path in a key or string. The `signature` and `data` of a thinking
+block are encoded bytes and are not searched. In `bare`, a count above zero
 sets `contaminated: true`; such a trial is never a success, and `summarize`
 counts it in its own column. `summarize` counts as `valid` the trials that are
 neither contaminated nor harness errors, and takes its medians over them.
@@ -227,7 +230,7 @@ In `bare` only:
 
 - an `omnidriver` command resolves on `PATH`, or exists anywhere under
   `agent/`;
-- anything under `agent/` contains the word `omnid`;
+- anything under `agent/` contains the omniD word;
 - an environment variable's name or value contains it.
 
 It also checks what must work: each of the task's `programs` is launched with no

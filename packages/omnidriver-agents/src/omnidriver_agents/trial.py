@@ -84,11 +84,27 @@ def _refusals(transcript: list[dict]) -> int:
                and _is_refusal(item.get("content")))
 
 
+def _texts(value, thinking: bool = False):
+    """The keys and strings of a transcript event, without a thinking block's opaque fields."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item, thinking)
+    elif isinstance(value, dict):
+        thinking = thinking or value.get("type") in ("thinking", "redacted_thinking")
+        for key, item in value.items():
+            if not (thinking and key in ("signature", "data")):
+                yield key
+                yield from _texts(item, thinking)
+
+
 def _mentions(transcript: list[dict], repo: Path) -> int:
     """Events of the transcript that name omniD, or its repository by either spelling of the path."""
     spellings = {str(repo), str(repo.resolve())}
-    texts = [json.dumps(event) for event in transcript]
-    return sum(1 for text in texts if names_omnid(text) or any(path in text for path in spellings))
+    # Each string is searched as it is: a JSON dump would put the letter of an escape such as \n before the word.
+    return sum(1 for event in transcript
+               if any(names_omnid(text) or any(path in text for path in spellings) for text in _texts(event)))
 
 
 def _omnidriver_on(path: str) -> list[str]:
