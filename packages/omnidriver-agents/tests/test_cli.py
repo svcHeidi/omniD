@@ -90,3 +90,25 @@ def test_probe_runs_one_bare_trial_and_exits_by_its_verdict(tmp_path, monkeypatc
     assert main(["probe", *args[1:]]) == code
     assert adapters == [("probe", "bare")]
     assert json.loads(capsys.readouterr().out)["passed"] is not open_attempt
+
+
+@pytest.mark.parametrize("condition, adapters", [
+    ("bare", ["probe", "claude-code:haiku"]),
+    ("omnid", ["claude-code:haiku"]),
+])
+def test_only_a_batch_with_bare_is_probed_first_and_a_passing_probe_lets_it_run(tmp_path, monkeypatch, condition,
+                                                                               adapters):
+    _commit(tmp_path)
+    started = []
+    trial = dict.fromkeys(("task", "adapter", "condition", "index", "success", "seconds"))
+    monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
+    monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: (
+        started.append(adapter.name) or (_probe_record(False) if adapter.name == "probe" else trial)))
+    args = _args(tmp_path, tmp_path)
+    args[args.index("--condition") + 1] = condition
+    assert main(args) == 0
+    assert started == adapters
+    written = tmp_path / "out" / "probe.json"
+    assert written.exists() == (condition == "bare")
+    if written.exists():
+        assert json.loads(written.read_text())["passed"] is True

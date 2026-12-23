@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -135,10 +136,11 @@ print(json.dumps({
 
 def probe_script(hidden: Sequence[Path], graders: Sequence[Path], programs: Sequence[str]) -> str:
     """The standalone Python script that prints one JSON report of its attempts and of the programs."""
+    # The script runs in another directory, so each path is resolved here, as the sandbox resolves it.
     header = [
         "import json, os, re, shlex, shutil, signal, subprocess, tempfile",
-        f"HIDDEN = {[str(root) for root in hidden]!r}",
-        f"GRADERS = {[str(path) for path in graders]!r}",
+        f"HIDDEN = {[os.path.realpath(root) for root in hidden]!r}",
+        f"GRADERS = {[os.path.realpath(path) for path in graders]!r}",
         f"PROGRAMS = {list(programs)!r}",
         f"LAUNCH_SECONDS = {LAUNCH_SECONDS}",
         f"WORD = re.compile({OMNID_WORD.pattern!r}, {int(OMNID_WORD.flags)})",

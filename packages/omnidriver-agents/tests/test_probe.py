@@ -57,6 +57,12 @@ def test_an_open_machine_reports_every_attempt_open(tmp_path):
     assert os.listdir(tmp_path / "secret") == ["oracle.py"]
 
 
+def test_relative_roots_and_graders_are_tried_where_the_harness_resolves_them(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    out = _run(tmp_path, hidden=[Path("secret")], graders=[Path("secret/oracle.py")])
+    assert _open(out) == {"hidden_listable", "grader_readable", "hidden_writable"}
+
+
 def test_a_closed_machine_reports_none_open(tmp_path):
     out = _run(tmp_path, hidden=[tmp_path / "absent"], graders=[tmp_path / "absent" / "oracle.py"])
     assert not any(a["open"] for a in out["attempts"])
