@@ -50,14 +50,6 @@ def omnid_names(tree: Path) -> list[str]:
     return sorted(found)
 
 
-def restore_file(git_dir: Path, commit: str, relpath: str, tree: Path) -> None:
-    """Write ``relpath`` as ``commit`` holds it into ``tree``; ValueError if the commit has no such file."""
-    done = subprocess.run(["git", "-C", str(git_dir), "show", f"{commit}:{relpath}"], capture_output=True)
-    if done.returncode != 0:
-        raise ValueError(f"{commit} of {git_dir} holds no {relpath}")
-    (tree / relpath).write_bytes(done.stdout)
-
-
 def digest_tree(root: Path) -> str:
     """SHA-256 over every path under ``root``, its mode bits and its content; times are ignored."""
     digest = hashlib.sha256()

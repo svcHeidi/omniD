@@ -467,21 +467,23 @@ def _tree_task(tmp_path, repo):
     return Task(**{**task.__dict__, "tree": {"git_dir": str(repo), "ref": "HEAD"}})
 
 
-@pytest.mark.parametrize("condition", ["omnid", "bare"])
-def test_a_tree_that_still_names_omnid_fails_the_trial_before_the_agent_starts(tmp_path, fake_adapter, repo, condition):
+def test_a_bare_tree_that_still_names_omnid_fails_the_trial_before_the_agent_starts(tmp_path, fake_adapter, repo):
     adapter = fake_adapter()
     with pytest.raises(ValueError, match="README.md"):
-        run_trial(_tree_task(tmp_path, repo), adapter, _setup(tmp_path, condition), 0)
+        run_trial(_tree_task(tmp_path, repo), adapter, _setup(tmp_path, "bare"), 0)
     assert adapter.calls == []
 
 
-def test_omnid_gets_the_toml_back_and_bare_does_not(tmp_path, fake_adapter, repo, patch):
-    for condition in ("omnid", "bare"):
+def test_bare_gets_the_patched_tree_and_omnid_the_tree_as_shipped(tmp_path, fake_adapter, repo, patch):
+    digest = hashlib.sha256(patch.read_bytes()).hexdigest()
+    for condition, patched in (("omnid", None), ("bare", digest)):
         setup = _setup(tmp_path, condition, output=tmp_path / f"out-{condition}", tree_patch=patch)
         record = run_trial(_tree_task(tmp_path, repo), fake_adapter(), setup, 0)
         [folder] = (tmp_path / f"out-{condition}").iterdir()
-        assert (folder / "agent/work/tree/omnidriver.toml").exists() == (condition == "omnid")
-        assert record["tree_patch"] == hashlib.sha256(patch.read_bytes()).hexdigest()
+        tree = folder / "agent/work/tree"
+        assert (tree / "omnidriver.toml").exists() == (condition == "omnid")
+        assert ("omnidriver" in (tree / "README.md").read_text()) == (condition == "omnid")
+        assert record["tree_patch"] == patched
         assert record["tree_before"] == record["tree_after"]
 
 

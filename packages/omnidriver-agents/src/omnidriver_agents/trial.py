@@ -19,7 +19,7 @@ from .guidance import Guidance, load_guidance
 from .sandbox import Sandbox
 from .shims import write_shims
 from .task import Task
-from .tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_names, restore_file
+from .tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_names
 
 CONDITIONS = ("omnid", "bare")
 ORACLE_TIMEOUT = 600
@@ -199,8 +199,10 @@ def _write_solver_shell(path: Path, solver_shell: str, shims: Path) -> None:
 
 
 def _prepare_tree(task: Task, setup: TrialSetup, tree: Path) -> tuple[str, str | None]:
-    git_dir = Path(task.tree["git_dir"])
-    commit = export_tree(git_dir, task.tree["ref"], tree)
+    commit = export_tree(Path(task.tree["git_dir"]), task.tree["ref"], tree)
+    # The omnid condition gets the tree as the solver ships it.
+    if setup.condition == "omnid":
+        return commit, None
     patch_digest = None
     if setup.tree_patch:
         try:
@@ -210,8 +212,6 @@ def _prepare_tree(task: Task, setup: TrialSetup, tree: Path) -> tuple[str, str |
     named = omnid_names(tree)
     if named:
         raise ValueError(f"the tree of {task.id} still names omniD in {named}")
-    if setup.condition == "omnid":
-        restore_file(git_dir, commit, "omnidriver.toml", tree)
     return commit, patch_digest
 
 

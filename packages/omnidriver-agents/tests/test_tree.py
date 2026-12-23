@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from omnidriver_agents.tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_names, restore_file
+from omnidriver_agents.tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_names
 
 
 def _git(cwd, *args):
@@ -83,12 +83,3 @@ def test_a_patch_that_does_not_apply_raises(exported, tmp_path):
         apply_patch(exported, bad)
 
 
-def test_restore_file_writes_the_committed_content(repo, exported, patch):
-    apply_patch(exported, patch)
-    restore_file(repo, "HEAD", "omnidriver.toml", exported)
-    assert (exported / "omnidriver.toml").read_text() == 'plugin = "toy"\n'
-
-
-def test_restoring_a_file_the_commit_lacks_is_refused(repo, exported):
-    with pytest.raises(ValueError, match="absent.toml"):
-        restore_file(repo, "HEAD", "absent.toml", exported)

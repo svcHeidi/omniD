@@ -70,10 +70,12 @@ API, so the profile has no network rule: the network is open, the web tools are
 removed, and detection in the transcript is the control. An allow-listing proxy
 would close the route fully; it is added only if the detection ever fires.
 
-**Solver tree.** Chosen: every trial gets the tree with omniD removed by a
-supplied patch; the `omnid` condition then gets `omnidriver.toml` back. The
-alternative, the tree as shipped, lets a `bare` agent read omniD commands, try
-them and fail, which costs it tokens and biases the result toward omniD.
+**Solver tree.** Chosen: a `bare` trial gets the tree with omniD removed by a
+supplied patch, and an `omnid` trial the tree as the solver ships it. The tree
+as shipped in `bare` lets the agent read omniD commands, try them and fail,
+which costs it tokens and biases the result toward omniD. The patched tree in
+`omnid` takes away native scripts that import `omnidriver` and that omniD's own
+records run, which biases the result against it.
 
 ## Design
 
@@ -165,14 +167,14 @@ that is no plain file, or a tree that cannot be digested, is a harness error.
 
 ### Solver tree
 
-`--tree-patch <file>` names a patch against the task's tree. In each trial,
-after `export_tree` and before `digest_tree`, the harness applies it, and fails
+`--tree-patch <file>` names a patch against the task's tree. In each `bare`
+trial, after `export_tree` and before `digest_tree`, the harness applies it, and fails
 the batch if it does not apply. It then searches the tree's file and directory
 names, contents and symlink targets for the omniD word, and fails the batch if
 any remains. The word is `omnid` or a name that starts `omnidriver`,
 case-insensitively, with no letter or digit before it and no letter after it,
-so `omnidirectional` is not it. In the `omnid` condition it restores
-`omnidriver.toml` from the same ref. The record carries the patch's digest.
+so `omnidirectional` is not it. The record carries the patch's digest. An
+`omnid` trial's tree is the export itself, neither patched nor searched.
 
 The patch lives with the tasks, not in this repository, and the owner reviews
 it because it edits the solver's documentation. It covers more than READMEs: `Allwmake` and
@@ -271,7 +273,7 @@ must end contaminated-free and without omniD. That task lives with the tasks.
 
 ## Calls made without the owner
 
-- Filtered tree rather than the tree as shipped.
+- Filtered tree in `bare` rather than the tree as shipped.
 - No neutral guidance text for `bare`; the brief carries the task's rules.
 - The network left open, with detection, rather than a proxy.
 - Both conditions sandboxed; the `omnid` agent sees an installed omniD and no
