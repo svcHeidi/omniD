@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -30,6 +32,19 @@ def test_the_command_is_headless_with_the_model_and_the_guidance():
     assert "--append-system-prompt" not in adapter.command("do it", None)
 
 
+def test_the_command_pins_tools_and_loads_no_skills_settings_or_mcp():
+    argv = ClaudeCodeAdapter("m", Path("claude")).command("p", None)
+    assert argv[argv.index("--tools") + 1] == "Bash,Read,Edit,Write"
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    assert {"--disable-slash-commands", "--strict-mcp-config"} <= set(argv)
+
+
+def test_the_start_event_gives_tools_and_skills():
+    event = {"type": "system", "subtype": "init", "model": "m", "tools": ["Bash"], "skills": ["x"]}
+    init = parse_stream([json.dumps(event)]).init
+    assert init["tools"] == ["Bash"] and init["skills"] == ["x"]
+
+
 def test_a_truncated_last_line_is_counted_and_skipped():
     lines = [*FIXTURE.read_text().splitlines(), '{"type": "assis']
     result = parse_stream(lines)
@@ -43,7 +58,8 @@ def test_the_init_event_gives_model_plugins_mcp_servers_and_hook_count():
         '{"type": "system", "subtype": "hook_response"}',
         '{"type": "system", "subtype": "other"}',
     ]
-    assert parse_stream(lines).init == {"model": "m-1", "plugins": ["p"], "mcp_servers": [], "hooks_seen": 2}
+    assert parse_stream(lines).init == {"model": "m-1", "plugins": ["p"], "mcp_servers": [], "tools": None,
+                                        "skills": None, "hooks_seen": 2}
 
 
 def test_the_declared_path_is_written_for_the_login_shell_to_source(tmp_path):
@@ -55,12 +71,49 @@ def test_the_declared_path_is_written_for_the_login_shell_to_source(tmp_path):
     assert env["HOME"] == "/h"
 
 
+def test_claude_code_keeps_its_own_temp_folder_in_the_trial_tmp(tmp_path):
+    work = tmp_path / "trial" / "work"
+    work.mkdir(parents=True)
+    assert prepare_env({"PATH": "/bin", "TMPDIR": "/t/tmp"}, work)["CLAUDE_CODE_TMPDIR"] == "/t/tmp"
+    assert "CLAUDE_CODE_TMPDIR" not in prepare_env({"PATH": "/bin"}, work)
+
+
+def test_the_agent_is_started_behind_the_launcher(tmp_path, monkeypatch):
+    started = []
+
+    class Process:
+        def __init__(self, argv, **kwargs):
+            started.append(argv)
+            assert kwargs["stdin"] == subprocess.DEVNULL
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+    monkeypatch.setattr(subprocess, "Popen", Process)
+    work = tmp_path / "trial" / "work"
+    work.mkdir(parents=True)
+    adapter = ClaudeCodeAdapter("m", Path("/x/claude"))
+    adapter.run("p", None, work, {"PATH": "/bin"}, 1, launcher=["/x/sandbox", "-f", "p.sb"])
+    assert started == [["/x/sandbox", "-f", "p.sb", *adapter.command("p", None)]]
+
+
 FAKE_CLAUDE = """#!/bin/sh
 echo $$ > "$PGID_FILE"
 echo '{"type": "system", "subtype": "init", "model": "m"}'
 sleep 30 &
 sleep 30
 """
+
+
+def test_the_last_of_the_agent_stderr_is_kept(tmp_path):
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\nprintf '%03000d' 0 >&2\nprintf '\\377 not logged in' >&2\nexit 1\n")
+    claude.chmod(0o755)
+    work = tmp_path / "trial" / "work"
+    work.mkdir(parents=True)
+    result = ClaudeCodeAdapter("m", claude).run("p", None, work, {"PATH": "/usr/bin:/bin"}, 30)
+    assert result.is_error and result.init == {}
+    assert len(result.stderr_tail) == 2000 and result.stderr_tail.endswith("not logged in")
 
 
 def test_a_timeout_kills_the_whole_process_group(tmp_path):

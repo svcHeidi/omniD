@@ -1,6 +1,9 @@
+import hashlib
 import subprocess
 
-from omnidriver_agents.tree import digest_tree, export_tree
+import pytest
+
+from omnidriver_agents.tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_names
 
 
 def _git(cwd, *args):
@@ -35,3 +38,48 @@ def test_digest_changes_with_the_mode_bits(tmp_path):
     before = digest_tree(tmp_path)
     (tmp_path / "f").chmod(0o755)
     assert digest_tree(tmp_path) != before
+
+
+@pytest.fixture
+def exported(tmp_path, repo):
+    export_tree(repo, "HEAD", tmp_path / "export")
+    return tmp_path / "export"
+
+
+def test_omnid_names_reads_names_and_bytes(exported):
+    assert omnid_names(exported) == ["README.md", "data.bin", "omnidriver.toml"]
+
+
+def test_omnid_names_reads_directory_names_and_link_targets(tmp_path):
+    (tmp_path / ".OmniD").mkdir()
+    (tmp_path / "link").symlink_to("omnidriver-scratch")
+    assert omnid_names(tmp_path) == [".OmniD", "link"]
+
+
+def test_a_text_names_omnid_in_any_case():
+    assert names_omnid("Pass to OmniDriver") and not names_omnid("omni driver")
+
+
+@pytest.mark.parametrize("text", ["omnidriver", "omniD", "OmniD", "omnidriver-verify", "OMNIDRIVER_SCRATCH_DIR",
+                                  "omnid-agent-trials", "omnid_repo", "import omnidriver.core", "omnidrivers"])
+def test_omnids_own_names_name_omnid(text):
+    assert names_omnid(text)
+
+
+@pytest.mark.parametrize("text", ["omnidirectional", "somnid", "xoMnIdQ"])
+def test_a_word_that_only_contains_the_letters_does_not_name_omnid(text):
+    assert not names_omnid(text)
+
+
+def test_a_patch_is_applied_and_its_digest_returned(exported, patch):
+    assert apply_patch(exported, patch) == hashlib.sha256(patch.read_bytes()).hexdigest()
+    assert omnid_names(exported) == []
+
+
+def test_a_patch_that_does_not_apply_raises(exported, tmp_path):
+    bad = tmp_path / "bad.patch"
+    bad.write_text("--- a/none\n+++ b/none\n@@ -1 +1 @@\n-x\n+y\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        apply_patch(exported, bad)
+
+

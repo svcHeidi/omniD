@@ -19,20 +19,27 @@ class GuidanceError(ValueError):
 class Guidance:
     text: str
     files: tuple[tuple[str, str], ...]
+    optional: tuple[tuple[str, str, bytes], ...]
+
+
+def _read(repo: Path, relpath: str) -> tuple[str, str, bytes]:
+    path = repo / relpath
+    if not path.is_file():
+        raise GuidanceError(f"{MANIFEST} lists {relpath}, which does not exist")
+    data = path.read_bytes()
+    return relpath, hashlib.sha256(data).hexdigest(), data
 
 
 def load_guidance(repo: Path, role: str) -> Guidance:
-    """The manifest's ``common`` files, then the role's ``required`` ones, concatenated, each hashed."""
+    """The manifest's ``common`` files, then the role's ``required`` ones, concatenated, each hashed.
+
+    The role's ``optional`` files are returned with their content and left out of the text.
+    """
     manifest = yaml.safe_load((repo / MANIFEST).read_text())
     if role not in manifest["roles"]:
         raise GuidanceError(f"{MANIFEST} has no role {role!r}")
-    paths = [*manifest["common"], *manifest["roles"][role]["required"]]
-    parts, files = [], []
-    for relpath in paths:
-        path = repo / relpath
-        if not path.is_file():
-            raise GuidanceError(f"{MANIFEST} lists {relpath}, which does not exist")
-        data = path.read_bytes()
-        files.append((relpath, hashlib.sha256(data).hexdigest()))
-        parts.append(f"<file path=\"{relpath}\">\n{data.decode()}\n</file>")
-    return Guidance(text="\n\n".join(parts), files=tuple(files))
+    entry = manifest["roles"][role]
+    required = [_read(repo, relpath) for relpath in [*manifest["common"], *entry["required"]]]
+    optional = tuple(_read(repo, relpath) for relpath in entry.get("optional", []))
+    text = "\n\n".join(f"<file path=\"{relpath}\">\n{data.decode()}\n</file>" for relpath, _, data in required)
+    return Guidance(text=text, files=tuple((relpath, digest) for relpath, digest, _ in required), optional=optional)

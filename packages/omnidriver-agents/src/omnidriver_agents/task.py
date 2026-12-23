@@ -34,6 +34,7 @@ class Task:
     wall_seconds: int
     oracle: Oracle
     digest: str
+    folder: Path
     solver_shell: str | None = None
 
 
@@ -64,5 +65,6 @@ def load_task(path: Path, supplied: dict[str, str]) -> Task:
         wall_seconds=int(data["wall_seconds"]),
         oracle=Oracle(tuple(fill(a) for a in oracle["argv"]), oracle["pass_field"], tuple(oracle["pass_values"])),
         digest=hashlib.sha256(raw).hexdigest(),
+        folder=path.parent,
         solver_shell=fill(data["solver_shell"]) if data.get("solver_shell") else None,
     )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -18,11 +19,14 @@ class AdapterResult:
     timed_out: bool = False
     undecodable_lines: int = 0
     init: dict = field(default_factory=dict)
+    stderr_tail: str = ""
 
 
 class Adapter(Protocol):
     name: str
+    tools: tuple[str, ...]
 
     def version(self) -> str: ...
 
-    def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int) -> AdapterResult: ...
+    def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int,
+            launcher: Sequence[str] = ()) -> AdapterResult: ...
