@@ -71,12 +71,20 @@ def test_the_declared_path_is_written_for_the_login_shell_to_source(tmp_path):
     assert env["HOME"] == "/h"
 
 
+def test_claude_code_keeps_its_own_temp_folder_in_the_trial_tmp(tmp_path):
+    work = tmp_path / "trial" / "work"
+    work.mkdir(parents=True)
+    assert prepare_env({"PATH": "/bin", "TMPDIR": "/t/tmp"}, work)["CLAUDE_CODE_TMPDIR"] == "/t/tmp"
+    assert "CLAUDE_CODE_TMPDIR" not in prepare_env({"PATH": "/bin"}, work)
+
+
 def test_the_agent_is_started_behind_the_launcher(tmp_path, monkeypatch):
     started = []
 
     class Process:
         def __init__(self, argv, **kwargs):
             started.append(argv)
+            assert kwargs["stdin"] == subprocess.DEVNULL
 
         def communicate(self, timeout=None):
             return "", ""

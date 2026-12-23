@@ -50,10 +50,15 @@ def parse_stream(lines: Iterable[str]) -> AdapterResult:
 
 
 def prepare_env(env: dict[str, str], cwd: Path) -> dict[str, str]:
-    """``env`` plus ``CLAUDE_ENV_FILE``, which Claude Code sources before each Bash command, restoring the declared PATH."""
+    """``env`` plus what Claude Code itself reads: the file it sources before each Bash command, restoring the declared
+    PATH, and its temporary folder."""
     env_file = cwd.parent / "claude-env.sh"
     env_file.write_text(f"export PATH={shlex.quote(env['PATH'])}\n")
-    return {**env, "CLAUDE_ENV_FILE": str(env_file)}
+    prepared = {**env, "CLAUDE_ENV_FILE": str(env_file)}
+    # Claude Code ignores TMPDIR for its own temporary folder, and the default lies where the sandbox denies writes.
+    if "TMPDIR" in env:
+        prepared["CLAUDE_CODE_TMPDIR"] = env["TMPDIR"]
+    return prepared
 
 
 class ClaudeCodeAdapter:
@@ -78,8 +83,9 @@ class ClaudeCodeAdapter:
     def run(self, prompt: str, system: str | None, cwd: Path, env: dict[str, str], wall_seconds: int,
             launcher: Sequence[str] = ()) -> AdapterResult:
         argv = [*launcher, *self.command(prompt, system)]
+        # An inherited stdin makes Claude Code wait for input before it starts.
         proc = subprocess.Popen(argv, cwd=cwd, env=prepare_env(env, cwd), text=True, errors="replace",
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         timed_out = False
         try:
             out, err = proc.communicate(timeout=wall_seconds)
