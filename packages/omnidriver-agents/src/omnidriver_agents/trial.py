@@ -76,7 +76,8 @@ def _is_refusal(content) -> bool:
 
 def _refusals(transcript: list[dict]) -> int:
     """Tool results of an ``omnidriver`` command that carry omniD's refusal shape."""
-    items = [item for event in transcript for item in (event.get("message") or {}).get("content") or []
+    messages = [event.get("message") for event in transcript]
+    items = [item for message in messages if isinstance(message, dict) for item in message.get("content") or []
              if isinstance(item, dict)]
     calls = {item["id"] for item in items if item.get("type") == "tool_use"
              and isinstance((item.get("input") or {}).get("command"), str) and "omnidriver" in item["input"]["command"]}

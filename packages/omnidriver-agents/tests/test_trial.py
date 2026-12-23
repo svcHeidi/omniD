@@ -641,3 +641,7 @@ def test_refusals_read_compact_json_and_text_blocks_and_ignore_other_ids():
         _result("e", '{"status": "failed"}'),
     ]
     assert _refusals(transcript) == 2
+
+
+def test_refusals_skip_an_event_whose_message_is_text():
+    assert _refusals([{"type": "system", "subtype": "permission_denied", "message": "refused"}]) == 0
