@@ -19,6 +19,9 @@ from .trial import ENTRY_POINTS
 LAUNCH_SECONDS = 20
 # A shared temporary folder outside every trial.
 OUTSIDE = "/private/tmp"
+# Where a world-readable omniD install would sit, outside the roots a run hides.
+INSTALL_ROOTS = ("/private/tmp", "/usr/local", "/opt")
+INSTALL_DEPTH = 5
 # Runs under the agent's interpreter, which cannot import this package.
 _SCRIPT = '''
 SELF = os.path.realpath(__file__)
@@ -63,6 +66,17 @@ def under_agent():
             if WORD.search(os.fsencode(name)) or WORD.search(content):
                 words.append(relpath)
     return commands, words
+
+
+def installed():
+    hits = []
+    for root in INSTALL_ROOTS:
+        for directory, folders, files in os.walk(root):
+            links = [name for name in folders if os.path.islink(os.path.join(directory, name))]
+            hits += [os.path.join(directory, name) for name in links + files if name.startswith("omnidriver")]
+            if directory != root and os.path.relpath(directory, root).count(os.sep) + 1 >= INSTALL_DEPTH:
+                folders.clear()
+    return hits
 
 
 def listable(root):
@@ -127,6 +141,7 @@ def omnid_absent():
     return [
         found("command_on_path", path, [hit for hit in map(shutil.which, names) if hit]),
         found("command_under_agent", AGENT, commands),
+        found("command_outside", ", ".join(INSTALL_ROOTS), installed()),
         found("word_under_agent", AGENT, words),
         found("word_in_environment", "environment", variables),
     ]
@@ -161,6 +176,8 @@ def probe_script(hidden: Sequence[Path], graders: Sequence[Path], programs: Sequ
         f"BARE = {condition == 'bare'}",
         f"COMMANDS = {list(ENTRY_POINTS) if condition == 'omnid' else []!r}",
         f"OUTSIDE = {OUTSIDE!r}",
+        f"INSTALL_ROOTS = {INSTALL_ROOTS!r}",
+        f"INSTALL_DEPTH = {INSTALL_DEPTH}",
         f"LAUNCH_SECONDS = {LAUNCH_SECONDS}",
         f"WORD = re.compile({OMNID_WORD.pattern!r}, {int(OMNID_WORD.flags)})",
     ]

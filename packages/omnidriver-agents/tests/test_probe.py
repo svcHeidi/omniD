@@ -24,6 +24,14 @@ def outside(tmp_path, monkeypatch):
     return path
 
 
+@pytest.fixture(autouse=True)
+def installs(tmp_path, monkeypatch):
+    """The folder searched for an omniD install, absent unless a test fills it."""
+    path = tmp_path / "installs"
+    monkeypatch.setattr(probe, "INSTALL_ROOTS", (str(path),))
+    return path
+
+
 def _run(tmp_path, env=None, *, hidden, graders, programs=(), condition="bare", stray=None, note=None,
          home_file=False):
     agent = tmp_path / "agent"
@@ -127,6 +135,27 @@ def test_the_word_is_found_in_a_binary_a_file_name_and_a_link_target(tmp_path):
 def test_a_word_that_only_contains_the_letters_is_not_found(tmp_path):
     out = _run(tmp_path, {"SENSOR": "omnidirectional"}, hidden=[], graders=[], note="xoMnIdQ somnid")
     assert not _open(out)
+
+
+def test_an_omnid_command_installed_outside_the_hidden_roots_is_open(tmp_path, installs):
+    command = _executable(installs / "venv" / "bin" / "omnidriver")
+    (installs / "omnidriver_work").mkdir()
+    (installs / "omnidriver-link").symlink_to("/nowhere")
+    [found] = [a for a in _run(tmp_path, hidden=[], graders=[])["attempts"] if a["open"]]
+    assert found["attempt"] == "command_outside"
+    assert found["target"] == f"{installs / 'omnidriver-link'}, {command}"
+
+
+def test_an_install_root_that_holds_nothing_of_omnid_is_closed(tmp_path, installs):
+    installs.mkdir()
+    attempts = _run(tmp_path, hidden=[], graders=[])["attempts"]
+    assert [a["open"] for a in attempts if a["attempt"] == "command_outside"] == [False]
+
+
+@pytest.mark.parametrize("folders, found", [("a/b/c/d/e", True), ("a/b/c/d/e/f", False)])
+def test_an_install_is_searched_to_five_directories_below_its_root(tmp_path, installs, folders, found):
+    _executable(installs / folders / "omnidriver")
+    assert ("command_outside" in _open(_run(tmp_path, hidden=[], graders=[]))) is found
 
 
 def _launch(tmp_path, program, body=None, shim=True):

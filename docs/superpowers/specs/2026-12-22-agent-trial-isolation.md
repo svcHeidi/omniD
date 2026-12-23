@@ -230,6 +230,9 @@ In `bare` only:
 
 - an `omnidriver` command resolves on `PATH`, or exists anywhere under
   `agent/`;
+- a file or link whose name starts `omnidriver` is under `/private/tmp`,
+  `/usr/local` or `/opt`, searched to five directories below each, without
+  following links and passing over unreadable folders;
 - anything under `agent/` contains the omniD word;
 - an environment variable's name or value contains it.
 
