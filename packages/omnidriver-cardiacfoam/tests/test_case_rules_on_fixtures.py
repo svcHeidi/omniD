@@ -61,8 +61,8 @@ def _refused(record: str, tmp_path: Path, study: dict | None = None, cases_root:
 
 
 def _edited(tmp_path: Path, case_relpath: str, *edits: tuple[str, str, str]) -> Path:
-    """A copy of the fixture tree with, for each ``(document, old, new)``, the first ``old`` of that real file of the
-    case replaced by ``new``."""
+    """A cases root holding a copy of the case with, for each ``(document, old, new)``, the first ``old`` of that
+    real file of the case replaced by ``new``."""
     cases_root = copied_case(tmp_path, case_relpath)
     for document, old, new in edits:
         path = cases_root / case_relpath / document

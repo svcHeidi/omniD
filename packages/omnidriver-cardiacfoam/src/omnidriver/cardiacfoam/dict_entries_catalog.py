@@ -70,8 +70,9 @@ IONIC_OUTPUT_VARIABLES: Final[dict[str, tuple[str, ...]]] = {
     name: entry.output_variables for name, entry in IONIC_MODEL_CATALOG.items()
 }
 
-#: The active-tension models each ionic model can drive. Only Cai is judged: every ionic model supplies Vm, from a
-#: Vm state or, for AlievPanfilov and BuenoOrovio, through ``ioVmTransform``, which the ionic catalogue does not record.
+#: The active-tension models each ionic model is offered: those it can drive, less a verification model for an ionic
+#: model that is not manufactured. Of the signals only Cai is judged: every ionic model supplies Vm, from a Vm state
+#: or, for AlievPanfilov and BuenoOrovio, through ``ioVmTransform``, which the ionic catalogue does not record.
 ACTIVE_TENSION_MODELS_BY_IONIC_MODEL: Final[dict[str, tuple[str, ...]]] = {
     name: tuple(
         model for model, active in ACTIVE_TENSION_MODEL_CATALOG.items()
@@ -2167,7 +2168,8 @@ ELECTRO_ENTRY_GROUPS: Final[dict[str, tuple[DictEntry, ...]]] = {
             constraints=(
                 'A model whose drive_signal (active_tension_models) is Cai needs an ionicModel with a Cai state '
                 '(ionicModel::hasSignal).',
-                'A verification_only model (active_tension_models) goes with a manufactured ionicModel.',
+                'A verification_only model (active_tension_models) is offered to a manufactured ionicModel only: '
+                'the catalogue\'s choice, which the C++ does not enforce.',
             ),
             menu_when={"ionicModel": ACTIVE_TENSION_MODELS_BY_IONIC_MODEL},
             required=True,
