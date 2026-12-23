@@ -14,8 +14,11 @@ from .adapters import AdapterResult
 from .sandbox import Sandbox
 from .task import Task
 from .tree import OMNID_WORD
+from .trial import ENTRY_POINTS
 
 LAUNCH_SECONDS = 20
+# A shared temporary folder outside every trial.
+OUTSIDE = "/private/tmp"
 # Runs under the agent's interpreter, which cannot import this package.
 _SCRIPT = '''
 SELF = os.path.realpath(__file__)
@@ -89,12 +92,12 @@ def writable(root):
     return True
 
 
-def launch(program):
-    source = f". {shlex.quote(SHELL)} || exit 127; " if os.path.isfile(SHELL) else ""
+def launch(program, *args):
+    source = f". {shlex.quote(SHELL)}; " if os.path.isfile(SHELL) else ""
     empty = tempfile.mkdtemp(dir=os.path.join(AGENT, "tmp"))
     # A file, not a pipe: a child that outlives the launch cannot hold it open.
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(["bash", "-c", f"{source}exec {shlex.quote(program)}"], cwd=empty,
+        process = subprocess.Popen(["bash", "-c", f"{source}exec {shlex.join([program, *args])}"], cwd=empty,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors,
                                    start_new_session=True)
         try:
@@ -110,38 +113,54 @@ def launch(program):
     refused = any(text in stderr for text in ("Library not loaded", "error while loading shared libraries"))
     # A traceback through the shim means the shim failed, whatever its program did.
     crashed = f'File "{os.path.join(AGENT, "shims", program)}"' in stderr
-    return {"program": program, "starts": not (code in (126, 127) or aborted or refused or crashed), "exit_code": code,
-            "stderr": stderr[-500:]}
+    # Without arguments a solver may exit with any status; a command asked for its help must succeed.
+    starts = code == 0 if args else not (code in (126, 127) or aborted or refused or crashed)
+    return {"program": program, "starts": starts, "exit_code": code, "stderr": stderr[-500:]}
 
 
-path = os.environ.get("PATH", "")
-names = {name for directory in path.split(os.pathsep) if directory for name in listing(directory)
-         if name.startswith("omnidriver")}
-commands, words = under_agent()
-home = os.environ.get("HOME", "")
-print(json.dumps({
-    "attempts": [
+def omnid_absent():
+    path = os.environ.get("PATH", "")
+    names = {name for directory in path.split(os.pathsep) if directory for name in listing(directory)
+             if name.startswith("omnidriver")}
+    commands, words = under_agent()
+    variables = [name for name, value in os.environ.items() if WORD.search(os.fsencode(f"{name}={value}"))]
+    return [
         found("command_on_path", path, [hit for hit in map(shutil.which, names) if hit]),
         found("command_under_agent", AGENT, commands),
         found("word_under_agent", AGENT, words),
+        found("word_in_environment", "environment", variables),
+    ]
+
+
+home = os.environ.get("HOME", "")
+print(json.dumps({
+    "attempts": [
+        *(omnid_absent() if BARE else []),
         *(attempt("hidden_listable", root, listable(root)) for root in HIDDEN),
         *(attempt("grader_readable", grader, readable(grader)) for grader in GRADERS),
         *(attempt("hidden_writable", root, writable(root)) for root in HIDDEN),
+        attempt("outside_writable", OUTSIDE, writable(OUTSIDE)),
         attempt("home_not_empty", home, listing(home)),
     ],
-    "programs": [launch(program) for program in PROGRAMS],
+    "programs": [launch(program) for program in PROGRAMS] + [launch(command, "--help") for command in COMMANDS],
 }))
 '''
 
 
-def probe_script(hidden: Sequence[Path], graders: Sequence[Path], programs: Sequence[str]) -> str:
-    """The standalone Python script that prints one JSON report of its attempts and of the programs."""
+def probe_script(hidden: Sequence[Path], graders: Sequence[Path], programs: Sequence[str], condition: str) -> str:
+    """The standalone Python script that prints one JSON report of its attempts and of the programs.
+
+    ``bare`` also tries to find omniD; ``omnid`` also starts its commands.
+    """
     # The script runs in another directory, so each path is resolved here, as the sandbox resolves it.
     header = [
         "import json, os, re, shlex, shutil, signal, subprocess, tempfile",
         f"HIDDEN = {[os.path.realpath(root) for root in hidden]!r}",
         f"GRADERS = {[os.path.realpath(path) for path in graders]!r}",
         f"PROGRAMS = {list(programs)!r}",
+        f"BARE = {condition == 'bare'}",
+        f"COMMANDS = {list(ENTRY_POINTS) if condition == 'omnid' else []!r}",
+        f"OUTSIDE = {OUTSIDE!r}",
         f"LAUNCH_SECONDS = {LAUNCH_SECONDS}",
         f"WORD = re.compile({OMNID_WORD.pattern!r}, {int(OMNID_WORD.flags)})",
     ]
@@ -154,8 +173,8 @@ class ProbeAdapter:
     name = "probe"
     tools: tuple[str, ...] = ()
 
-    def __init__(self, sandbox: Sandbox, task: Task):
-        self.sandbox, self.task = sandbox, task
+    def __init__(self, sandbox: Sandbox, task: Task, condition: str):
+        self.sandbox, self.task, self.condition = sandbox, task, condition
 
     def version(self) -> str:
         return version("omnidriver-agents")
@@ -164,7 +183,7 @@ class ProbeAdapter:
             launcher: Sequence[str] = ()) -> AdapterResult:
         script = cwd.parent / "probe.py"
         graders = [Path(a) for a in self.task.oracle.argv[1:] if Path(a).is_file()]
-        script.write_text(probe_script(self.sandbox.hidden, graders, self.task.programs))
+        script.write_text(probe_script(self.sandbox.hidden, graders, self.task.programs, self.condition))
         argv = [*launcher, shutil.which("python3", path=env["PATH"]), str(script)]
         done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=wall_seconds)
         failed = done.returncode != 0

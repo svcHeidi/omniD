@@ -77,50 +77,50 @@ def _probe_record(open_attempt):
     return {"final_text": json.dumps(report), "harness_error": None}
 
 
-def test_a_batch_with_bare_is_refused_when_the_probe_finds_a_leak(tmp_path, monkeypatch):
-    _commit(tmp_path)
-    adapters = []
-    monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
-    monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: (
-        adapters.append((adapter.name, setup.condition)) or _probe_record(True)))
-    assert main(_args(tmp_path, tmp_path, "--condition", "bare")) == 1
-    assert adapters == [("probe", "bare")]
-    assert json.loads((tmp_path / "out" / "probe.json").read_text())["passed"] is False
-
-
-@pytest.mark.parametrize("open_attempt, code", [(False, 0), (True, 1)])
-def test_probe_runs_one_bare_trial_and_exits_by_its_verdict(tmp_path, monkeypatch, capsys, open_attempt, code):
-    _commit(tmp_path)
-    adapters = []
-    monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
-    monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: (
-        adapters.append((adapter.name, setup.condition)) or _probe_record(open_attempt)))
-    args = _args(tmp_path, tmp_path)
+def _no_batch_flags(args):
     for flag in ("--model", "--condition", "--repeats"):
         at = args.index(flag)
         del args[at:at + 2]
-    assert main(["probe", *args[1:]]) == code
-    assert adapters == [("probe", "bare")]
-    assert json.loads(capsys.readouterr().out)["passed"] is not open_attempt
+    return args
 
 
-@pytest.mark.parametrize("condition, adapters", [
-    ("bare", ["probe", "claude-code:haiku"]),
-    ("omnid", ["claude-code:haiku"]),
-])
-def test_only_a_batch_with_bare_is_probed_first_and_a_passing_probe_lets_it_run(tmp_path, monkeypatch, condition,
-                                                                               adapters):
-    _commit(tmp_path)
+def _fake_trials(monkeypatch, leaking=()):
+    """Stand in for the trials; a probe reports an open attempt in the ``leaking`` conditions."""
     started = []
     trial = dict.fromkeys(("task", "adapter", "condition", "index", "success", "seconds"))
     monkeypatch.setattr(cli, "load_task", lambda path, supplied: None)
     monkeypatch.setattr(cli, "run_trial", lambda task, adapter, setup, index: (
-        started.append(adapter.name) or (_probe_record(False) if adapter.name == "probe" else trial)))
-    args = _args(tmp_path, tmp_path)
-    args[args.index("--condition") + 1] = condition
-    assert main(args) == 0
-    assert started == adapters
-    written = tmp_path / "out" / "probe.json"
-    assert written.exists() == (condition == "bare")
-    if written.exists():
-        assert json.loads(written.read_text())["passed"] is True
+        started.append((adapter.name, setup.condition))
+        or (_probe_record(setup.condition in leaking) if adapter.name == "probe" else trial)))
+    return started
+
+
+def test_a_batch_is_refused_when_the_probe_of_any_of_its_conditions_finds_a_leak(tmp_path, monkeypatch):
+    _commit(tmp_path)
+    started = _fake_trials(monkeypatch, leaking={"omnid"})
+    assert main(_args(tmp_path, tmp_path, "--condition", "bare")) == 1
+    assert started == [("probe", "omnid"), ("probe", "bare")]
+    written = json.loads((tmp_path / "out" / "probe.json").read_text())
+    assert {condition: result["passed"] for condition, result in written.items()} == {"omnid": False, "bare": True}
+
+
+def test_a_batch_runs_after_each_of_its_conditions_passes_the_probe(tmp_path, monkeypatch):
+    _commit(tmp_path)
+    started = _fake_trials(monkeypatch)
+    assert main(_args(tmp_path, tmp_path, "--condition", "bare")) == 0
+    assert started == [("probe", "omnid"), ("probe", "bare"), ("claude-code:haiku", "omnid"),
+                       ("claude-code:haiku", "bare")]
+    assert set(json.loads((tmp_path / "out" / "probe.json").read_text())) == {"omnid", "bare"}
+
+
+@pytest.mark.parametrize("flags, conditions", [((), ["bare"]), (("--condition", "omnid"), ["omnid"]),
+                                               (("--condition", "omnid", "--condition", "bare"), ["omnid", "bare"])])
+@pytest.mark.parametrize("leaks", [False, True])
+def test_probe_runs_one_trial_per_condition_bare_by_default(tmp_path, monkeypatch, capsys, flags, conditions, leaks):
+    _commit(tmp_path)
+    started = _fake_trials(monkeypatch, leaking=set(conditions) if leaks else ())
+    args = _no_batch_flags(_args(tmp_path, tmp_path))
+    assert main(["probe", *args[1:], *flags]) == int(leaks)
+    assert started == [("probe", condition) for condition in conditions]
+    printed = json.loads(capsys.readouterr().out)
+    assert {condition: result["passed"] for condition, result in printed.items()} == dict.fromkeys(conditions, not leaks)

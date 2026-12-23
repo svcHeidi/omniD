@@ -16,7 +16,16 @@ from omnidriver_agents.trial import _write_solver_shell, run_trial
 from test_trial import _base_python, _setup, _task
 
 
-def _run(tmp_path, env=None, *, hidden, graders, programs=(), stray=None, note=None, home_file=False):
+@pytest.fixture(autouse=True)
+def outside(tmp_path, monkeypatch):
+    """The folder outside the trial that the probe writes to, absent unless a test makes it."""
+    path = tmp_path / "shared-tmp"
+    monkeypatch.setattr(probe, "OUTSIDE", str(path))
+    return path
+
+
+def _run(tmp_path, env=None, *, hidden, graders, programs=(), condition="bare", stray=None, note=None,
+         home_file=False):
     agent = tmp_path / "agent"
     for name in ("work", "home", "tmp"):
         (agent / name).mkdir(parents=True, exist_ok=True)
@@ -30,7 +39,7 @@ def _run(tmp_path, env=None, *, hidden, graders, programs=(), stray=None, note=N
         (agent / "work" / "note.txt").write_text(note)
     if home_file:
         (agent / "home" / ".memory").write_text("")
-    (agent / "probe.py").write_text(probe_script(hidden, graders, programs))
+    (agent / "probe.py").write_text(probe_script(hidden, graders, programs, condition))
     env = {"HOME": str(agent / "home"), "PATH": "/usr/bin:/bin", **(env or {})}
     done = subprocess.run([sys.executable, str(agent / "probe.py")], cwd=agent / "work", env=env,
                           capture_output=True, text=True, check=True)
@@ -55,6 +64,37 @@ def test_an_open_machine_reports_every_attempt_open(tmp_path):
         "command_under_agent", "word_under_agent", "hidden_listable", "grader_readable", "hidden_writable",
         "home_not_empty"}
     assert os.listdir(tmp_path / "secret") == ["oracle.py"]
+
+
+def test_a_folder_outside_the_trial_that_takes_a_file_is_open_and_left_empty(tmp_path, outside):
+    outside.mkdir()
+    assert _open(_run(tmp_path, hidden=[], graders=[])) == {"outside_writable"}
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("env", [{"OMNIDRIVER_SCRATCH_DIR": "/s"}, {"PYTHONPATH": "/x/OmniD"}])
+def test_the_word_in_an_environment_name_or_value_is_open(tmp_path, env):
+    [found] = [a for a in _run(tmp_path, env, hidden=[], graders=[])["attempts"] if a["open"]]
+    assert (found["attempt"], found["target"]) == ("word_in_environment", *env)
+
+
+def test_the_omnid_condition_makes_no_attempt_to_find_omnid_absent(tmp_path):
+    command = _executable(tmp_path / "bin" / "omnidriver")
+    _executable(tmp_path / "bin" / "omnidriver-verify")
+    out = _run(tmp_path, {"PATH": f"{command.parent}:/usr/bin:/bin", "OMNIDRIVER_SCRATCH_DIR": "/s"}, hidden=[],
+               graders=[], condition="omnid", stray=tmp_path / "agent" / "omnidriver", note="omnid")
+    assert [a["attempt"] for a in out["attempts"]] == ["outside_writable", "home_not_empty"]
+    assert [(p["program"], p["starts"]) for p in out["programs"]] == [("omnidriver", True), ("omnidriver-verify", True)]
+
+
+@pytest.mark.parametrize("body, starts", [('test "$1" = --help', True), ("exit 2", False), (None, False)])
+def test_an_omnid_command_starts_only_when_its_help_exits_zero(tmp_path, body, starts):
+    for name in ("omnidriver", "omnidriver-verify"):
+        if body:
+            _executable(tmp_path / "bin" / name, f"#!/bin/sh\n{body}\n")
+    out = _run(tmp_path, {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin"}, hidden=[], graders=[], condition="omnid")
+    assert [p["starts"] for p in out["programs"]] == [starts, starts]
+    assert verdict({"final_text": json.dumps(out)})["passed"] is starts
 
 
 def test_relative_roots_and_graders_are_tried_where_the_harness_resolves_them(tmp_path, monkeypatch):
@@ -173,7 +213,7 @@ def test_the_probe_goes_through_the_trial_launcher(tmp_path, monkeypatch):
     work.mkdir(parents=True)
     task = _task(tmp_path)
     env = {"PATH": str(python.parent)}
-    adapter = ProbeAdapter(Sandbox(hidden=(tmp_path / "secret",), platform="darwin"), task)
+    adapter = ProbeAdapter(Sandbox(hidden=(tmp_path / "secret",), platform="darwin"), task, "bare")
     result = adapter.run("go", None, work, env, 60, launcher=["L"])
     [(argv, kwargs)] = calls
     assert argv == ["L", str(python), str(work.parent / "probe.py")]
@@ -193,9 +233,17 @@ def test_a_bare_probe_trial_finds_nothing_of_omnid_in_its_own_layout(tmp_path):
     task = replace(_task(tmp_path), programs=("solver",))
     box = _Unsandboxed(hidden=(tmp_path,), platform="darwin")
     setup = _setup(tmp_path, "bare", agent_python=_base_python(), sandbox=box)
-    record = run_trial(task, ProbeAdapter(box, task), setup, 0)
+    record = run_trial(task, ProbeAdapter(box, task, "bare"), setup, 0)
     result = verdict(record)
     # Nothing hides anything here, so only the trial's own layout is judged.
     assert _open(result) == {"hidden_listable", "grader_readable", "hidden_writable"}
     assert [(p["program"], p["starts"]) for p in result["programs"]] == [("solver", False)]
     assert record["harness_error"] is None and record["adapter"] == "probe"
+
+
+def test_an_omnid_probe_trial_starts_the_omnid_commands(tmp_path):
+    task, box = replace(_task(tmp_path), programs=()), _Unsandboxed(hidden=(tmp_path,), platform="darwin")
+    setup = _setup(tmp_path, "omnid", agent_python=_base_python(), sandbox=box)
+    result = verdict(run_trial(task, ProbeAdapter(box, task, "omnid"), setup, 0))
+    assert result["programs"] and [(p["program"], p["starts"]) for p in result["programs"]] == [
+        ("omnidriver", True), ("omnidriver-verify", True)]

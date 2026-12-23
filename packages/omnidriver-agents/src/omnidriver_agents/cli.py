@@ -47,7 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--model", action="append", required=True)
     run.add_argument("--condition", action="append", choices=CONDITIONS, required=True)
     run.add_argument("--repeats", type=int, required=True)
-    sub.add_parser("probe", parents=[shared])
+    probed = sub.add_parser("probe", parents=[shared])
+    probed.add_argument("--condition", action="append", choices=CONDITIONS)
     summary = sub.add_parser("summarize")
     summary.add_argument("output", type=Path)
     args = parser.parse_args(argv)
@@ -73,20 +74,19 @@ def main(argv: list[str] | None = None) -> int:
                           extra_env=_pairs(args.env, "--env"), oracle_env=oracle_env,
                           oracle_env_file=args.oracle_env_file)
 
-    def probe() -> dict:
-        return verdict(run_trial(task, ProbeAdapter(sandbox, task), setup_for("bare"), 0))
+    def probe(condition: str) -> dict:
+        adapter = ProbeAdapter(sandbox, task, condition)
+        return verdict(run_trial(task, adapter, setup_for(condition), 0))
 
-    if args.action == "probe":
-        result = probe()
-        print(json.dumps(result, indent=2))
-        return 0 if result["passed"] else 1
-    if "bare" in args.condition:
-        result = probe()
+    conditions = dict.fromkeys(args.condition or ["bare"])
+    results = {condition: probe(condition) for condition in conditions}
+    passed = all(result["passed"] for result in results.values())
+    if args.action == "run":
         args.output.mkdir(parents=True, exist_ok=True)
-        (args.output / "probe.json").write_text(json.dumps(result, indent=2) + "\n")
-        if not result["passed"]:
-            print(json.dumps(result, indent=2))
-            return 1
+        (args.output / "probe.json").write_text(json.dumps(results, indent=2) + "\n")
+    if args.action == "probe" or not passed:
+        print(json.dumps(results, indent=2))
+        return 0 if passed else 1
     for model in args.model:
         adapter = ClaudeCodeAdapter(model=model, executable=args.claude)
         for condition in args.condition:
