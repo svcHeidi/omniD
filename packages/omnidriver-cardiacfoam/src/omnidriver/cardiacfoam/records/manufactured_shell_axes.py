@@ -113,6 +113,11 @@ def time_axes() -> tuple[AxisContract, AxisContract]:
     )
 
 
+def _scheme_name(scheme: Any) -> str:
+    """A gradient scheme's name: the first word of an entry such as ``sealedWallLeastSquares hybrid``."""
+    return str(scheme[0] if isinstance(scheme, tuple) else scheme).split()[0]
+
+
 def wall_gradient_axis(name: str) -> AxisContract:
     """``Allrun -wallGradient``: the gradient of the potentials at the sealed wall. sealed is the case's own;
     stock replaces each ``sealedWallLeastSquares`` entry of its ``gradSchemes`` by ``leastSquares``."""
@@ -127,7 +132,7 @@ def wall_gradient_axis(name: str) -> AxisContract:
         schemes = case_value(staged_case_root, _FV_SCHEMES, ("gradSchemes",))
         sealed = [
             str(key) for key in (schemes.keys() if hasattr(schemes, "keys") else ())
-            if key is not None and schemes[key] == _SEALED
+            if key is not None and _scheme_name(schemes[key]) == _SEALED
         ]
         if not sealed:
             raise TutorialRecordError(

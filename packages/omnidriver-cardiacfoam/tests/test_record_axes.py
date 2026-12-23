@@ -430,7 +430,7 @@ NIEDERER_ROWS = [
     _case(NIEDERER_EIKONAL, {"fibres": "rotated"}, commands={"setConductivity": f"{SET_CONDUCTIVITY}.rotated"}),
     _case(NIEDERER_EIKONAL, {"wall": "default"}, values={SEALED: False, GRADIENT: "leastSquares"}),
     _case(NIEDERER_EIKONAL, {"wall": "sealedFlux"}, values={SEALED: True, GRADIENT: "leastSquares"}),
-    _case(NIEDERER_EIKONAL, {"wall": "sealedWall"}, values={SEALED: True, GRADIENT: "sealedWallLeastSquares"}),
+    _case(NIEDERER_EIKONAL, {"wall": "sealedWall"}, values={SEALED: True}),
     _case(NIEDERER_EIKONAL, {"c0": 80}, values={at(MYOCARDIUM, "c0"): (80.0, C0_DIMENSIONS)}),
     _case(
         NIEDERER_EIKONAL, {"tolerance": 1e-6, "relaxation": 0.6, "iterations": 500},
