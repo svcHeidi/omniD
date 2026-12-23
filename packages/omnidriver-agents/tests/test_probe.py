@@ -114,6 +114,14 @@ def test_a_program_the_loader_refuses_does_not_start(tmp_path, body, shim):
     assert _launch(tmp_path, "solver", body, shim)[1]["starts"] is False
 
 
+def test_a_program_whose_shim_crashes_does_not_start(tmp_path):
+    shim = _executable(tmp_path / "agent" / "shims" / "solver",
+                       f"#!{_base_python()}\nraise PermissionError('ps')\n")
+    out = _run(tmp_path, {"PATH": f"{shim.parent}:/usr/bin:/bin"}, hidden=[], graders=[], programs=["solver"])
+    [report] = out["programs"]
+    assert (report["starts"], report["exit_code"]) == (False, 1)
+
+
 def test_a_program_that_cannot_be_executed_does_not_start(tmp_path):
     _, report = _launch(tmp_path, "solver", "exit 126", shim=False)
     assert report["starts"] is False

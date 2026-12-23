@@ -107,7 +107,9 @@ def launch(program):
     # A shim exits with minus the signal that killed its program.
     aborted = code in (-signal.SIGABRT, 256 - signal.SIGABRT)
     refused = any(text in stderr for text in ("Library not loaded", "error while loading shared libraries"))
-    return {"program": program, "starts": not (code in (126, 127) or aborted or refused), "exit_code": code,
+    # A traceback through the shim means the shim failed, whatever its program did.
+    crashed = f'File "{os.path.join(AGENT, "shims", program)}"' in stderr
+    return {"program": program, "starts": not (code in (126, 127) or aborted or refused or crashed), "exit_code": code,
             "stderr": stderr[-500:]}
 
 

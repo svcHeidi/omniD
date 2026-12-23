@@ -10,7 +10,11 @@ bin_dir, log = {bin_dir!r}, {log!r}
 path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if os.path.realpath(p) != os.path.realpath(bin_dir))
 real = shutil.which({program!r}, path=path)
 ppid = os.getppid()
-parent = subprocess.run(["ps", "-o", "comm=", "-p", str(ppid)], capture_output=True, text=True).stdout.strip()
+# A sandbox refuses to execute ps, which is setuid.
+try:
+    parent = subprocess.run(["ps", "-o", "comm=", "-p", str(ppid)], capture_output=True, text=True).stdout.strip() or None
+except OSError:
+    parent = None
 start = time.monotonic()
 code = 127 if real is None else subprocess.call([real, *sys.argv[1:]])
 with open(log, "a") as f:
