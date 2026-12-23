@@ -16,6 +16,8 @@ Rules:
   the solver is started by `run` or `sweep-run`; do not edit a case's
   dictionaries or start the solver yourself. A case edited by hand gets none
   of the catalogue's values or checks.
+- A refusal is not the end of a case. It names the key and the values the
+  catalogue offers; set one through the study and plan again.
 - Stage only. The native case and supplied inputs are never written; the
   scratch root is supplied, never invented.
 - Report the commands, the steps completed and failed, the artifacts, the run
