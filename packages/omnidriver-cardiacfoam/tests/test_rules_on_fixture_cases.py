@@ -3,7 +3,6 @@ input: it plans clean, and a study that breaks a rule is refused by name with th
 executes."""
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,7 @@ from omnidriver.cardiacfoam.validation import case_diagnostics
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
-from cardiacfoam_tutorials import TUTORIALS
+from cardiacfoam_tutorials import TUTORIALS, copied_case
 
 IONIC = "constant/ionicProperties:"
 ACTIVE_TENSION = "constant/activeTensionProperties:"
@@ -61,8 +60,7 @@ def test_a_rule_refusal_names_the_key_by_its_dotted_path_in_the_document(tmp_pat
 
 
 def test_a_misspelled_key_is_a_warning_and_never_fails_the_plan(tmp_path):
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root)
+    cases_root = copied_case(tmp_path, "electrophysiologyProtocols/singleCell")
     ep = cases_root / "electrophysiologyProtocols" / "singleCell" / "constant" / "electroProperties"
     ep.write_text(ep.read_text().replace("writeFrequency  0.001;", "writeFrequenc  0.001;"))
     report = strict_plan(
@@ -75,8 +73,7 @@ def test_a_misspelled_key_is_a_warning_and_never_fails_the_plan(tmp_path):
 
 
 def _single_cell_without_an_electro_model(tmp_path) -> Path:
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root)
+    cases_root = copied_case(tmp_path, "electrophysiologyProtocols/singleCell")
     ep = cases_root / "electrophysiologyProtocols" / "singleCell" / "constant" / "electroProperties"
     ep.write_text(ep.read_text().replace("electroModel ", "electroModell ", 1))
     return cases_root

@@ -4,14 +4,13 @@ defaults included. Nothing runs a solver."""
 from __future__ import annotations
 
 import os
-import shutil
 from pathlib import Path
 
 import pytest
 
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
-from cardiacfoam_tutorials import TUTORIALS
+from cardiacfoam_tutorials import TUTORIALS, copied_case
 
 ELECTRO, MYOCARDIUM, IONIC, TORSO, ECG = (
     f"constant/{name}Properties" for name in ("electro", "myocardium", "ionic", "torso", "ecg")
@@ -98,8 +97,7 @@ def test_a_plan_links_each_variant_as_the_allrun_does(record, study, links, tmp_
 
 
 def test_a_tree_an_allrun_left_re_pointed_plans_its_defaults(tmp_path):
-    cases = tmp_path / "cases"
-    shutil.copytree(TUTORIALS / LEAD_FIELD, cases / LEAD_FIELD, symlinks=True)
+    cases = copied_case(tmp_path, LEAD_FIELD)
     for document, variant in ((MYOCARDIUM, "bidomain.isotropic"), (IONIC, "bidomain")):
         link = cases / LEAD_FIELD / document
         link.unlink()

@@ -54,3 +54,11 @@ def test_every_dict_entry_has_at_least_one_phase():
 def test_every_phase_value_is_a_valid_literal():
     invalid = [(e.driver_path, sorted(e.phases - VALID_PHASES)) for e in _all_entries() if e.phases - VALID_PHASES]
     assert not invalid, f"invalid phases: {invalid}"
+
+
+def test_a_verification_tension_model_is_offered_to_a_manufactured_ionic_model_only():
+    from omnidriver.cardiacfoam.dict_entries_catalog import ACTIVE_TENSION_MODELS_BY_IONIC_MODEL as menus
+
+    assert "ManufacturedElectromechanics" in menus["monodomainFDAManufactured"]
+    assert "ManufacturedElectromechanics" not in menus["BuenoOrovio"]
+    assert "NashPanfilov" in menus["BuenoOrovio"]

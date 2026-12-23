@@ -8,7 +8,6 @@ Nothing runs a solver."""
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,7 @@ from omnidriver.cardiacfoam.records.manufactured_solution_axes import case_value
 from omnidriver.core.plugin_interface import load_plugin_context
 from omnidriver.core.strict_planning import strict_plan
 from omnidriver.core.tutorial_records import TutorialRecordError
-from cardiacfoam_tutorials import TUTORIALS
+from cardiacfoam_tutorials import TUTORIALS, copied_case
 
 ELECTRO, MYOCARDIUM, IONIC, CONDUCTION, TORSO, ECG = (
     f"constant/{name}Properties" for name in ("electro", "myocardium", "ionic", "conductionSystem", "torso", "ecg")
@@ -655,8 +654,8 @@ def test_the_gmsh_route_meshes_into_the_file_gmsh_to_foam_reads_which_writes_the
     ("stimulusStartTimeList    (0 1 2 3 4 4.5)", "stimulusStartTimeList    (0)", "fewer than 2"),
 ], ids=["a list that is not uniform", "a start time list too short to give the S1 interval"])
 def test_a_native_stimulus_the_protocol_cannot_read_a_box_and_interval_from_is_refused(old, new, pattern, tmp_path):
-    cases, relpath = tmp_path / "cases", TUTORIAL_RECORDS[CABLE].native_case_relpath
-    shutil.copytree(TUTORIALS / relpath, cases / relpath, symlinks=True)
+    relpath = TUTORIAL_RECORDS[CABLE].native_case_relpath
+    cases = copied_case(tmp_path, relpath)
     document = cases / relpath / MYOCARDIUM
     assert old in document.read_text()
     document.write_text(document.read_text().replace(old, new))
@@ -667,8 +666,8 @@ def test_a_native_stimulus_the_protocol_cannot_read_a_box_and_interval_from_is_r
 
 def test_a_cable_whose_vertices_are_not_written_out_refuses_dx_naming_what_it_cannot_read(tmp_path):
     """``dx`` divides the extent the vertices span; vertices an ``#include`` brings in are not read."""
-    cases, relpath = tmp_path / "cases", TUTORIAL_RECORDS[CABLE].native_case_relpath
-    shutil.copytree(TUTORIALS / relpath, cases / relpath, symlinks=True)
+    relpath = TUTORIAL_RECORDS[CABLE].native_case_relpath
+    cases = copied_case(tmp_path, relpath)
     mesh = cases / relpath / MESH
     vertices = re.search(r"^vertices\s*\(.*?^\);\n", mesh.read_text(), re.MULTILINE | re.DOTALL).group(0)
     (mesh.parent / "cableVertices").write_text(vertices)
@@ -735,9 +734,9 @@ def test_every_derivation_of_every_record_that_plans_is_read_back_or_refused_by_
 
 
 def test_a_case_with_no_chi_refuses_the_derivation_that_needs_it_by_name(tmp_path):
-    cases_root = tmp_path / "tutorials"
-    shutil.copytree(TUTORIALS, cases_root, symlinks=True)
-    sphere = cases_root / TUTORIAL_RECORDS["manufacturedEikonal1D3DSphere"].native_case_relpath
+    relpath = TUTORIAL_RECORDS["manufacturedEikonal1D3DSphere"].native_case_relpath
+    cases_root = copied_case(tmp_path, relpath)
+    sphere = cases_root / relpath
     myocardium = sphere / "constant" / "myocardiumProperties"
     chi = "chi                 [ 0 -1 0 0 0 0 0 ] 140000;"
     assert chi in myocardium.read_text()
