@@ -16,12 +16,14 @@ def summarize(output: Path) -> list[dict]:
         groups[(record["task"], record["adapter"], record["condition"])].append(record)
     rows = []
     for (task, adapter, condition), records in sorted(groups.items()):
+        valid = [r for r in records if not r["contaminated"] and r["harness_error"] is None]
         rows.append({
             "task": task, "adapter": adapter, "condition": condition, "trials": len(records),
+            "valid": len(valid),
             "successes": sum(r["success"] for r in records),
             "contaminated": sum(r["contaminated"] for r in records),
-            "median_seconds": statistics.median(r["seconds"] for r in records),
-            "median_turns": statistics.median(r["turns"] for r in records),
+            "median_seconds": statistics.median(r["seconds"] for r in valid) if valid else None,
+            "median_turns": statistics.median(r["turns"] for r in valid) if valid else None,
             "cost_usd": round(sum(r["cost_usd"] for r in records if r["cost_usd"] is not None), 4),
             "cost_unknown": sum(r["cost_usd"] is None for r in records),
             "timeouts": sum(r["timed_out"] for r in records),

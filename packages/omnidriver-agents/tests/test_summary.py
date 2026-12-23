@@ -35,3 +35,18 @@ def test_contaminated_trials_are_counted_apart(tmp_path):
     _record(tmp_path / "c", condition="bare", success=False, contaminated=True)
     [row] = summarize(tmp_path)
     assert (row["trials"], row["successes"], row["contaminated"]) == (3, 1, 1)
+
+
+def test_the_medians_are_over_the_trials_that_are_neither_contaminated_nor_harness_errors(tmp_path):
+    _record(tmp_path / "a", seconds=10, turns=2)
+    _record(tmp_path / "b", seconds=30, turns=4, success=False)
+    _record(tmp_path / "c", seconds=900, turns=90, success=False, contaminated=True)
+    _record(tmp_path / "d", seconds=1, turns=0, success=False, harness_error="boom")
+    [row] = summarize(tmp_path)
+    assert (row["trials"], row["valid"], row["median_seconds"], row["median_turns"]) == (4, 2, 20, 3)
+
+
+def test_a_group_with_no_valid_trial_has_no_median(tmp_path):
+    _record(tmp_path / "a", success=False, harness_error="boom")
+    [row] = summarize(tmp_path)
+    assert (row["valid"], row["median_seconds"], row["median_turns"]) == (0, None, None)

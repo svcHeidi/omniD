@@ -23,8 +23,8 @@ from .tree import apply_patch, digest_tree, export_tree, names_omnid, omnid_name
 
 CONDITIONS = ("omnid", "bare")
 ORACLE_TIMEOUT = 600
-#: The omniD commands the ``omnid`` condition puts on the agent's PATH, found beside ``TrialSetup.omnidriver_bin``.
 SYSTEM_PATH = ("/usr/bin", "/bin")
+#: The omniD commands the ``omnid`` condition puts on the agent's PATH, found beside ``TrialSetup.omnidriver_bin``.
 ENTRY_POINTS = ("omnidriver", "omnidriver-verify")
 #: Where macOS System Integrity Protection lives: a program started from these loses every ``DYLD_*`` variable, so a
 #: shim run by such an interpreter would start the solver without its library path.
