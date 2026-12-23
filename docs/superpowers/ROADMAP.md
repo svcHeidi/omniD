@@ -86,7 +86,7 @@ What is true now and what is open. Evidence about a solver is in
 - **Agent harness limits:** the agent interpreter's readability in the sandbox
   is not checked before a trial; the probe's trial also runs the task's oracle;
   shown directories are not searched for omniD; other processes' arguments are
-  readable in the sandbox, so an agent can see the harness's command line.
+  readable in the sandbox, so an agent can see the harness's command line; a solver that omniD starts is not in a trial's launch log, so `launches` counts only the agent's own.
 
 ## Measured before it is built
 

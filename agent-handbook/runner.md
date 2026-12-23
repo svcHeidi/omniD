@@ -12,6 +12,10 @@ Run a record a solver's stack already declares, selected with `--repo` or
 7. `omnidriver-verify`, for a verification task (`AGENT_GUIDE.md`: "Verifying against a manufactured solution: `omnidriver-verify`").
 
 Rules:
+- Work through `omnidriver`. A case is set up by `plan`, `step` or a sweep and
+  the solver is started by `run` or `sweep-run`; do not edit a case's
+  dictionaries or start the solver yourself. A case edited by hand gets none
+  of the catalogue's values or checks.
 - Stage only. The native case and supplied inputs are never written; the
   scratch root is supplied, never invented.
 - Report the commands, the steps completed and failed, the artifacts, the run
