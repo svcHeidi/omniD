@@ -50,10 +50,11 @@ def _python(tmp_path, exit_code, name="python"):
     return path
 
 
-def _environment_python(tmp_path, imported):
-    """The omniD environment's interpreter: it reports ``imported`` as omniD's file, and a version."""
+def _environment_python(tmp_path, *imported):
+    """The omniD environment's interpreter: it reports ``imported`` as the directories of omniD, and a version."""
     python = tmp_path / "venv" / "bin" / "python"
-    python.write_text(f"#!/bin/sh\ncase \"$*\" in *omnidriver.__file__*) echo {shlex.quote(str(imported))};; "
+    lines = " ".join(shlex.quote(str(path)) for path in imported)
+    python.write_text(f"#!/bin/sh\ncase \"$*\" in *omnidriver.__path__*) printf '%s\\n' {lines};; "
                       "*) echo 9.9.9;; esac\n")
     python.chmod(0o755)
 
@@ -67,7 +68,7 @@ def _setup(tmp_path, condition, **over):
     (omnid_bin / "pytest").write_text("#!/bin/sh\n")
     for name in ("omnidriver", "omnidriver-verify", "pytest"):
         (omnid_bin / name).chmod(0o755)
-    _environment_python(tmp_path, os.path.realpath(tmp_path / "venv/lib/omnidriver/__init__.py"))
+    _environment_python(tmp_path, os.path.realpath(tmp_path / "venv/lib/omnidriver"))
     fields = dict(output=tmp_path / "out", condition=condition, omnid_repo=_repo(tmp_path),
                   omnidriver_bin=omnid_bin / "omnidriver", agent_python=_python(tmp_path, 1),
                   sandbox=Sandbox(hidden=(tmp_path,), shown=(tmp_path / "solver",), platform="darwin"))
@@ -326,7 +327,7 @@ def test_the_oracle_runs_on_nothing_the_agent_can_write(tmp_path, fake_adapter, 
 def test_an_omnid_environment_without_an_interpreter_is_refused(tmp_path, fake_adapter):
     setup = _setup(tmp_path, "omnid")
     (setup.omnidriver_bin.parent / "python").unlink()
-    with pytest.raises(ValueError, match="cannot import omnidriver"):
+    with pytest.raises(ValueError, match="python cannot be run or cannot import omnidriver"):
         run_trial(_task(tmp_path), fake_adapter(), setup, 0)
 
 
@@ -346,9 +347,27 @@ def test_an_unsupported_platform_is_refused_in_both_conditions(tmp_path, fake_ad
 
 def test_an_omnid_environment_that_imports_from_outside_itself_is_refused(tmp_path, fake_adapter):
     setup = _setup(tmp_path, "omnid")
-    _environment_python(tmp_path, tmp_path / "repo/omnidriver/__init__.py")
-    with pytest.raises(ValueError, match="editable"):
+    _environment_python(tmp_path, os.path.realpath(tmp_path / "venv/lib/omnidriver"), tmp_path / "repo/omnidriver")
+    with pytest.raises(ValueError, match=f"{tmp_path / 'repo/omnidriver'}.*editable"):
         run_trial(_task(tmp_path), fake_adapter(), setup, 0)
+
+
+@pytest.mark.parametrize("outside", [False, True])
+def test_every_directory_of_the_omnidriver_namespace_is_judged(tmp_path, fake_adapter, outside):
+    setup = _setup(tmp_path, "omnid")
+    roots = [tmp_path / "venv/lib/a", (tmp_path if outside else tmp_path / "venv/lib") / "b"]
+    for root in roots:
+        (root / "omnidriver").mkdir(parents=True)
+    prelude = f"import sys; sys.path[:0] = {[str(root) for root in roots]!r}; exec(sys.argv[1])"
+    (setup.omnidriver_bin.parent / "python").write_text(
+        f'#!/bin/sh\nexec {shlex.quote(str(_base_python()))} -I -S -c {shlex.quote(prelude)} "$3"\n')
+    if outside:
+        with pytest.raises(ValueError, match="b/omnidriver.*editable"):
+            run_trial(_task(tmp_path), fake_adapter(), setup, 0)
+    else:
+        adapter = fake_adapter()
+        run_trial(_task(tmp_path), adapter, setup, 0)
+        assert len(adapter.calls) == 1
 
 
 @pytest.mark.parametrize("name, text, reason", [("env.sh", "", "cannot read"),

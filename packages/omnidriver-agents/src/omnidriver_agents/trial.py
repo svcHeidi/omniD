@@ -124,12 +124,14 @@ def _check_isolation(task: Task, setup: TrialSetup) -> None:
         # The omnid condition shows the whole environment.
         if Path(os.path.realpath(path)).is_relative_to(os.path.realpath(environment)):
             raise ValueError(f"omniD environment {environment} contains {name} {path}")
-    imported = _ask_environment(setup.omnidriver_bin, "import omnidriver; print(omnidriver.__file__)")
+    # omniD is a namespace package, shared with its plugins: it has no __file__, only one directory per install.
+    imported = _ask_environment(setup.omnidriver_bin, "import omnidriver; print(*omnidriver.__path__, sep='\\n')")
     if imported is None:
-        raise ValueError(f"{setup.omnidriver_bin.parent / 'python'} cannot import omnidriver")
-    if not Path(os.path.realpath(imported)).is_relative_to(os.path.realpath(environment)):
-        raise ValueError(f"{environment} imports omnidriver from {imported}: an editable or foreign install would not "
-                         "be readable in the sandbox")
+        raise ValueError(f"{setup.omnidriver_bin.parent / 'python'} cannot be run or cannot import omnidriver")
+    for entry in imported.splitlines():
+        if not Path(os.path.realpath(entry)).is_relative_to(os.path.realpath(environment)):
+            raise ValueError(f"{environment} imports omnidriver from {entry}: an editable or foreign install would not "
+                             "be readable in the sandbox")
     if task.solver_shell:
         if sandbox.hides(Path(task.solver_shell)):
             raise ValueError(f"the agent cannot read solver_shell {task.solver_shell}")
